@@ -1,0 +1,34 @@
+name: Busca Inteligente - homologação isolada
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/smart-search-stage2]
+permissions:
+  contents: read
+jobs:
+  integrated-search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.4'
+      - name: Preparar dependências do monorepo
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm -r --filter '@saas/web^...' --if-present run build
+      - name: Validar tipos Web e mobile
+        run: |
+          pnpm --filter web typecheck
+          pnpm --filter mobile typecheck
+      - name: Validar Busca Web e PostgreSQL descartável
+        run: |
+          pnpm --filter web exec vitest run src/lib/directory/__tests__/live-search-order.test.ts src/lib/directory/__tests__/search-relevance.test.ts src/lib/directory/__tests__/smart-search-stage2a.postgres.test.ts test/public-search-and-discovery.test.ts
+      - name: Validar Busca e regressões mobile
+        run: pnpm --filter mobile test
