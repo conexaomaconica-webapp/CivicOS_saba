@@ -62,3 +62,4 @@ describe('sortBusinessesBySearchRelevance', () => {
     expect(sorted[0]?.name).toBe('Comandos');
   });
 });
+

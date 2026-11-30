@@ -12,8 +12,6 @@ export interface SearchRelevanceCandidate {
   effective_plan_code?: string | null;
   plan_tier?: string | null;
   plan_code?: string | null;
-  matched_by_sql?: boolean | null;
-  sql_rank?: number | null;
 }
 
 function normalizeForRelevance(value: string | null | undefined): string {
@@ -99,14 +97,11 @@ export function getSearchRelevanceScore(
     if (memberText.includes(cleanMemberQ)) return 6.5;
   }
 
-  // Se veio da RPC SQL (ex.: correspondência em business_services), não rebaixar abaixo de descrição/membro
-  if (item.matched_by_sql) return 4.1;
-
   return 9;
 }
 
 /**
- * Ordena resultados de busca por relevância textual, usando ordem SQL, reconhecimento/plano e nome A-Z como desempate.
+ * Ordena resultados de busca por relevância textual, usando reconhecimento/plano e nome A-Z como desempate.
  */
 export function sortBusinessesBySearchRelevance<T extends SearchRelevanceCandidate>(
   items: readonly T[],
@@ -119,13 +114,10 @@ export function sortBusinessesBySearchRelevance<T extends SearchRelevanceCandida
     const scoreDiff = getSearchRelevanceScore(a, normQ) - getSearchRelevanceScore(b, normQ);
     if (scoreDiff !== 0) return scoreDiff;
 
-    if (typeof a.sql_rank === 'number' && typeof b.sql_rank === 'number' && a.sql_rank !== b.sql_rank) {
-      return a.sql_rank - b.sql_rank;
-    }
-
     const planDiff = getPlanTieBreaker(a) - getPlanTieBreaker(b);
     if (planDiff !== 0) return planDiff;
 
     return (a.name || '').localeCompare(b.name || '', 'pt-BR');
   });
 }
+

@@ -12,6 +12,7 @@ export type PublicProfileSectionKey = 'about' | 'services' | 'video' | 'gallery'
 export type PublicMediaAsset = {
   url: string;
   alt: string;
+  caption?: string | null;
   type: 'image' | 'video';
   focalPosition?: {
     x: number;
@@ -83,6 +84,7 @@ export type PublicBusinessService = {
   description?: string | null;
   iconName?: string | null;
   priceInfo?: string | null;
+  imageUrl?: string | null;
 };
 
 export type PublicBusinessBenefit = {
@@ -96,6 +98,7 @@ export type PublicBusinessBenefit = {
   badgeText?: string | null;
   redeemInstructions?: string | null;
   validUntil?: string | null;
+  externalUrl?: string | null;
 };
 
 const BENEFIT_TYPE_LABELS: Record<string, string> = {
@@ -447,10 +450,12 @@ export function toPublicBusinessPresentation(
       if (!url) return null;
       const focal = (item as any).focal_position || (item as any).focalPosition;
       const objPos = text((item as any).object_position || (item as any).objectPosition, 60);
+      const caption = text(item.title, 180);
       return {
         url,
         type,
-        alt: text(item.title, 180) ?? `${row.business_name} — mídia pública`,
+        alt: caption ?? `${row.business_name} — mídia pública`,
+        caption,
         focalPosition: typeof focal === 'object' && focal !== null
           ? { x: Number(focal.x) || 50, y: Number(focal.y) || 50 }
           : undefined,
@@ -506,17 +511,19 @@ export function toPublicBusinessPresentation(
           const title = text(item.title, 140);
           const description = text(item.description, 2000);
           if (!title || !description) return null;
+          const rawDiscountPct = numeric(item.discount_percentage);
           return {
             id: text(item.id, 64) ?? undefined,
             title,
             description,
             benefitType: text(item.benefit_type, 40),
-            discountPercentage: numeric(item.discount_percentage),
+            discountPercentage: rawDiscountPct !== null && rawDiscountPct > 0 ? rawDiscountPct : null,
             discountAmount: numeric(item.discount_amount),
             discountCode: text(item.discount_code, 50),
             badgeText: text(item.badge_text, 40),
             redeemInstructions: text(item.redeem_instructions, 1000),
             validUntil: text(item.valid_until, 64),
+            externalUrl: text(item.external_url, 1000),
           };
         })
         .filter((item): item is PublicBusinessBenefit => item !== null)
@@ -535,6 +542,7 @@ export function toPublicBusinessPresentation(
         description: typeof item.description === 'string' && item.description.trim() ? cleanRichTextHtml(item.description).slice(0, 30000) || null : null,
         iconName: text(item.icon_name, 50),
         priceInfo: text(item.price_info, 80),
+        imageUrl: text(item.image_url, 1000),
       };
     })
     .filter((item): item is PublicBusinessService => item !== null)
@@ -562,11 +570,11 @@ export function toPublicBusinessPresentation(
             id: text(item.id, 64) ?? `evt-${Math.random()}`,
             title,
             description: text(item.description, 2000),
-            startDate: text(item.start_date, 64),
-            endDate: text(item.end_date, 64),
-            location: text(item.location, 180),
-            imageUrl: text(item.image_url, 512),
-            externalUrl: text(item.external_url, 512),
+            startDate: text(item.start_date ?? item.starts_at, 64),
+            endDate: text(item.end_date ?? item.ends_at, 64),
+            location: text(item.location ?? item.location_name ?? item.address, 180),
+            imageUrl: text(item.image_url ?? item.cover_image_url, 1000),
+            externalUrl: text(item.external_url ?? item.external_ticket_url, 1000),
           };
         })
         .filter((item): item is PublicBusinessEvent => item !== null)
@@ -584,8 +592,8 @@ export function toPublicBusinessPresentation(
             title,
             content: text(item.content, 4000),
             summary: text(item.summary, 500),
-            publishedAt: text(item.published_at, 64),
-            imageUrl: text(item.image_url, 512),
+            publishedAt: text(item.published_at ?? item.created_at, 64),
+            imageUrl: text(item.image_url ?? item.cover_image_url, 1000),
           };
         })
         .filter((item): item is PublicBusinessPost => item !== null)

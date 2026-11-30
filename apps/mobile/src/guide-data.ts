@@ -462,6 +462,7 @@ export type MobileBusinessBenefit = {
   benefit_type?: string | null;
   badge_text?: string | null;
   valid_until?: string | null;
+  external_url?: string | null;
   rules?: string | null;
 };
 
@@ -476,6 +477,26 @@ export type MobileInstitutionalRecognition = {
   card_display?: 'circular_seal' | 'horizontal_seal' | 'badge_text';
   is_active?: boolean;
   priority_order?: number;
+};
+
+export type MobileBusinessEvent = {
+  id: string;
+  title: string;
+  description?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  location_name?: string | null;
+  cover_image_url?: string | null;
+  external_ticket_url?: string | null;
+};
+
+export type MobileBusinessPost = {
+  id: string;
+  title: string;
+  summary?: string | null;
+  content?: string | null;
+  published_at?: string | null;
+  cover_image_url?: string | null;
 };
 
 export type MobileBusinessDetail = {
@@ -528,8 +549,11 @@ export type MobileBusinessDetail = {
     description?: string;
     price?: number;
     price_info?: string | null;
+    image_url?: string | null;
   }>;
   benefits: MobileBusinessBenefit[];
+  events?: MobileBusinessEvent[];
+  posts?: MobileBusinessPost[];
   recognitions?: MobileInstitutionalRecognition[];
   certifications?: Array<{ id: string; url: string; zoom_percent?: number }>;
 };
@@ -733,6 +757,10 @@ export async function loadBusinessDetailFromDirectSupabase(
       description: typeof s?.description === 'string' ? s.description : undefined,
       price: typeof s?.price === 'number' ? s.price : undefined,
       price_info: typeof s?.price_info === 'string' ? s.price_info : null,
+      image_url:
+        typeof s?.image_url === 'string' && s.image_url.trim()
+          ? s.image_url.trim()
+          : null,
     }));
 
     const rawMediaList = Array.isArray(b.media) ? b.media : [];
@@ -802,7 +830,84 @@ export async function loadBusinessDetailFromDirectSupabase(
       contacts: Array.isArray(b.contacts) ? b.contacts : [],
       media: Array.isArray(b.media) ? b.media : [],
       services: normalizedServices,
-      benefits: Array.isArray(b.benefits) ? b.benefits : [],
+      benefits: Array.isArray(b.benefits)
+        ? b.benefits.map((ben: Record<string, unknown>) => {
+            const rawPct = ben?.discount_percentage != null ? Number(ben.discount_percentage) : null;
+            return {
+              ...ben,
+              id: String(ben?.id || ''),
+              title: String(ben?.title || 'Benefício Exclusivo'),
+              discount_percentage: rawPct !== null && !Number.isNaN(rawPct) && rawPct > 0 ? rawPct : null,
+              external_url:
+                typeof ben?.external_url === 'string' && ben.external_url.trim()
+                  ? ben.external_url.trim()
+                  : null,
+            } as MobileBusinessBenefit;
+          })
+        : [],
+      events: Array.isArray(b.events)
+        ? b.events
+            .filter((ev: Record<string, unknown>) => Boolean(ev && (ev.title || ev.name)))
+            .map((ev: Record<string, unknown>) => ({
+              id: String(ev?.id || ''),
+              title: String(ev?.title || ev?.name || 'Evento'),
+              description: typeof ev?.description === 'string' ? ev.description : null,
+              starts_at:
+                typeof ev?.starts_at === 'string'
+                  ? ev.starts_at
+                  : typeof ev?.start_date === 'string'
+                    ? ev.start_date
+                    : null,
+              ends_at:
+                typeof ev?.ends_at === 'string'
+                  ? ev.ends_at
+                  : typeof ev?.end_date === 'string'
+                    ? ev.end_date
+                    : null,
+              location_name:
+                typeof ev?.location_name === 'string'
+                  ? ev.location_name
+                  : typeof ev?.location === 'string'
+                    ? ev.location
+                    : typeof ev?.address === 'string'
+                      ? ev.address
+                      : null,
+              cover_image_url:
+                typeof ev?.cover_image_url === 'string'
+                  ? ev.cover_image_url
+                  : typeof ev?.image_url === 'string'
+                    ? ev.image_url
+                    : null,
+              external_ticket_url:
+                typeof ev?.external_ticket_url === 'string'
+                  ? ev.external_ticket_url
+                  : typeof ev?.external_url === 'string'
+                    ? ev.external_url
+                    : null,
+            }))
+        : [],
+      posts: Array.isArray(b.posts)
+        ? b.posts
+            .filter((p: Record<string, unknown>) => Boolean(p && p.title))
+            .map((p: Record<string, unknown>) => ({
+              id: String(p?.id || ''),
+              title: String(p?.title || 'Publicação'),
+              summary: typeof p?.summary === 'string' ? p.summary : null,
+              content: typeof p?.content === 'string' ? p.content : null,
+              published_at:
+                typeof p?.published_at === 'string'
+                  ? p.published_at
+                  : typeof p?.created_at === 'string'
+                    ? p.created_at
+                    : null,
+              cover_image_url:
+                typeof p?.cover_image_url === 'string'
+                  ? p.cover_image_url
+                  : typeof p?.image_url === 'string'
+                    ? p.image_url
+                    : null,
+            }))
+        : [],
       certifications: Array.isArray(b.certifications)
         ? b.certifications.filter((c: Record<string, unknown>) => typeof c?.url === 'string' && c.url)
         : [],
@@ -1207,7 +1312,8 @@ export async function loadBenefitsForBusinessesFromDirectSupabase(
             ? String((row as Record<string, unknown>).benefit_type)
             : null,
         discount_percentage:
-          (row as Record<string, unknown>).discount_percentage != null
+          (row as Record<string, unknown>).discount_percentage != null &&
+          Number((row as Record<string, unknown>).discount_percentage) > 0
             ? Number((row as Record<string, unknown>).discount_percentage)
             : null,
         badge_text:
@@ -1217,6 +1323,11 @@ export async function loadBenefitsForBusinessesFromDirectSupabase(
         valid_until:
           typeof (row as Record<string, unknown>).valid_until === 'string'
             ? String((row as Record<string, unknown>).valid_until)
+            : null,
+        external_url:
+          typeof (row as Record<string, unknown>).external_url === 'string' &&
+          String((row as Record<string, unknown>).external_url).trim()
+            ? String((row as Record<string, unknown>).external_url).trim()
             : null,
       });
     }
@@ -1379,4 +1490,74 @@ export function createMobileGuideService(
       return grouped;
     },
   };
+}
+
+function normalizeRelevanceText(value: string | null | undefined): string {
+  if (!value) return '';
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function getMobilePlanTieBreaker(item: MobileGuideSponsoredBusiness): number {
+  if (item.is_pedra_fundamental) return 0;
+  const raw = (item.plan_tier || '').toLowerCase().trim();
+  if (raw === 'acacia' || raw === 'ouro') return 1;
+  if (raw === 'compasso' || raw === 'prata') return 2;
+  if (raw === 'esquadro' || raw === 'bronze') return 3;
+  return 4;
+}
+
+export function getMobileSearchRelevanceScore(
+  item: MobileGuideSponsoredBusiness,
+  rawQuery: string,
+): number {
+  const normQ = normalizeRelevanceText(rawQuery);
+  if (!normQ) return 0;
+
+  const splitWords = (text: string) => text.split(/[\s\-_/.,;:()]+/).filter(Boolean);
+  const normName = normalizeRelevanceText(item.name);
+  if (normName) {
+    if (normName === normQ) return 0;
+    if (normName.startsWith(normQ)) return 1;
+    if (splitWords(normName).some((w) => w.startsWith(normQ))) return 2;
+    if (normName.includes(normQ)) return 3;
+  }
+
+  const normCat = normalizeRelevanceText(item.category_name);
+  if (normCat) {
+    if (normCat === normQ || normCat.startsWith(normQ)) return 4;
+    if (splitWords(normCat).some((w) => w.startsWith(normQ))) return 4.2;
+    if (normCat.includes(normQ)) return 4.4;
+  }
+
+  const secondary = [normalizeRelevanceText(item.description), normalizeRelevanceText(item.city)]
+    .filter(Boolean)
+    .join(' ');
+  if (secondary) {
+    if (splitWords(secondary).some((w) => w.startsWith(normQ))) return 5;
+    if (secondary.includes(normQ)) return 5.5;
+  }
+
+  return 6;
+}
+
+export function sortBusinessesBySearchRelevance(
+  list: MobileGuideSponsoredBusiness[],
+  rawQuery: string,
+): MobileGuideSponsoredBusiness[] {
+  const normQ = normalizeRelevanceText(rawQuery);
+  if (!normQ) return [...list];
+
+  return [...list].sort((a, b) => {
+    const scoreDiff = getMobileSearchRelevanceScore(a, normQ) - getMobileSearchRelevanceScore(b, normQ);
+    if (scoreDiff !== 0) return scoreDiff;
+
+    const planDiff = getMobilePlanTieBreaker(a) - getMobilePlanTieBreaker(b);
+    if (planDiff !== 0) return planDiff;
+
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
 }

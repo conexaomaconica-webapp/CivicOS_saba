@@ -3,6 +3,10 @@ import { createClient } from '@supabase/supabase-js';
 import { MAX_BUSINESS_CERTIFICATIONS, normalizeCertificationZoom, planAllowsCertifications } from '@/lib/business/certifications';
 import { fetchMainHomeCategories } from '@/lib/directory/home-main-categories';
 import { isSafeImageCoverUrl, resolveCoverUrlFromMediaList, sortMediaImagesFirst } from '@/lib/business/cover-url-guard';
+import {
+  resolveCanonicalViewsCountsMap,
+  resolveSingleBusinessCanonicalViewsCount,
+} from '@/lib/analytics/canonical-views-reader';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -67,13 +71,8 @@ export async function GET(request: Request) {
       }
       const bizId = detail.business_id || detail.id;
       if (bizId) {
-        const [{ count: vCount }, { data: attrRows }, { data: recRows }, { data: certRows }] = await Promise.all([
-          adminDb
-            .from('analytics_events')
-            .select('id', { count: 'exact', head: true })
-            .eq('business_id', bizId)
-            .eq('event_name', 'view')
-            .then((r: any) => r, () => ({ count: 0 })),
+        const [vCount, { data: attrRows }, { data: recRows }, { data: certRows }, { data: svcRows }, { data: benRows }, { data: eventsRows }, { data: postsRows }] = await Promise.all([
+          resolveSingleBusinessCanonicalViewsCount(bizId, adminDb).catch(() => 0),
           adminDb
             .from('business_attributes')
             .select('attribute_key, attribute_value')
@@ -92,7 +91,66 @@ export async function GET(request: Request) {
             .order('display_order', { ascending: true })
             .order('created_at', { ascending: true })
             .then((r: any) => r, () => ({ data: [] })),
+          adminDb
+            .from('business_services')
+            .select('id, image_url')
+            .eq('business_id', bizId)
+            .eq('is_active', true)
+            .then((r: any) => r, () => ({ data: [] })),
+          adminDb
+            .from('business_benefits')
+            .select('id, external_url, discount_percentage')
+            .eq('business_id', bizId)
+            .eq('is_active', true)
+            .then((r: any) => r, () => ({ data: [] })),
+          adminDb
+            .from('business_events')
+            .select('id, title, description, starts_at, ends_at, location_name, address, cover_image_url, external_ticket_url, publication_status, is_active')
+            .eq('business_id', bizId)
+            .eq('is_active', true)
+            .eq('publication_status', 'published')
+            .order('starts_at', { ascending: false })
+            .then((r: any) => r, () => ({ data: [] })),
+          adminDb
+            .from('business_posts')
+            .select('id, title, summary, content, cover_image_url, published_at, created_at, publication_status, is_active')
+            .eq('business_id', bizId)
+            .eq('is_active', true)
+            .eq('publication_status', 'published')
+            .order('published_at', { ascending: false })
+            .order('created_at', { ascending: false })
+            .then((r: any) => r, () => ({ data: [] })),
         ]);
+        if (Array.isArray(eventsRows)) {
+          detail.events = eventsRows;
+        }
+        if (Array.isArray(postsRows)) {
+          detail.posts = postsRows;
+        }
+        if (Array.isArray(detail.services)) {
+          const svcImgMap = new Map(
+            (Array.isArray(svcRows) ? svcRows : []).map((s: any) => [String(s.id), s.image_url || null])
+          );
+          detail.services = detail.services.map((s: any) => ({
+            ...s,
+            image_url: s.image_url ?? svcImgMap.get(String(s.id)) ?? null,
+          }));
+        }
+        if (Array.isArray(detail.benefits)) {
+          const benMap = new Map<string, any>(
+            (Array.isArray(benRows) ? benRows : []).map((b: any) => [String(b.id), b])
+          );
+          detail.benefits = detail.benefits.map((b: any) => {
+            const extra: any = benMap.get(String(b.id));
+            const rawPct = b.discount_percentage ?? extra?.discount_percentage ?? null;
+            const numPct = rawPct != null ? Number(rawPct) : null;
+            return {
+              ...b,
+              discount_percentage: numPct !== null && numPct > 0 ? numPct : null,
+              external_url: b.external_url ?? extra?.external_url ?? null,
+            };
+          });
+        }
         detail.views_count = typeof vCount === 'number' ? vCount : 0;
         // Certificações de mercado (ISO etc.): exclusivas do Plano Acácia.
         detail.certifications = planAllowsCertifications(detail.effective_plan_code || detail.plan_code || detail.plan_tier)
@@ -191,15 +249,10 @@ export async function GET(request: Request) {
       }
     }
 
-    if (allBizIds.length > 0 && serviceRoleKey) {
+    if (allBizIds.length > 0) {
       const missingCoverBizIds = allBizIds.filter((id) => !validCoverMap.has(id));
-      const [{ data: viewEvents }, { data: attrRows }, { data: coverMediaRows }] = await Promise.all([
-        adminDb
-          .from('analytics_events')
-          .select('business_id')
-          .in('business_id', allBizIds)
-          .eq('event_name', 'view')
-          .then((r: any) => r, () => ({ data: [] })),
+      const [canonicalCountsMap, { data: attrRows }, { data: coverMediaRows }] = await Promise.all([
+        resolveCanonicalViewsCountsMap(allBizIds, adminDb).catch(() => ({} as Record<string, number>)),
         adminDb
           .from('business_attributes')
           .select('business_id, attribute_key, attribute_value')
@@ -226,12 +279,8 @@ export async function GET(request: Request) {
         }
       }
 
-      if (Array.isArray(viewEvents)) {
-        for (const ev of viewEvents) {
-          if (ev?.business_id) {
-            viewsMap.set(ev.business_id, (viewsMap.get(ev.business_id) ?? 0) + 1);
-          }
-        }
+      for (const [bId, cnt] of Object.entries(canonicalCountsMap)) {
+        viewsMap.set(bId, cnt);
       }
 
       if (Array.isArray(attrRows)) {

@@ -28,6 +28,7 @@ import { createServerSideClient } from '@/lib/supabase/server';
 import type { Database } from '@/types/database.types';
 
 import { getInstitutionalRecognitionsAction } from '@/app/actions/institutional-recognitions';
+import { resolveSingleBusinessCanonicalViewsCount } from '@/lib/analytics/canonical-views-reader';
 import { resolveResponsibleRole, resolveTreatmentLabel } from '@/lib/business/responsible-role-resolver';
 import { BusinessPreviewApprovalBar } from '@/components/public/business/preview/BusinessPreviewApprovalBar';
 
@@ -98,7 +99,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
         }
 
         if (bizId) {
-          const [{ data: resp }, { data: link }, { data: attrRows }] = await Promise.all([
+          const [{ data: resp }, { data: link }, { data: attrRows }, { data: svcExtra }, { data: benExtra }, { data: eventsExtra }, { data: postsExtra }] = await Promise.all([
             (dbReader as any)
               .from('business_responsibles')
               .select('name, business_role, community_label, organization, whatsapp, avatar_url')
@@ -113,7 +114,63 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
               .from('business_attributes')
               .select('attribute_key, attribute_value')
               .eq('business_id', bizId),
+            (dbReader as any)
+              .from('business_services')
+              .select('id, image_url')
+              .eq('business_id', bizId)
+              .eq('is_active', true),
+            (dbReader as any)
+              .from('business_benefits')
+              .select('id, external_url, discount_percentage')
+              .eq('business_id', bizId)
+              .eq('is_active', true),
+            (dbReader as any)
+              .from('business_events')
+              .select('id, title, description, starts_at, ends_at, location_name, address, cover_image_url, external_ticket_url, publication_status, is_active')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+              .eq('publication_status', 'published')
+              .order('starts_at', { ascending: false }),
+            (dbReader as any)
+              .from('business_posts')
+              .select('id, title, summary, content, cover_image_url, published_at, created_at, publication_status, is_active')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+              .eq('publication_status', 'published')
+              .order('published_at', { ascending: false })
+              .order('created_at', { ascending: false }),
           ]);
+
+          if (Array.isArray(eventsExtra)) {
+            detailObj.events = eventsExtra;
+          }
+          if (Array.isArray(postsExtra)) {
+            detailObj.posts = postsExtra;
+          }
+
+          if (Array.isArray(detailObj.services) && Array.isArray(svcExtra)) {
+            const svcImgById = new Map(svcExtra.map((s: any) => [String(s.id), s.image_url || null]));
+            detailObj.services = detailObj.services.map((s: any) => ({
+              ...s,
+              image_url: s.image_url ?? svcImgById.get(String(s.id)) ?? null,
+            }));
+          }
+
+          if (Array.isArray(detailObj.benefits)) {
+            const benById = new Map<string, any>(
+              (Array.isArray(benExtra) ? benExtra : []).map((b: any) => [String(b.id), b])
+            );
+            detailObj.benefits = detailObj.benefits.map((b: any) => {
+              const extra: any = benById.get(String(b.id));
+              const rawPct = b.discount_percentage ?? extra?.discount_percentage ?? null;
+              const numPct = rawPct != null ? Number(rawPct) : null;
+              return {
+                ...b,
+                discount_percentage: numPct !== null && numPct > 0 ? numPct : null,
+                external_url: b.external_url ?? extra?.external_url ?? null,
+              };
+            });
+          }
 
           if (attrRows && Array.isArray(attrRows)) {
             for (const attr of attrRows) {
@@ -262,15 +319,11 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
             }
           } catch (_e) {}
 
-          // Contagem de visualizações da página da empresa por atualização (event_name = 'view')
+          // Contagem oficial canônica de visualizações da página da empresa
           try {
-            const { count: vCount } = await (dbReader as any)
-              .from('analytics_events')
-              .select('id', { count: 'exact', head: true })
-              .eq('business_id', bizId)
-              .eq('event_name', 'view');
-            detailObj.views_count = typeof vCount === 'number' ? vCount : 0;
-            detailObj.views = detailObj.views_count;
+            const vCount = await resolveSingleBusinessCanonicalViewsCount(bizId, dbReader);
+            detailObj.views_count = vCount;
+            detailObj.views = vCount;
           } catch (_e) {}
         }
 
@@ -366,6 +419,8 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
       { data: hoursRows },
       { data: attrRows },
       { data: certRows },
+      { data: eventsRows },
+      { data: postsRows },
     ] = await Promise.all([
       (dbReader as any).from('business_media').select('*').eq('business_id', bizId).order('display_order', { ascending: true }),
       (dbReader as any).from('business_services').select('*').eq('business_id', bizId).eq('is_active', true).order('display_order', { ascending: true }).order('created_at', { ascending: true }).order('id', { ascending: true }),
@@ -380,6 +435,8 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
       (dbReader as any).from('business_hours').select('*').eq('business_id', bizId),
       (dbReader as any).from('business_attributes').select('attribute_key, attribute_value').eq('business_id', bizId),
       (dbReader as any).from('business_certifications').select('id, image_url, display_order, zoom_percent').eq('business_id', bizId).order('display_order', { ascending: true }).order('created_at', { ascending: true }),
+      (dbReader as any).from('business_events').select('id, title, description, starts_at, ends_at, location_name, address, cover_image_url, external_ticket_url, publication_status, is_active').eq('business_id', bizId).eq('is_active', true).eq('publication_status', 'published').order('starts_at', { ascending: false }),
+      (dbReader as any).from('business_posts').select('id, title, summary, content, cover_image_url, published_at, created_at, publication_status, is_active').eq('business_id', bizId).eq('is_active', true).eq('publication_status', 'published').order('published_at', { ascending: false }).order('created_at', { ascending: false }),
     ]);
 
     let shortDescription: string | null = null;
@@ -495,15 +552,22 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
         description: s.description,
         icon_name: s.icon_name || 'briefcase',
         price_info: s.price_info ? s.price_info.trim() : null,
+        image_url: s.image_url || null,
       })) as any,
       benefits: (benefitsRows || []).map((b: any) => ({
         id: b.id,
         title: b.title,
         description: b.description,
-        benefit_type: b.benefit_type || 'Desconto exclusivo',
-        discount_percentage: b.discount_percentage || 15,
-        badge_text: b.benefit_type || 'Oferta Fraterna',
+        benefit_type: b.benefit_type || 'special_condition',
+        discount_percentage:
+          b.discount_percentage != null && Number(b.discount_percentage) > 0
+            ? Number(b.discount_percentage)
+            : null,
+        badge_text: b.badge_text || b.benefit_type || 'Oferta Fraterna',
+        external_url: b.external_url || null,
       })) as any,
+      events: (eventsRows || []) as any,
+      posts: (postsRows || []) as any,
       business_hours: (hoursRows || []) as any,
       responsible: responsibleObj as any,
       rating_average: null,
@@ -536,15 +600,11 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
       }
     } catch (_e) {}
 
-    // Contagem de visualizações da página da empresa por atualização (event_name = 'view')
+    // Contagem oficial canônica de visualizações da página da empresa
     try {
-      const { count: vCount } = await (dbReader as any)
-        .from('analytics_events')
-        .select('id', { count: 'exact', head: true })
-        .eq('business_id', bizId)
-        .eq('event_name', 'view');
-      detailObj.views_count = typeof vCount === 'number' ? vCount : 0;
-      detailObj.views = detailObj.views_count;
+      const vCount = await resolveSingleBusinessCanonicalViewsCount(bizId, dbReader);
+      detailObj.views_count = vCount;
+      detailObj.views = vCount;
     } catch (_e) {}
 
     const recognitionsResult = await getInstitutionalRecognitionsAction();

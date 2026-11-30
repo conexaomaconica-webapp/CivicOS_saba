@@ -43,7 +43,9 @@ import {
   Copy,
   Rocket,
   X,
+  ZoomIn,
 } from 'lucide-react';
+import { ImageZoomModal } from '@/components/public/business/shared/ImageZoomModal';
 import { RichTextEditor } from '@/components/ui/rich-text-editor';
 import { FormattedText } from '@/components/ui/formatted-text';
 import {
@@ -69,6 +71,7 @@ import {
   updateAdminBusinessPlanAction,
   adminCorrectBusinessBillingAction,
   uploadAdminResponsibleAvatarAction,
+  uploadAdminServiceImageAction,
   uploadAdminBusinessAssetAction,
   uploadAdminBusinessCertificationAction,
   updateAdminBusinessCertificationZoomAction,
@@ -77,6 +80,11 @@ import {
   createAdminBusinessCategoryAction,
   listAdminCanonicalLocationsAction,
 } from '@/lib/admin/admin-businesses-service';
+import {
+  deduplicateCategoriesByName,
+  isSameCategoryName,
+  normalizeCategoryKey,
+} from '@/lib/directory/category-dedup';
 import { compressImageOnClient } from '@/lib/media/client-image-compressor';
 import { parseAddressLine } from '@/lib/geo/geocode';
 import { parseCoordinatesText } from '@/lib/geo/maps-link';
@@ -174,6 +182,7 @@ export default function Company360Client({ initialData }: Props) {
   const [categoryOptions, setCategoryOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [categoryCreateTarget, setCategoryCreateTarget] = useState<'primary' | 'secondary'>('primary');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
   const [email, setEmail] = useState(data.business.email || '');
@@ -560,12 +569,40 @@ export default function Company360Client({ initialData }: Props) {
     setSavingCategory(true);
     const result = await createAdminBusinessCategoryAction(data.business.tenant_id, newCategoryName);
     if (result.success && result.category) {
-      setCategoryOptions((current) => [...current.filter((item) => item.id !== result.category!.id), result.category!].sort((a, b) => a.name.localeCompare(b.name)));
-      setCategory(result.category.name);
-      setCategoryId(result.category.id);
+      const created = result.category;
+      setCategoryOptions((current) =>
+        deduplicateCategoriesByName([...current.filter((item) => item.id !== created.id), created])
+      );
+      if (categoryCreateTarget === 'secondary') {
+        const primaryName = categoryOptions.find((c) => c.id === categoryId)?.name || category;
+        if (created.id === categoryId || isSameCategoryName(created.name, primaryName)) {
+          setMessage({
+            type: 'error',
+            text: `A categoria "${created.name}" já é a Categoria Principal desta empresa.`,
+          });
+        } else {
+          setSecondaryCategoryIds((prev) => {
+            const hasEquivalent = prev.some((secId) => {
+              const secCat = categoryOptions.find((c) => c.id === secId);
+              return secId === created.id || isSameCategoryName(secCat?.name, created.name);
+            });
+            return hasEquivalent ? prev : [...prev, created.id];
+          });
+          setMessage({ type: 'success', text: 'Categoria selecionada nas categorias secundárias. Salve o cadastro para vinculá-la à empresa.' });
+        }
+      } else {
+        setCategory(created.name);
+        setCategoryId(created.id);
+        setSecondaryCategoryIds((prev) =>
+          prev.filter((secId) => {
+            const secCat = categoryOptions.find((c) => c.id === secId);
+            return secId !== created.id && !isSameCategoryName(secCat?.name, created.name);
+          })
+        );
+        setMessage({ type: 'success', text: 'Categoria principal selecionada. Salve o cadastro para vinculá-la à empresa.' });
+      }
       setNewCategoryName('');
       setShowCategoryModal(false);
-      setMessage({ type: 'success', text: 'Categoria criada e selecionada. Salve o cadastro para vinculá-la à empresa.' });
     } else {
       setMessage({ type: 'error', text: result.error || 'Falha ao criar categoria.' });
     }
@@ -966,6 +1003,9 @@ export default function Company360Client({ initialData }: Props) {
   const [serviceName, setServiceName] = useState('');
   const [serviceDesc, setServiceDesc] = useState('');
   const [servicePrice, setServicePrice] = useState('');
+  const [serviceImageUrl, setServiceImageUrl] = useState('');
+  const [uploadingServiceImage, setUploadingServiceImage] = useState(false);
+  const [previewServiceImage, setPreviewServiceImage] = useState<{ url: string; title: string } | null>(null);
 
   // Modal de Benefício Fraterno
   const [showBenefitModal, setShowBenefitModal] = useState(false);
@@ -974,6 +1014,7 @@ export default function Company360Client({ initialData }: Props) {
   const [benefitTitle, setBenefitTitle] = useState('');
   const [benefitDesc, setBenefitDesc] = useState('');
   const [benefitDiscount, setBenefitDiscount] = useState<number | ''>('');
+  const [benefitExternalUrl, setBenefitExternalUrl] = useState('');
 
   // Modal de Mídia (Logo, Capa, Galeria)
   const [showMediaModal, setShowMediaModal] = useState(false);
@@ -1303,6 +1344,7 @@ export default function Company360Client({ initialData }: Props) {
         name: serviceName,
         description: serviceDesc,
         price_info: servicePrice,
+        image_url: serviceImageUrl || null,
       });
       if (res.success && res.data) {
         setData((prev) => {
@@ -1462,7 +1504,9 @@ export default function Company360Client({ initialData }: Props) {
         benefit_id: editingBenefitId,
         title: benefitTitle,
         description: benefitDesc,
-        discount_percentage: benefitDiscount === '' ? null : Number(benefitDiscount),
+        discount_percentage:
+          benefitDiscount === '' || Number(benefitDiscount) <= 0 ? null : Number(benefitDiscount),
+        external_url: benefitExternalUrl.trim() || null,
       });
       if (res.success && res.data) {
         setData((prev) => {
@@ -2967,8 +3011,17 @@ export default function Company360Client({ initialData }: Props) {
                     value={categoryId}
                     onChange={(e) => {
                       const nextCategory = categoryOptions.find((item) => item.id === e.target.value);
+                      const nextName = nextCategory?.name || '';
                       setCategoryId(e.target.value);
-                      setCategory(nextCategory?.name || '');
+                      setCategory(nextName);
+                      if (e.target.value || nextName) {
+                        setSecondaryCategoryIds((prev) =>
+                          prev.filter((secId) => {
+                            const secCat = categoryOptions.find((c) => c.id === secId);
+                            return secId !== e.target.value && !isSameCategoryName(secCat?.name, nextName);
+                          })
+                        );
+                      }
                     }}
                     disabled={loadingCategories}
                     className="min-w-0 flex-1 px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14] disabled:opacity-60"
@@ -2977,7 +3030,7 @@ export default function Company360Client({ initialData }: Props) {
                     {category && !categoryId && <option value="">{category} (categoria atual)</option>}
                     {categoryOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
-                  <button type="button" onClick={() => setShowCategoryModal(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#3B0B14] px-3 py-2 text-xs font-bold text-[#3B0B14] hover:bg-[#3B0B14] hover:text-[#C9A227]">
+                  <button type="button" onClick={() => { setCategoryCreateTarget('primary'); setShowCategoryModal(true); }} className="inline-flex items-center gap-1.5 rounded-xl border border-[#3B0B14] px-3 py-2 text-xs font-bold text-[#3B0B14] hover:bg-[#3B0B14] hover:text-[#C9A227]">
                     <Plus className="h-4 w-4" /> Nova
                   </button>
                 </div>
@@ -3019,13 +3072,26 @@ export default function Company360Client({ initialData }: Props) {
                   >
                     <option value="">+ Selecionar categoria complementar para adicionar...</option>
                     {categoryOptions
-                      .filter((item) => item.id !== categoryId && !secondaryCategoryIds.includes(item.id))
+                      .filter((item) => {
+                        const primaryName = categoryOptions.find((c) => c.id === categoryId)?.name || category;
+                        if (item.id === categoryId || isSameCategoryName(item.name, primaryName)) return false;
+                        if (secondaryCategoryIds.includes(item.id)) return false;
+                        const itemKey = normalizeCategoryKey(item.name);
+                        const alreadyInSec = secondaryCategoryIds.some((secId) => {
+                          const secCat = categoryOptions.find((c) => c.id === secId);
+                          return normalizeCategoryKey(secCat?.name) === itemKey;
+                        });
+                        return !alreadyInSec;
+                      })
                       .map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.name}
                         </option>
                       ))}
                   </select>
+                  <button type="button" onClick={() => { setCategoryCreateTarget('secondary'); setShowCategoryModal(true); }} className="inline-flex items-center gap-1.5 rounded-xl border border-[#3B0B14] px-3 py-2 text-xs font-bold text-[#3B0B14] hover:bg-[#3B0B14] hover:text-[#C9A227] shrink-0">
+                    <Plus className="h-4 w-4" /> Nova
+                  </button>
                 </div>
 
                 {secondaryCategoryIds.length > 0 ? (
@@ -4262,6 +4328,7 @@ export default function Company360Client({ initialData }: Props) {
                   setServiceName('');
                   setServiceDesc('');
                   setServicePrice('');
+                  setServiceImageUrl('');
                   setShowServiceModal(true);
                 }}
                 disabled={data.services_items.length >= data.content_summary.services_limit}
@@ -4276,7 +4343,7 @@ export default function Company360Client({ initialData }: Props) {
                 Nenhum serviço cadastrado para este anunciante.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 {data.services_items.map((svc, svcIndex) => (
                   <div
                     key={svc.id}
@@ -4306,6 +4373,24 @@ export default function Company360Client({ initialData }: Props) {
                         collapsible
                         maxCollapsedLength={160}
                       />
+                    )}
+
+                    {svc.image_url && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewServiceImage({ url: svc.image_url!, title: svc.name })}
+                        className="group relative w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-50 cursor-pointer flex items-center justify-center p-1"
+                        title="Clique para ampliar a imagem do serviço"
+                      >
+                        <img
+                          src={svc.image_url}
+                          alt={svc.name}
+                          className="w-full h-auto max-h-80 object-contain rounded-lg transition-transform duration-300 group-hover:scale-[1.01]"
+                        />
+                        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white shadow-sm opacity-90 group-hover:opacity-100">
+                          <ZoomIn className="w-3 h-3" /> Ampliar
+                        </span>
+                      </button>
                     )}
 
                     <div className="flex items-center justify-between pt-2 border-t border-stone-200">
@@ -4346,6 +4431,7 @@ export default function Company360Client({ initialData }: Props) {
                             setServiceName(svc.name);
                             setServiceDesc(svc.description || '');
                             setServicePrice(svc.price_info || '');
+                            setServiceImageUrl(svc.image_url || '');
                             setShowServiceModal(true);
                           }}
                           className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold rounded-lg flex items-center gap-1 text-[11px] cursor-pointer"
@@ -4388,6 +4474,7 @@ export default function Company360Client({ initialData }: Props) {
                   setBenefitTitle('');
                   setBenefitDesc('');
                   setBenefitDiscount('');
+                  setBenefitExternalUrl('');
                   setShowBenefitModal(true);
                 }}
                 disabled={data.benefits_items.length >= data.content_summary.benefits_limit}
@@ -4428,6 +4515,16 @@ export default function Company360Client({ initialData }: Props) {
                     </div>
 
                     <p className="text-stone-600 text-[11px] leading-relaxed">{ben.description}</p>
+                    {ben.external_url && (
+                      <a
+                        href={/^https?:\/\//i.test(ben.external_url) ? ben.external_url : `https://${ben.external_url}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-[#3B0B14] underline underline-offset-2 inline-block truncate max-w-full"
+                      >
+                        🔗 {ben.external_url}
+                      </a>
+                    )}
 
                     <div className="flex items-center justify-between pt-2 border-t border-stone-200">
                       <div className="flex items-center gap-2">
@@ -4446,7 +4543,8 @@ export default function Company360Client({ initialData }: Props) {
                             setEditingBenefitId(ben.id);
                             setBenefitTitle(ben.title);
                             setBenefitDesc(ben.description || '');
-                            setBenefitDiscount(ben.discount_percentage || '');
+                            setBenefitDiscount(ben.discount_percentage && ben.discount_percentage > 0 ? ben.discount_percentage : '');
+                            setBenefitExternalUrl(ben.external_url || '');
                             setShowBenefitModal(true);
                           }}
                           className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold rounded-lg flex items-center gap-1 text-[11px] cursor-pointer"
@@ -5244,10 +5342,16 @@ export default function Company360Client({ initialData }: Props) {
               <BarChart3 className="w-5 h-5 text-[#3B0B14]" /> Performance & Interações (Últimos 30 dias)
             </h3>
 
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
+              <div className="p-3.5 bg-amber-50/70 border border-amber-300/80 rounded-2xl">
+                <span className="text-amber-950 block font-bold">Visualizações Totais (Oficial):</span>
+                <p className="text-2xl font-serif font-bold text-[#3B0B14] mt-1">
+                  {((data.analytics_summary as any).total_views ?? data.analytics_summary.views_30d).toLocaleString('pt-BR')}
+                </p>
+              </div>
               <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-2xl">
-                <span className="text-stone-500 block font-bold">Visualizações:</span>
-                <p className="text-2xl font-serif font-bold text-stone-900 mt-1">{data.analytics_summary.views_30d}</p>
+                <span className="text-stone-500 block font-bold">Visualizações (30 dias):</span>
+                <p className="text-2xl font-serif font-bold text-stone-900 mt-1">{data.analytics_summary.views_30d.toLocaleString('pt-BR')}</p>
               </div>
               <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-2xl">
                 <span className="text-stone-500 block font-bold">Interações:</span>
@@ -5752,7 +5856,79 @@ export default function Company360Client({ initialData }: Props) {
               </div>
 
               <div>
-                <label className="block font-bold text-stone-800 mb-1">Descrição</label>
+                <label className="block font-bold text-stone-800 mb-1">
+                  Banner ou Imagem do Serviço (Opcional — pode substituir ou complementar o texto)
+                </label>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#3B0B14] px-3 py-2 text-xs font-bold text-[#3B0B14] hover:bg-[#3B0B14] hover:text-[#C9A227] cursor-pointer shrink-0">
+                      {uploadingServiceImage ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                      <span>{uploadingServiceImage ? 'Enviando...' : 'Enviar Imagem'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingServiceImage}
+                        onChange={async (e) => {
+                          const rawFile = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!rawFile) return;
+                          setUploadingServiceImage(true);
+                          setMessage(null);
+                          try {
+                            const optimized = await compressImageOnClient(rawFile, 1400, 0.86);
+                            const fd = new FormData();
+                            fd.append('businessId', data.business.id);
+                            fd.append('file', optimized);
+                            const res = await uploadAdminServiceImageAction(fd);
+                            if (res.success && res.url) {
+                              setServiceImageUrl(res.url);
+                            } else {
+                              setMessage({ type: 'error', text: res.error || 'Falha ao enviar imagem do serviço.' });
+                            }
+                          } catch (err: any) {
+                            setMessage({ type: 'error', text: err?.message || 'Erro ao processar imagem.' });
+                          } finally {
+                            setUploadingServiceImage(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="url"
+                      value={serviceImageUrl}
+                      onChange={(e) => setServiceImageUrl(e.target.value)}
+                      placeholder="Ou cole a URL da imagem/banner (https://...)"
+                      className="min-w-0 flex-1 px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
+                    />
+                    {serviceImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setServiceImageUrl('')}
+                        className="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-xs cursor-pointer"
+                      >
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                  {serviceImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewServiceImage({ url: serviceImageUrl, title: serviceName || 'Imagem do Serviço' })}
+                      className="group relative w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-50 cursor-pointer flex items-center justify-center p-1"
+                      title="Clique para ampliar a imagem"
+                    >
+                      <img src={serviceImageUrl} alt="Preview do serviço" className="w-full h-auto max-h-72 object-contain rounded-lg" />
+                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white shadow-sm">
+                        <ZoomIn className="w-3 h-3" /> Ampliar
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-800 mb-1">Descrição em Texto (Opcional se enviar banner/imagem)</label>
                 <RichTextEditor
                   value={serviceDesc}
                   onChange={setServiceDesc}
@@ -5814,15 +5990,26 @@ export default function Company360Client({ initialData }: Props) {
               </div>
 
               <div>
-                <label className="block font-bold text-stone-800 mb-1">% de Desconto (Opcional)</label>
+                <label className="block font-bold text-stone-800 mb-1">% de Desconto (Opcional — deixe em branco quando não houver % de desconto)</label>
                 <input
                   type="number"
-                  min="0"
+                  min="1"
                   max="100"
                   value={benefitDiscount}
                   onChange={(e) => setBenefitDiscount(e.target.value === '' ? '' : Number(e.target.value))}
-                  placeholder="Ex: 15"
+                  placeholder="Deixe vazio se for condição especial, brinde ou palestra"
                   className="w-full px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 font-mono outline-none focus:ring-2 focus:ring-[#3B0B14]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-800 mb-1">Link Clicável do Benefício (Opcional)</label>
+                <input
+                  type="url"
+                  value={benefitExternalUrl}
+                  onChange={(e) => setBenefitExternalUrl(e.target.value)}
+                  placeholder="https://suaempresa.com.br/oferta-ou-agendamento"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
                 />
               </div>
 
@@ -6200,12 +6387,23 @@ export default function Company360Client({ initialData }: Props) {
 
                     {mediaMode !== 'update_logo' && (
                       <div>
-                        <label className="block font-bold text-stone-800 mb-1.5">Legenda / Título da Foto (Opcional)</label>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label className="block font-bold text-stone-800">Legenda / Título da Foto (Opcional)</label>
+                          {mediaTitleInput && (
+                            <button
+                              type="button"
+                              onClick={() => setMediaTitleInput('')}
+                              className="text-[11px] font-semibold text-stone-500 hover:text-red-700 underline cursor-pointer"
+                            >
+                              Ocultar / limpar legenda
+                            </button>
+                          )}
+                        </div>
                         <input
                           type="text"
                           value={mediaTitleInput}
                           onChange={(e) => setMediaTitleInput(e.target.value)}
-                          placeholder="Ex: Fachada principal da loja"
+                          placeholder="Deixe em branco para exibir sem legenda"
                           className="w-full px-3.5 py-2.5 border border-stone-300 rounded-2xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
                         />
                       </div>
@@ -6215,12 +6413,23 @@ export default function Company360Client({ initialData }: Props) {
               ) : (
                 /* Edição apenas de Legenda */
                 <div className="space-y-3">
-                  <label className="block font-bold text-stone-800 mb-1">Legenda / Título da Foto</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block font-bold text-stone-800">Legenda / Título da Foto (Opcional)</label>
+                    {mediaTitleInput && (
+                      <button
+                        type="button"
+                        onClick={() => setMediaTitleInput('')}
+                        className="text-[11px] font-semibold text-stone-500 hover:text-red-700 underline cursor-pointer"
+                      >
+                        Ocultar / limpar legenda
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={mediaTitleInput}
                     onChange={(e) => setMediaTitleInput(e.target.value)}
-                    placeholder="Ex: Fachada principal da loja"
+                    placeholder="Deixe em branco para exibir sem legenda"
                     className="w-full px-3.5 py-2.5 border border-stone-300 rounded-2xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
                   />
                 </div>
@@ -6704,6 +6913,15 @@ export default function Company360Client({ initialData }: Props) {
           </div>
         </div>
       )}
+
+      <ImageZoomModal
+        isOpen={Boolean(previewServiceImage)}
+        onClose={() => setPreviewServiceImage(null)}
+        imageUrl={previewServiceImage?.url || ''}
+        altText={previewServiceImage?.title || 'Imagem do serviço'}
+        title={previewServiceImage?.title || 'Serviço'}
+        badge="Banner / Imagem do Serviço"
+      />
     </div>
   );
 }

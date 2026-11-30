@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getRequestHost } from '@/lib/tenant/tenant-policy';
 import { resolveSearchQuery } from '@/lib/directory/normalize-search';
+import { resolveCanonicalViewsCountsMap } from '@/lib/analytics/canonical-views-reader';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -47,7 +48,12 @@ export async function GET(request: Request) {
           .catch(() => null)
       : null;
     const publicNames = responsibleResult?.data as Record<string, { name?: string; community_label?: string }> | null;
+    const businessIds = rows.flatMap((row) => typeof row.id === 'string' ? [row.id] : []);
+    const views = businessIds.length
+      ? await resolveCanonicalViewsCountsMap(businessIds, supabase).catch((): Record<string, number> => ({}))
+      : {};
     const items = rows.map((row) => ({
+      ...(typeof row.id === 'string' && typeof views[row.id] === 'number' ? { views_count: views[row.id] } : {}),
       id: row.id,
       slug: row.slug,
       name: row.name,
