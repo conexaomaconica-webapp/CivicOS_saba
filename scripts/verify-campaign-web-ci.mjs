@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export async function runCampaignWebChecks({ api, env, users }) {
+  const requireWeb = createRequire(path.resolve('apps/web/package.json'));
+  const { chromium, expect } = requireWeb('@playwright/test');
+  const { createServerClient } = requireWeb('@supabase/ssr');
+  const port = 3012;
+  const desktop = 'http://127.0.0.1:' + port;
+  const mobile = 'http://localhost:' + port;
+  const output = path.resolve('campaign-web-evidence');
+  await mkdir(output, { recursive: true });
+  const dev = spawn(process.execPath, [
+    requireWeb.resolve('next/dist/bin/next'), 'dev', '--port', String(port), '--hostname', '127.0.0.1',
+  ], {
+    cwd: path.resolve('apps/web'),
+    env: {
+      ...process.env,
+      VERCEL_ENV: '',
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_PUBLIC_SUPABASE_URL: api.origin,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: env.ANON_KEY,
+      SUPABASE_SERVICE_ROLE_KEY: env.SERVICE_ROLE_KEY,
+      FEATURE_PEDRA_CAMPAIGN_ADMIN_ENABLED: 'true',
+      PEDRA_CAMPAIGN_READ_ONLY: 'false',
+      ASAAS_ENVIRONMENT: 'sandbox',
+      ASAAS_API_KEY: '',
+      ASAAS_ACCESS_TOKEN: '',
+      ASAAS_API_URL: 'https://api-sandbox.asaas.com/v3',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverLog = '';
+  for (const stream of [dev.stdout, dev.stderr]) {
+    stream.on('data', data => { serverLog = (serverLog + data.toString()).slice(-18000); });
+  }
+  const exited = once(dev, 'exit').catch(() => {});
+  let browser;
+  try {
+    let started = false;
+    for (let i = 0; i < 90; i++) {
+      if (dev.exitCode !== null) break;
+      try {
+        const reply = await fetch(desktop + '/admin/campanhas', { redirect: 'manual', signal: AbortSignal.timeout(1500) });
+        if (reply.status === 307 && reply.headers.get('location')?.includes('/login')) {
+          started = true;
+          break;
+        }
+      } catch {}
+      await delay(500);
+    }
+    assert.ok(started, 'Web não redirecionou visitante anônimo para login');
+
+    browser = await chromium.launch({ headless: true });
+    async function pageFor(user, url, viewport) {
+      const context = await browser.newContext({ viewport });
+      if (user) {
+        const jar = new Map();
+        const client = createServerClient(api.origin, env.ANON_KEY, {
+          cookies: {
+            getAll: () => [...jar.values()],
+            setAll: (items) => { for (const item of items) jar.set(item.name, item); },
+          },
+        });
+        const result = await client.auth.setSession({ access_token: user.access_token, refresh_token: user.refresh_token });
+        assert.ok(!result.error && result.data.user?.id === user.user.id);
+        assert.ok(jar.size);
+        await context.addCookies([...jar.values()].map(({ name, value }) => ({ name, value, url })));
+      }
+      const page = await context.newPage();
+      page.setDefaultTimeout(20000);
+      page.setDefaultNavigationTimeout(60000);
+      return page;
+    }
+
+    const denied = await pageFor(users[2], desktop, { width: 1440, height: 900 });
+    await denied.goto(desktop + '/admin/campanhas');
+    assert.ok(!new URL(denied.url()).pathname.startsWith('/admin/'));
+    await denied.context().close();
+    console.log('PASS Web sem sessão e usuário comum sem acesso administrativo');
+
+    const page = await pageFor(users[0], desktop, { width: 1440, height: 900 });
+    await page.goto(desktop + '/admin/campanhas');
+    await expect(page.getByRole('heading', { name: 'Campanhas Promocionais' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reativar' })).toBeEnabled();
+    await page.screenshot({ path: path.join(output, 'campanhas-desktop-pausada.png'), fullPage: true });
+
+    await page.getByRole('button', { name: 'Reativar' }).click();
+    await expect(page.getByRole('button', { name: 'Pausar' })).toBeEnabled();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Encerrar campanha' }).click();
+    const reason = page.getByRole('textbox', { name: /justificativa para reativação/i });
+    await expect(reason).toBeVisible();
+    await reason.fill('Homologação fictícia do retorno ao estado ativo');
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Reativar' }).click();
+    await expect(page.getByRole('button', { name: 'Pausar' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Pausar' }).click();
+    await expect(page.getByRole('button', { name: 'Reativar' })).toBeEnabled();
+    console.log('PASS Web pausada, ativa, encerramento confirmado e reativação com justificativa');
+
+    await page.getByPlaceholder('E-mail do responsável').fill('exception-ui@example.test');
+    await page.getByPlaceholder(/Justificativa obrigatória para auditoria/).fill('Exceção individual de homologação fictícia');
+    await page.getByRole('button', { name: /autorizar exceção/i }).click();
+    await expect(page.getByText('Exceção individual registrada com auditoria.')).toBeVisible();
+    await page.getByTitle('Revogar exceção').click();
+    await expect(page.getByText('Exceção revogada.')).toBeVisible();
+    console.log('PASS Web concessão e revogação de exceção');
+
+    await page.goto(desktop + '/admin/planos');
+    await expect(page.getByRole('heading', { name: /central comercial de planos/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reativar' })).toBeEnabled();
+    await page.goto(desktop + '/admin/empresas/nova');
+    await expect(page.getByRole('heading', { name: /cadastrar anunciante/i })).toBeVisible();
+    await expect(page.getByRole('combobox').filter({ has: page.locator('option[value="acacia"]') })).toBeEnabled();
+    console.log('PASS Web de planos e formulário com Acácia regular disponível');
+
+    const mobilePage = await pageFor(users[1], mobile, { width: 390, height: 844 });
+    await mobilePage.goto(mobile + '/admin/campanhas');
+    await expect(mobilePage.getByRole('heading', { name: 'Campanhas Promocionais' })).toBeVisible();
+    await expect(mobilePage.getByRole('button', { name: 'Pausar' })).toBeEnabled();
+    await mobilePage.screenshot({ path: path.join(output, 'campanhas-mobile-ativa.png'), fullPage: true });
+    console.log('PASS Web autenticado em desktop e mobile com domínios vinculados a tenants distintos');
+  } catch (error) {
+    console.error(serverLog);
+    throw error;
+  } finally {
+    if (browser) await browser.close();
+    if (dev.exitCode === null) dev.kill();
+    await exited;
+  }
+}

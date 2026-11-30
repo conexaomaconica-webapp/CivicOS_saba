@@ -40,12 +40,13 @@ const ids = {
   BIZ_PENDING_ID: '33333333-3333-3333-3333-333333333331',
 };
 const users = [];
+const profileRoles = ['admin', 'socio_admin', 'member'];
 for (const [role, tenant] of [['admin', ids.TENANT_A], ['admin', ids.TENANT_B], ['member', ids.TENANT_A]]) {
   const email = `gate-${users.length}@example.test`;
   const password = randomBytes(24).toString('hex');
   const created = await request('/auth/v1/admin/users', {
     key: env.SERVICE_ROLE_KEY,
-    body: { email, password, email_confirm: true, app_metadata: { fixture_role: role, fixture_tenant: tenant } },
+    body: { email, password, email_confirm: true, app_metadata: { fixture_tenant: tenant } },
   });
   assert.ok(created.ok, 'Auth admin create HTTP ' + created.status);
   const signed = await request('/auth/v1/token?grant_type=password', { body: { email, password } });
@@ -63,10 +64,47 @@ sql(fixture
   .replace(/^\s*CREATE ROLE (anon|authenticated|service_role);$/gm, '')
   .replace(/^\s*CREATE TABLE auth\.users.*$/gm, '')
   .replace(/^\s*INSERT INTO auth\.users.*$/gm, '')
+  .replace(/CREATE OR REPLACE FUNCTION public\.has_platform_admin_access\(\)[\s\S]+?\$\$;/, '')
   .replace(/\$\{([A-Z_]+)\}/g, (_, key) => {
     assert.ok(ids[key], key);
     return ids[key];
   }));
+function canonicalRoutine(file, name) {
+  const content = readFileSync('supabase/migrations/' + file + '.sql', 'utf8');
+  const definition = content.match(new RegExp('CREATE OR REPLACE FUNCTION public\\.' + name + '\\([\\s\\S]+?\\$\\$;'))?.[0];
+  assert.ok(definition, name);
+  return definition;
+}
+sql(`
+  CREATE TABLE public.profiles (
+    id uuid PRIMARY KEY REFERENCES auth.users, tenant_id uuid NOT NULL REFERENCES public.tenants,
+    role text NOT NULL, status text NOT NULL DEFAULT 'active',
+    name text NOT NULL DEFAULT 'Equipe fictícia', email text NOT NULL
+  );
+  ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+  GRANT SELECT ON public.profiles TO authenticated;
+  CREATE POLICY fixture_own_profile ON public.profiles FOR SELECT TO authenticated USING (id=auth.uid());
+  ALTER TABLE public.tenants ADD COLUMN public_access_status text NOT NULL DEFAULT 'enabled';
+  CREATE TABLE public.tenant_domains (
+    domain text PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES public.tenants,
+    is_verified boolean NOT NULL DEFAULT true, ssl_status text NOT NULL DEFAULT 'active',
+    is_primary boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  INSERT INTO public.tenant_domains(domain,tenant_id)
+  VALUES ('127.0.0.1','${ids.TENANT_A}'),('localhost','${ids.TENANT_B}');
+  INSERT INTO public.profiles(id,tenant_id,role,email)
+  VALUES ${users.map((user, i) => `('${user.user.id}','${i === 1 ? ids.TENANT_B : ids.TENANT_A}','${profileRoles[i]}','gate-${i}@example.test')`).join(',')};
+`);
+sql(canonicalRoutine('073_fix_plan_resolution_and_reseed_entitlements', 'has_platform_admin_access'));
+sql(canonicalRoutine('041_public_read_contracts', '_normalize_public_host'));
+sql(canonicalRoutine('157_consolidate_canonical_tenant_and_enforce_content_scope', '_resolve_verified_tenant_domain'));
+sql(`
+  REVOKE ALL ON FUNCTION public.has_platform_admin_access() FROM PUBLIC, anon;
+  GRANT EXECUTE ON FUNCTION public.has_platform_admin_access() TO authenticated, service_role;
+  REVOKE ALL ON FUNCTION public._resolve_verified_tenant_domain(text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION public._resolve_verified_tenant_domain(text) TO anon, authenticated, service_role;
+`);
+
 const apply = (name) => sql(readFileSync('supabase/migrations/' + name + '.sql', 'utf8'));
 apply('257_commercial_campaigns_pedra_closure');
 sql(`
@@ -105,6 +143,20 @@ for (let attempt = 0; attempt < 24; attempt++) {
   await new Promise(resolve => setTimeout(resolve, 500));
 }
 assert.ok(ready, 'PostgREST não reconheceu a contração');
+
+for (const [index, user] of users.entries()) {
+  const access = await request('/rest/v1/rpc/has_platform_admin_access', { token: user.access_token, body: {} });
+  assert.ok(access.ok);
+  assert.equal(await access.json(), index < 2);
+}
+for (const [host, id] of [['127.0.0.1', ids.TENANT_A], ['localhost', ids.TENANT_B], ['desconhecido.example.test', null]]) {
+  const response = await request('/rest/v1/rpc/_resolve_verified_tenant_domain', {
+    token: users[0].access_token, body: { p_host: host },
+  });
+  assert.ok(response.ok);
+  assert.equal(await response.json(), id);
+}
+console.log('PASS funções canônicas de autorização e resolução do domínio, com sessão Auth real');
 
 async function fixtureCampaigns() {
   const response = await request('/rest/v1/commercial_campaigns?select=id,tenant_id,status&code=eq.PEDRA_FUNDAMENTAL', {
@@ -173,3 +225,8 @@ assert.ok(first.ok, 'Exceção sintética recusada HTTP ' + first.status);
 assert.equal((await finalize(secondBusiness)).ok, false, 'A mesma exceção foi reutilizada por outra empresa');
 console.log('PASS campanha pausada, exceção válida e bloqueio de reutilização');
 console.log('PASS Auth local, JWT real, negação PostgREST para usuários e isolamento do RPC entre tenants fictícios');
+
+if (process.env.CAMPAIGN_CI_WEB === 'true') {
+  const { runCampaignWebChecks } = await import('./verify-campaign-web-ci.mjs');
+  await runCampaignWebChecks({ api, env, users });
+}

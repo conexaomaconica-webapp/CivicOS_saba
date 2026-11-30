@@ -26,6 +26,10 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --filter @saas/web... --ignore-scripts
           pnpm --filter web exec vitest run src/lib/commercial/__tests__/campaign-controls.test.ts
+      - name: Preparar dependências Web e Chromium
+        run: |
+          pnpm -r --filter '@saas/web^...' --if-present run build
+          pnpm --filter web exec playwright install chromium --with-deps
       - uses: supabase/setup-cli@v3
         with:
           version: '2.121.0'
@@ -43,4 +47,12 @@ jobs:
           project_id="$(sed -n 's/^project_id = "\([^"]*\)"/\1/p' supabase/config.toml)"
           test -n "$project_id"
           cd "$GITHUB_WORKSPACE"
-          node scripts/verify-campaign-auth-ci.mjs "$test_dir/local.env" "supabase_db_$project_id"
+          CAMPAIGN_CI_WEB=true node scripts/verify-campaign-auth-ci.mjs "$test_dir/local.env" "supabase_db_$project_id"
+      - name: Guardar capturas das contas fictícias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campanhas-web-autenticado
+          path: campaign-web-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7
