@@ -55,7 +55,10 @@ if (envFile) {
     const data = method==='POST' ? {tenant_id:null,actor_id:user.id ?? '00000000-0000-0000-0000-000000000001'}
       : method==='PATCH' ? {actor_id:'00000000-0000-0000-0000-000000000001'} : undefined;
     const res=await request('/rest/v1/admin_audit_logs?tenant_id=is.null',{method,token:user.token,data});
-    return res.ok ? (await res.json()).length : res.status;
+    if (res.ok) return (await res.json()).length;
+    const error = await res.json();
+    if (error.code === '42501' && (res.status === 403 || (res.status === 401 && !user.id))) return 403;
+    throw new Error(method + ' HTTP ' + res.status + ' PostgreSQL ' + error.code);
   };
   close=async()=>{};
 } else {
