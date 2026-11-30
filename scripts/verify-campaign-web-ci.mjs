@@ -90,6 +90,7 @@ export async function runCampaignWebChecks({ api, env, users, request, tenantId 
     await expect(page.getByRole('button', { name: 'Reativar' })).toBeEnabled();
     await page.screenshot({ path: path.join(output, 'campanhas-desktop-pausada.png'), fullPage: true });
 
+    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Reativar' }).click();
     await expect(page.getByRole('button', { name: 'Pausar' })).toBeEnabled();
     page.once('dialog', dialog => dialog.accept());
@@ -149,6 +150,27 @@ export async function runCampaignWebChecks({ api, env, users, request, tenantId 
     const membership = await rows('tenant_members?select=membership_source&tenant_id=eq.' + tenantId + '&user_id=eq.' + company.owner_id);
     assert.deepEqual(membership, [{ membership_source: 'admin_advertiser_creation' }]);
     console.log('PASS Web cria Acácia regular com membership real, sem termos promocionais, reconhecimento ou consumo de vaga');
+
+    await page.goto(desktop + '/admin/campanhas');
+    await page.getByText('Nova campanha', { exact: true }).click();
+    await page.locator('select[name="planCode"]').selectOption('compasso');
+    const draftFields = {
+      name: 'Campanha fictícia do CI', payInFull: '500,50', installmentTotal: '550',
+      installments: '4', durationMonths: '12', maxRedemptions: '10',
+      startsAt: '2027-01-01', endsAt: '2027-01-31',
+    };
+    for (const [name, value] of Object.entries(draftFields)) {
+      await page.locator('input[name="' + name + '"]').fill(value);
+    }
+    await page.getByRole('button', { name: 'Criar rascunho' }).click();
+    await expect(page.getByText('Campanha criada em rascunho.', { exact: true })).toBeVisible();
+    await expect(page.getByText(draftFields.name, { exact: true })).toBeVisible();
+    const drafts = await rows('commercial_campaigns?select=tenant_id,status,visibility,recognition_key,redeemed_count&status=eq.draft');
+    assert.deepEqual(drafts, [{
+      tenant_id: tenantId, status: 'draft', visibility: 'admin_only', recognition_key: null, redeemed_count: 0,
+    }]);
+    assert.deepEqual(await rows(campaignQuery + '&code=eq.PEDRA_FUNDAMENTAL'), before);
+    console.log('PASS Web cria e lista rascunho privado sem alterar a campanha Pedra Fundamental');
 
     const mobilePage = await pageFor(users[1], mobile, { width: 390, height: 844 });
     await mobilePage.goto(mobile + '/admin/campanhas');

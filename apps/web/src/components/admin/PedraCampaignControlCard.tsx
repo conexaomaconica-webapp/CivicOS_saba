@@ -48,10 +48,10 @@ export function PedraCampaignControlCard({
       setFeedback({ ok: false, text: 'Informe uma justificativa com pelo menos 10 caracteres para reativar.' });
       return;
     }
-    if (nextStatus === 'ended' || (campaign.status === 'ended' && nextStatus === 'active')) {
+    if (nextStatus === 'ended' || nextStatus === 'active') {
       confirmed = window.confirm(nextStatus === 'ended'
         ? 'Encerrar novas adesões? Contratos e cobranças existentes serão preservados.'
-        : 'Reativar a campanha encerrada com a justificativa informada?');
+        : 'Reativar a campanha Pedra Fundamental e permitir novas adesões?');
       if (!confirmed) return;
     }
     setFeedback(null);
@@ -290,4 +290,3 @@ export function PedraCampaignControlCard({
     </section>
   );
 }
-

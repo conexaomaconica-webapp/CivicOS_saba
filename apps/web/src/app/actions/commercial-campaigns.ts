@@ -1,5 +1,8 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
+import { parseCampaignDraft } from '@/lib/commercial/campaign-draft';
+
 import { canWriteCampaignControls, isCampaignAdminEnabled, isCampaignCutoverReady } from '@/lib/commercial/campaign-controls';
 import { revalidatePath } from 'next/cache';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
@@ -61,7 +64,7 @@ export async function updateCampaignStatusAdminAction(input: {
       return { success: false, error: 'Tabela commercial_campaigns não inicializada neste ambiente.' };
     }
 
-    if ((current.status === 'ended' || input.status === 'ended') && current.status !== input.status && input.confirmed !== true) {
+    if (current.status !== input.status && (input.status === 'active' || input.status === 'ended') && input.confirmed !== true) {
       return { success: false, error: 'Confirme a alteração da campanha.' };
     }
     if (current.status === 'ended' && input.status === 'active' && (input.reason?.trim().length ?? 0) < 10) {
@@ -186,4 +189,57 @@ export async function revokeCampaignExceptionAdminAction(
     return { success: false, error: err?.message || 'Falha ao revogar exceção.' };
   }
 }
+type CampaignDraftState = { success: boolean; message: string };
 
+export async function listCampaignDraftsAction() {
+  try {
+    const { supabase, tenantId } = await requirePlatformAdmin();
+    const { data, error } = await supabase.from('commercial_campaigns')
+      .select('id,name,plan_code').eq('tenant_id', tenantId).eq('status', 'draft')
+      .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE).order('created_at', { ascending: false }).limit(50);
+    return { drafts: data ?? [], error: error ? 'Não foi possível carregar os rascunhos.' : null };
+  } catch {
+    return { drafts: [], error: 'Não foi possível carregar os rascunhos.' };
+  }
+}
+
+export async function createCampaignDraftAction(
+  _previous: CampaignDraftState, data: FormData,
+): Promise<CampaignDraftState> {
+  try {
+    const { supabase, user, tenantId } = await requirePlatformAdmin();
+    if (!canWriteCampaignControls() || !(await isCampaignCutoverReady(supabase))) {
+      return { success: false, message: 'Cadastro de campanhas indisponível neste ambiente.' };
+    }
+    const draft = parseCampaignDraft(data);
+    if (!draft) {
+      return { success: false, message: 'Confira o plano, os valores, o limite e as datas informadas.' };
+    }
+    const { error } = await supabase.from('commercial_campaigns').insert({
+      tenant_id: tenantId,
+      code: 'CAMPANHA_' + randomUUID().toUpperCase(),
+      name: draft.name,
+      description: draft.description || null,
+      plan_code: draft.planCode,
+      status: 'draft',
+      visibility: 'admin_only',
+      pay_in_full_cents: draft.payInFull,
+      installment_total_cents: draft.installmentTotal,
+      installments_max: draft.installments,
+      contract_duration_months: draft.durationMonths,
+      max_redemptions: draft.maxRedemptions,
+      starts_at: draft.startsAt + 'T00:00:00-03:00',
+      ends_at: draft.endsAt + 'T23:59:59.999-03:00',
+      recognition_key: null,
+      allow_pending_completion: false,
+      allow_admin_exception: false,
+      created_by: user.id,
+      updated_by: user.id,
+    });
+    if (error) return { success: false, message: 'Não foi possível criar o rascunho.' };
+    revalidatePath('/admin/campanhas');
+    return { success: true, message: 'Campanha criada em rascunho.' };
+  } catch {
+    return { success: false, message: 'Não foi possível criar o rascunho.' };
+  }
+}
