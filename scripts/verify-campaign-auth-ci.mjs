@@ -105,6 +105,42 @@ sql(`
   GRANT EXECUTE ON FUNCTION public._resolve_verified_tenant_domain(text) TO anon, authenticated, service_role;
 `);
 
+if (process.env.CAMPAIGN_CI_WEB === 'true') {
+  sql(`
+    ALTER TABLE public.profiles ALTER COLUMN tenant_id DROP NOT NULL,
+      ADD COLUMN updated_at timestamptz, ADD COLUMN city text, ADD COLUMN state text,
+      ADD COLUMN terms_accepted_at timestamptz, ADD COLUMN privacy_accepted_at timestamptz;
+    CREATE TABLE public.tenant_members (
+      tenant_id uuid REFERENCES public.tenants, user_id uuid REFERENCES auth.users, role text NOT NULL,
+      PRIMARY KEY (tenant_id,user_id)
+    );
+    ALTER TABLE public.businesses ALTER COLUMN id SET DEFAULT gen_random_uuid(),
+      ADD COLUMN name text, ADD COLUMN legal_name text, ADD COLUMN category text,
+      ADD COLUMN phone text, ADD COLUMN is_active boolean;
+    CREATE UNIQUE INDEX fixture_business_cnpj ON public.businesses (tenant_id,cnpj);
+    CREATE TABLE public.categories (
+      id uuid PRIMARY KEY, name text NOT NULL, is_active boolean NOT NULL, display_order int NOT NULL
+    );
+    INSERT INTO public.categories VALUES ('77777777-7777-7777-7777-777777777777','Categoria fictícia',true,1);
+    CREATE TABLE public.plan_payment_rules (plan_code text PRIMARY KEY, title text, amount_cents int);
+    INSERT INTO public.plan_payment_rules VALUES ('acacia','Plano Acácia',150000);
+    CREATE TABLE public.business_categories (
+      tenant_id uuid, business_id uuid REFERENCES public.businesses,
+      category_id uuid REFERENCES public.categories, is_primary boolean,
+      PRIMARY KEY (business_id,category_id)
+    );
+    ALTER TABLE public.businesses ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY fixture_admin_business_read ON public.businesses FOR SELECT TO authenticated
+      USING (public.has_platform_admin_access());
+    GRANT SELECT ON public.tenants, public.categories, public.plan_payment_rules, public.businesses TO authenticated;
+    GRANT SELECT,INSERT,UPDATE,DELETE ON public.businesses,public.business_categories,public.profiles,
+      public.tenant_members,public.admin_audit_logs,public.business_recognitions,public.business_commercial_terms TO service_role;
+  `);
+  sql(readFileSync('supabase/migrations/204_secure_user_tenant_membership_provisioning.sql', 'utf8'));
+  sql(`CREATE TRIGGER fixture_auth_profile AFTER INSERT ON auth.users
+       FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();`);
+}
+
 const apply = (name) => sql(readFileSync('supabase/migrations/' + name + '.sql', 'utf8'));
 apply('257_commercial_campaigns_pedra_closure');
 sql(`
@@ -228,5 +264,5 @@ console.log('PASS Auth local, JWT real, negação PostgREST para usuários e iso
 
 if (process.env.CAMPAIGN_CI_WEB === 'true') {
   const { runCampaignWebChecks } = await import('./verify-campaign-web-ci.mjs');
-  await runCampaignWebChecks({ api, env, users });
+  await runCampaignWebChecks({ api, env, users, request, tenantId: ids.TENANT_A });
 }

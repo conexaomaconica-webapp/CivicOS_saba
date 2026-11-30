@@ -33,7 +33,7 @@ DECLARE
   v_amount integer;
   v_installments integer;
 BEGIN
-  IF NOT public.pedra_campaign_cutover_ready() THEN
+  IF public.pedra_campaign_cutover_ready() IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'CAMPAIGN_CUTOVER_REQUIRED';
   END IF;
 
@@ -69,9 +69,10 @@ BEGIN
     RAISE EXCEPTION 'CAMPAIGN_CAPACITY_REACHED';
   END IF;
 
-  IF NOT (v_campaign.status = 'active' AND v_campaign.starts_at <= now()
-      AND (v_campaign.ends_at IS NULL OR v_campaign.ends_at > now())) THEN
-    IF NOT v_campaign.allow_admin_exception OR v_campaign.status NOT IN ('active','paused','ended') THEN
+  IF (v_campaign.status = 'active' AND v_campaign.starts_at <= now()
+      AND (v_campaign.ends_at IS NULL OR v_campaign.ends_at > now())) IS NOT TRUE THEN
+    IF v_campaign.allow_admin_exception IS DISTINCT FROM true
+      OR (v_campaign.status IN ('active','paused','ended')) IS NOT TRUE THEN
       RAISE EXCEPTION 'CAMPAIGN_UNAVAILABLE';
     END IF;
     SELECT lower(btrim(email)) INTO v_email FROM auth.users WHERE id = v_business.owner_id;
@@ -139,7 +140,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_before text;
 BEGIN
-  IF NOT public.pedra_campaign_cutover_ready() THEN
+  IF public.pedra_campaign_cutover_ready() IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'CAMPAIGN_CUTOVER_REQUIRED';
   END IF;
   SELECT status INTO STRICT v_before FROM public.commercial_campaigns
@@ -174,7 +175,7 @@ CREATE OR REPLACE FUNCTION public.audit_pedra_campaign_exception()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
-  IF NOT public.pedra_campaign_cutover_ready() THEN RETURN NEW; END IF;
+  IF public.pedra_campaign_cutover_ready() IS DISTINCT FROM true THEN RETURN NEW; END IF;
   IF TG_OP='INSERT' THEN
     IF NOT EXISTS (SELECT 1 FROM public.commercial_campaigns WHERE id=NEW.campaign_id AND tenant_id=NEW.tenant_id) OR
       (NEW.business_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.businesses WHERE id=NEW.business_id AND tenant_id=NEW.tenant_id)) OR

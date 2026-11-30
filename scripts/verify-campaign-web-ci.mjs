@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function runCampaignWebChecks({ api, env, users }) {
+export async function runCampaignWebChecks({ api, env, users, request, tenantId }) {
   const requireWeb = createRequire(path.resolve('apps/web/package.json'));
   const { chromium, expect } = requireWeb('@playwright/test');
   const { createServerClient } = requireWeb('@supabase/ssr');
@@ -118,7 +118,37 @@ export async function runCampaignWebChecks({ api, env, users }) {
     await page.goto(desktop + '/admin/empresas/nova');
     await expect(page.getByRole('heading', { name: /cadastrar anunciante/i })).toBeVisible();
     await expect(page.getByRole('combobox').filter({ has: page.locator('option[value="acacia"]') })).toBeEnabled();
-    console.log('PASS Web de planos e formulário com Acácia regular disponível');
+    async function rows(query) {
+      const response = await request('/rest/v1/' + query, { key: env.SERVICE_ROLE_KEY });
+      assert.ok(response.ok, query + ' HTTP ' + response.status);
+      return response.json();
+    }
+    const campaignQuery = 'commercial_campaigns?select=status,redeemed_count&tenant_id=eq.' + tenantId;
+    const before = await rows(campaignQuery);
+    assert.equal(before[0]?.status, 'paused');
+    for (const [name, value] of Object.entries({
+      responsibleName: 'Responsavel Ficticio', responsibleEmail: 'acacia-regular@example.test',
+      temporaryPassword: 'FixtureAcacia2026!Aa', confirmTemporaryPassword: 'FixtureAcacia2026!Aa',
+      tradingName: 'Empresa Ficticia Acacia', legalName: 'Empresa Ficticia Acacia Ltda', cnpj: '98765432000100',
+    })) {
+      await page.locator('input[name="' + name + '"]').fill(value);
+    }
+    await page.locator('select[name="categoryId"]').selectOption('77777777-7777-7777-7777-777777777777');
+    await page.getByRole('combobox').filter({ has: page.locator('option[value="acacia"]') }).selectOption('acacia');
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(/\/vinculo-maconico(?:[?#]|$)/);
+    const companies = await rows('businesses?select=id,owner_id,plan_tier,commercial_status&tenant_id=eq.' + tenantId + '&cnpj=eq.98765432000100');
+    assert.equal(companies.length, 1);
+    const [company] = companies;
+    assert.equal(company.plan_tier, 'acacia');
+    assert.equal(company.commercial_status, 'pre_cadastro');
+    const businessFilter = '&business_id=eq.' + company.id;
+    assert.deepEqual(await rows('business_recognitions?select=id' + businessFilter), []);
+    assert.deepEqual(await rows('business_commercial_terms?select=id' + businessFilter), []);
+    assert.deepEqual(await rows(campaignQuery), before);
+    const membership = await rows('tenant_members?select=membership_source&tenant_id=eq.' + tenantId + '&user_id=eq.' + company.owner_id);
+    assert.deepEqual(membership, [{ membership_source: 'admin_advertiser_creation' }]);
+    console.log('PASS Web cria Acácia regular com membership real, sem termos promocionais, reconhecimento ou consumo de vaga');
 
     const mobilePage = await pageFor(users[1], mobile, { width: 390, height: 844 });
     await mobilePage.goto(mobile + '/admin/campanhas');

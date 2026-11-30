@@ -332,6 +332,98 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
       expect(result.rows[0]?.ready).toBe(true);
     });
 
+    it('reconciles a pre-pause payment and callback retries without changing the promotion', async () => {
+      await db.exec('BEGIN');
+      try {
+        await db.exec(`
+          ALTER TABLE public.businesses ADD COLUMN updated_at timestamptz;
+          CREATE TABLE public.profiles (id uuid,tenant_id uuid);
+          CREATE TABLE public.payment_provider_events (
+            provider_code text,event_id text,event_type text,payload jsonb,processed boolean,
+            created_at timestamptz,processed_at timestamptz,error_log text,PRIMARY KEY (provider_code,event_id)
+          );
+          CREATE TABLE public.invoices (
+            id uuid PRIMARY KEY,tenant_id uuid,business_id uuid,idempotency_key text,
+            status text,amount_due numeric,amount_paid numeric,paid_at timestamptz,
+            created_at timestamptz DEFAULT now(),updated_at timestamptz
+          );
+          CREATE TABLE public.payment_attempts (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid,business_id uuid,tenant_id uuid,
+            provider_code text,provider_charge_id text,amount numeric,status text,payload_received jsonb,
+            response_received jsonb,created_at timestamptz DEFAULT now()
+          );
+        `);
+        await db.exec(readMigration('213_fix_reconcile_commercial_payment_webhook_external_reference.sql'));
+        await db.query("UPDATE public.commercial_campaigns SET status='active' WHERE tenant_id=$1", [TENANT_A]);
+        await finalize(BIZ_ONE, TENANT_A, 'parcelado_4x325');
+        const terms = () => db.query('SELECT * FROM public.business_commercial_terms WHERE business_id=$1', [BIZ_ONE]);
+        const frozen = (await terms()).rows;
+        expect(frozen).toHaveLength(1);
+        await db.query("UPDATE public.businesses SET commercial_status='aguardando_pagamento' WHERE id=$1", [BIZ_ONE]);
+        await db.query(`INSERT INTO public.invoices (id,tenant_id,business_id,idempotency_key,status,amount_due)
+          VALUES ('77777777-7777-7777-7777-777777777777',$1,$2,'onb_fixture','pending',1300)`, [TENANT_A, BIZ_ONE]);
+        await db.query("UPDATE public.commercial_campaigns SET status='paused' WHERE tenant_id=$1", [TENANT_A]);
+        const before = await getCommercialCampaignByCode(adapter, TENANT_A);
+        const callback = async (eventId: string, paymentId: string, reference?: string) => {
+          const result = await db.query<{ result: Record<string, unknown> }>(
+            'SELECT public.reconcile_commercial_payment_webhook($1,$2,$3,$4,$5) AS result',
+            [eventId, 'PAYMENT_RECEIVED', paymentId, 130000, JSON.stringify({ payment: { externalReference: reference } })],
+          );
+          return result.rows[0]?.result;
+        };
+        expect(await callback('evt_unknown', 'pay_unknown')).toMatchObject({ success: false });
+        const { reconcileCommercialPaymentWebhook } = await import('@/lib/payment/commercial-onboarding-webhook-service');
+        const paymentEvent = (id: string) => ({
+          id, event: 'PAYMENT_RECEIVED', payment: { id: 'pay_fixture', value: 1300, externalReference: 'onb_fixture' },
+        });
+        const sqlTransport = {
+          async rpc(name: string, params: Record<string, unknown>) {
+            expect(name).toBe('reconcile_commercial_payment_webhook');
+            const result = await db.query<{ result: Record<string, unknown> }>(
+              'SELECT public.reconcile_commercial_payment_webhook($1,$2,$3,$4,$5) AS result',
+              [params.p_provider_event_id, params.p_event_type, params.p_asaas_payment_id,
+                params.p_amount_cents, JSON.stringify(params.p_raw_payload)],
+            );
+            return { data: result.rows[0]?.result, error: null };
+          },
+        };
+        const receive = (id: string) => reconcileCommercialPaymentWebhook(paymentEvent(id), id, sqlTransport);
+        expect(await receive('evt_fixture')).toMatchObject({
+          success: true, reconciled: true, data: { new_status: 'pagamento_confirmado' },
+        });
+        expect(await receive('evt_fixture')).toMatchObject({ already_processed: true });
+        expect(await receive('evt_fixture_retry')).toMatchObject({ success: true, data: { already_confirmed: true } });
+        expect((await terms()).rows).toEqual(frozen);
+        expect((await db.query('SELECT status,amount_paid FROM public.invoices')).rows)
+          .toEqual([{ status: 'paid', amount_paid: '1300' }]);
+        expect((await db.query('SELECT provider_charge_id,status FROM public.payment_attempts')).rows)
+          .toEqual([{ provider_charge_id: 'pay_fixture', status: 'success' }]);
+        expect((await db.query("SELECT entity_id FROM public.admin_audit_logs WHERE action='RECONCILE_COMMERCIAL_PAYMENT_WEBHOOK'")).rows)
+          .toHaveLength(1);
+        expect((await db.query('SELECT commercial_status,publication_status FROM public.businesses WHERE id=$1', [BIZ_ONE])).rows)
+          .toEqual([{ commercial_status: 'pagamento_confirmado', publication_status: 'draft' }]);
+        expect(await getCommercialCampaignByCode(adapter, TENANT_A)).toEqual(before);
+      } finally {
+        await db.exec('ROLLBACK');
+      }
+    });
+
+    it('rejects an active campaign with an undefined start before creating promotional terms', async () => {
+      await db.exec('BEGIN');
+      try {
+        await db.exec('ALTER TABLE public.commercial_campaigns ALTER COLUMN starts_at DROP NOT NULL');
+        await db.query(
+          "UPDATE public.commercial_campaigns SET status='active', starts_at=NULL WHERE tenant_id=$1",
+          [TENANT_A],
+        );
+        await expect(finalize(BIZ_ONE)).rejects.toThrow(/CAMPAIGN_EXCEPTION_REQUIRED/);
+      } finally {
+        await db.exec('ROLLBACK');
+      }
+      expect((await db.query('SELECT id FROM public.business_commercial_terms WHERE business_id=$1', [BIZ_ONE])).rows)
+        .toHaveLength(0);
+    });
+
     it('protects exception visibility, RPCs and tenant references', async () => {
       const a = await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
       await expect(finalize(BIZ_OTHER)).rejects.toThrow();
