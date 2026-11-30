@@ -27,7 +27,6 @@ import {
   parseGeoCookie,
 } from '@/lib/directory/business-filters';
 import { resolveSearchQuery } from '@/lib/directory/normalize-search';
-import { findBusinessesByMasonicMember } from '@/lib/directory/masonic-member-search';
 import { TrackEvent } from '@/components/analytics/TrackEvent';
 import { sanitizeSearchTerm } from '@/lib/analytics/events';
 import '@/styles/directory-home.css';
@@ -83,12 +82,12 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   const city = params.city || params.cidade || '';
   const cat = params.cat || '';
   const subcat = params.subcat || '';
-  
+
   // Array parameters parsing
   const relArr = Array.isArray(params.rel) ? params.rel : params.rel ? [params.rel] : [];
   const recArr = Array.isArray(params.rec) ? params.rec : params.rec ? [params.rec] : [];
   const planArr = Array.isArray(params.plan) ? params.plan : params.plan ? [params.plan] : [];
-  
+
   const verified = params.verified === 'true';
   const maxDist = params.dist ? Number(params.dist) : undefined;
   const sort = params.sort || 'relevance';
@@ -141,7 +140,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
         });
         availableCities = Array.from(citySet).sort();
       }
-    } catch (_e) {}
+    } catch (_e) { }
   }
 
   // Filtro: todas as categorias que têm empresas (as "em destaque" da home eram só uma parte).
@@ -191,107 +190,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
     searchDataRaw = res055;
   }
 
-  // 3. Se houver termo de busca, busca também por Irmão, Cunhada, Sobrinho(a) ou Maçom de Referência
-  if (q && q.trim().length >= 2) {
-    try {
-      const memberResults = await findBusinessesByMasonicMember({
-        query: q,
-        city: city || null,
-        categorySlug: cat || null,
-        limit: pageSize,
-      });
-
-      if (memberResults.length > 0) {
-        const existingItems = Array.isArray(searchDataRaw?.items) ? [...searchDataRaw.items] : [];
-        const existingIds = new Set(existingItems.map((item: any) => item.id));
-
-        const newItems: any[] = [];
-        for (const m of memberResults) {
-          if (!existingIds.has(m.id)) {
-            existingIds.add(m.id);
-            newItems.push(m);
-          } else {
-            const existing = existingItems.find((x: any) => x.id === m.id);
-            if (existing) {
-              existing.responsible_name = m.responsible_name;
-              existing.responsible_label = m.responsible_label;
-              existing.responsible_lodge = m.responsible_lodge;
-              existing.reference_mason_name = m.reference_mason_name;
-              existing.masonic_member_name = m.masonic_member_name;
-              existing.masonic_relationship_type = m.masonic_relationship_type;
-              existing.masonic_brother_name = m.masonic_brother_name;
-            }
-          }
-        }
-
-        const mergedItems = [...newItems, ...existingItems];
-        searchDataRaw = {
-          items: mergedItems,
-          total: (searchDataRaw?.total || 0) + newItems.length,
-          page: searchDataRaw?.page || 1,
-          page_size: searchDataRaw?.page_size || pageSize,
-          total_pages: Math.max(1, Math.ceil(((searchDataRaw?.total || 0) + newItems.length) / pageSize)),
-        };
-      }
-    } catch (_memberErr) {
-      console.error('Erro ao buscar empresas por membro maçônico:', _memberErr);
-    }
-  }
-
-  if (!searchDataRaw || !searchDataRaw.items || searchDataRaw.items.length === 0) {
-    try {
-      let directQuery = (supabase as any)
-        .from('businesses')
-        .select('id, slug, name, description, logo_url, plan_tier, publication_status, is_active, category, business_locations(city, state)')
-        .eq('publication_status', 'published')
-        .eq('is_active', true);
-
-      if (q) {
-        directQuery = directQuery.or(`name.ilike.%${q}%,description.ilike.%${q}%`);
-      }
-
-      const { data: directBiz, count } = await directQuery;
-      let filteredBiz = directBiz || [];
-
-      if (cat) {
-        const normCat = cat.toLowerCase();
-        filteredBiz = filteredBiz.filter((b: any) => b.category?.toLowerCase() === normCat);
-      }
-
-      if (city) {
-        const normCity = city.toLowerCase();
-        filteredBiz = filteredBiz.filter((b: any) => {
-          const locs = Array.isArray(b.business_locations) ? b.business_locations : [];
-          return locs.some((l: any) => l.city?.toLowerCase().includes(normCity));
-        });
-      }
-
-      if (filteredBiz.length > 0) {
-        searchDataRaw = {
-          items: filteredBiz.map((b: any) => ({
-            id: b.id,
-            slug: b.slug,
-            name: b.name,
-            short_description: b.description ? b.description.slice(0, 200) : '',
-            logo_url: b.logo_url,
-            cover_url: null,
-            category_slug: b.category,
-            category_name: b.category,
-            city: Array.isArray(b.business_locations) && b.business_locations[0] ? b.business_locations[0].city : null,
-            state: Array.isArray(b.business_locations) && b.business_locations[0] ? b.business_locations[0].state : null,
-            is_verified: true,
-            is_founder: false,
-            effective_plan_code: b.plan_tier || 'prata',
-          })),
-          total: count || filteredBiz.length,
-          page: 1,
-          page_size: 12,
-          total_pages: 1,
-        };
-      }
-    } catch (_fallbackErr) {}
-  }
-
+  if (!Array.isArray(searchDataRaw?.items)) searchDataRaw = null;
 
   const searchData = searchDataRaw || {
     items: [],

@@ -254,8 +254,12 @@ export async function GET(request: Request) {
       const resolvedCover = isSafeImageCoverUrl(b.cover_url)
         ? b.cover_url.trim()
         : (validCoverMap.get(b.id) ?? null);
+      const publicBusiness = { ...b };
+      delete publicBusiness.matched_by_sql;
+      delete publicBusiness.sql_rank;
+      delete publicBusiness.relevance_score;
       return {
-        ...b,
+        ...publicBusiness,
         cover_url: resolvedCover,
         views_count: viewsMap.get(b.id) ?? b.views_count ?? 0,
         ...extra,

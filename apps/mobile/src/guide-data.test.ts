@@ -335,4 +335,16 @@ describe('categorias principais da home do app', () => {
     const data = await service.loadHome();
     expect(data.main_categories).toHaveLength(10);
   });
+
+  it('preserva a ordem paginada da API e resultados encontrados só por serviços', async () => {
+    const first = { id: '1', slug: 'consulta', name: 'Consultoria Alpha', plan_tier: 'esquadro' };
+    const second = { id: '2', slug: 'empresa', name: 'Inventário Comercial', plan_tier: 'acacia' };
+    const service = createMobileGuideService(async (request) => {
+      expect(new URL(String(request)).searchParams.get('q')).toBe('Inventário');
+      return Response.json({ businesses: [first, second] });
+    }, 'https://isolated.test/api/mobile/guide');
+
+    const result = await service.loadHome({ query: 'Inventário' });
+    expect(result.businesses.map((business) => business.slug)).toEqual(['consulta', 'empresa']);
+  });
 });
