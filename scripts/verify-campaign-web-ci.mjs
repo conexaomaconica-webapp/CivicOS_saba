@@ -135,7 +135,7 @@ export async function runCampaignWebChecks({ api, env, users, request, tenantId 
     }
     await page.locator('select[name="categoryId"]').selectOption('77777777-7777-7777-7777-777777777777');
     await page.getByRole('combobox').filter({ has: page.locator('option[value="acacia"]') }).selectOption('acacia');
-    await page.locator('button[type="submit"]').click();
+    await page.getByRole('button', { name: 'Cadastrar anunciante', exact: true }).click();
     await page.waitForURL(/\/vinculo-maconico(?:[?#]|$)/);
     const companies = await rows('businesses?select=id,owner_id,plan_tier,commercial_status&tenant_id=eq.' + tenantId + '&cnpj=eq.98765432000100');
     assert.equal(companies.length, 1);
