@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+
+const [envFile, container] = process.argv.slice(2);
+assert.match(container ?? '', /^supabase_db_[a-z0-9_-]+$/i);
+const env = Object.fromEntries(
+  readFileSync(envFile, 'utf8').split(/\r?\n/)
+    .flatMap(line => {
+      const matched = /^([A-Z_]+)="?([^"]*)"?$/.exec(line);
+      return matched ? [[matched[1], matched[2]]] : [];
+    }),
+);
+const api = new URL(env.API_URL);
+assert.equal(api.protocol, 'http:');
+assert.ok(['localhost', '127.0.0.1'].includes(api.hostname));
+assert.ok(env.ANON_KEY && env.SERVICE_ROLE_KEY);
+
+async function request(path, { key = env.ANON_KEY, token = key, body } = {}) {
+  return fetch(new URL(path, api), {
+    method: body ? 'POST' : 'GET',
+    headers: { apikey: key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  });
+}
+
+function sql(input) {
+  const result = spawnSync('docker', ['exec', '-i', container, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
+    input, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+const ids = {
+  TENANT_A: '11111111-1111-1111-1111-111111111111',
+  TENANT_B: '22222222-2222-2222-2222-222222222222',
+  BIZ_PENDING_ID: '33333333-3333-3333-3333-333333333331',
+};
+const users = [];
+for (const [role, tenant] of [['admin', ids.TENANT_A], ['admin', ids.TENANT_B], ['member', ids.TENANT_A]]) {
+  const email = `gate-${users.length}@example.test`;
+  const password = randomBytes(24).toString('hex');
+  const created = await request('/auth/v1/admin/users', {
+    key: env.SERVICE_ROLE_KEY,
+    body: { email, password, email_confirm: true, app_metadata: { fixture_role: role, fixture_tenant: tenant } },
+  });
+  assert.ok(created.ok, 'Auth admin create HTTP ' + created.status);
+  const signed = await request('/auth/v1/token?grant_type=password', { body: { email, password } });
+  assert.ok(signed.ok, 'Auth password grant HTTP ' + signed.status);
+  const session = await signed.json();
+  assert.match(session.user.id, /^[0-9a-f-]{36}$/);
+  users.push(session);
+}
+ids.ADMIN_ID = users[0].user.id;
+
+const fixtureSource = readFileSync('apps/web/src/lib/commercial/__tests__/campaign-pedra-closure.test.ts', 'utf8');
+const fixture = fixtureSource.match(/await db\.exec\(`([\s\S]+?)`\);/)?.[1];
+assert.ok(fixture);
+sql(fixture
+  .replace(/^\s*CREATE ROLE (anon|authenticated|service_role);$/gm, '')
+  .replace(/^\s*CREATE TABLE auth\.users.*$/gm, '')
+  .replace(/^\s*INSERT INTO auth\.users.*$/gm, '')
+  .replace(/\$\{([A-Z_]+)\}/g, (_, key) => {
+    assert.ok(ids[key], key);
+    return ids[key];
+  }));
+const apply = (name) => sql(readFileSync('supabase/migrations/' + name + '.sql', 'utf8'));
+apply('257_commercial_campaigns_pedra_closure');
+sql(`
+DO $$ BEGIN
+  IF to_regprocedure('public.pedra_campaign_cutover_ready()') IS NOT NULL OR NOT has_function_privilege(
+    'service_role', 'public.consume_commercial_campaign_slot(uuid,text,uuid,text,text,uuid)', 'EXECUTE'
+  ) THEN RAISE EXCEPTION 'Estado legado inesperado'; END IF;
+END $$;
+`);
+apply('260_pedra_campaign_transactional_signup');
+sql(`
+DO $$ BEGIN
+  IF public.pedra_campaign_cutover_ready() THEN RAISE EXCEPTION 'Expansão adiantou a contração'; END IF;
+END $$;
+`);
+apply('261_pedra_campaign_contract_legacy_access');
+sql(`
+DO $$ BEGIN
+  IF NOT public.pedra_campaign_cutover_ready() OR has_function_privilege(
+    'service_role', 'public.consume_commercial_campaign_slot(uuid,text,uuid,text,text,uuid)', 'EXECUTE'
+  ) THEN RAISE EXCEPTION 'Revogação legada incompleta'; END IF;
+  IF NOT (SELECT bool_and(relrowsecurity) FROM pg_class WHERE oid IN
+    ('public.commercial_campaigns'::regclass,'public.commercial_campaign_exceptions'::regclass))
+  THEN RAISE EXCEPTION 'RLS ausente'; END IF;
+END $$;
+`);
+console.log('PASS schema legado, expansão, contração, RLS e grants');
+
+let ready = false;
+for (let attempt = 0; attempt < 24; attempt++) {
+  const result = await request('/rest/v1/rpc/pedra_campaign_cutover_ready', { key: env.SERVICE_ROLE_KEY, body: {} });
+  if (result.ok && await result.json() === true) {
+    ready = true;
+    break;
+  }
+  await new Promise(resolve => setTimeout(resolve, 500));
+}
+assert.ok(ready, 'PostgREST não reconheceu a contração');
+
+async function fixtureCampaigns() {
+  const response = await request('/rest/v1/commercial_campaigns?select=id,tenant_id,status&code=eq.PEDRA_FUNDAMENTAL', {
+    key: env.SERVICE_ROLE_KEY,
+  });
+  assert.ok(response.ok, 'Leitura da campanha sintética HTTP ' + response.status);
+  return response.json();
+}
+
+const existingCampaigns = await fixtureCampaigns();
+assert.equal(existingCampaigns.length, 2);
+const campaignA = existingCampaigns.find(row => row.tenant_id === ids.TENANT_A);
+const campaignB = existingCampaigns.find(row => row.tenant_id === ids.TENANT_B);
+assert.ok(campaignA && campaignB);
+const statusChange = {
+  p_tenant_id: ids.TENANT_A,
+  p_campaign_id: campaignA.id,
+  p_actor_id: ids.ADMIN_ID,
+  p_expected: campaignA.status,
+  p_status: 'paused',
+  p_confirmed: true,
+  p_reason: 'Mudança de estado da campanha fictícia para teste',
+};
+
+for (const token of [env.ANON_KEY, ...users.map(user => user.access_token)]) {
+  const attempts = await Promise.all([
+    request('/rest/v1/commercial_campaign_exceptions?select=id', { token }),
+    request('/rest/v1/rpc/pedra_campaign_cutover_ready', { token, body: {} }),
+    request('/rest/v1/rpc/set_pedra_campaign_status', { token, body: statusChange }),
+  ]);
+  for (const response of attempts) assert.ok([401, 403, 404].includes(response.status), 'Permissão inesperada HTTP ' + response.status);
+}
+
+const mutation = (body) => request('/rest/v1/rpc/set_pedra_campaign_status', { key: env.SERVICE_ROLE_KEY, body });
+const otherTenant = await mutation({ ...statusChange, p_campaign_id: campaignB.id });
+assert.equal(otherTenant.ok, false, 'O RPC aceitou ID de campanha de outro tenant');
+assert.deepEqual(
+  (await fixtureCampaigns()).map(row => [row.id, row.status]).sort(),
+  existingCampaigns.map(row => [row.id, row.status]).sort(),
+);
+
+const authorized = await mutation(statusChange);
+assert.ok(authorized.ok, 'Mutação da fixture autorizada HTTP ' + authorized.status);
+const after = await fixtureCampaigns();
+assert.equal(after.find(row => row.id === campaignA.id)?.status, 'paused');
+assert.equal(after.find(row => row.id === campaignB.id)?.status, campaignB.status);
+const firstBusiness = '33333333-3333-3333-3333-333333333341';
+const secondBusiness = '33333333-3333-3333-3333-333333333342';
+sql(`
+  INSERT INTO public.businesses (id,tenant_id,owner_id,cnpj)
+  VALUES ('${firstBusiness}','${ids.TENANT_A}','${ids.ADMIN_ID}','12345678000111'),
+         ('${secondBusiness}','${ids.TENANT_A}','${ids.ADMIN_ID}','12345678000122');
+`);
+const finalize = (business) => request('/rest/v1/rpc/finalize_pedra_campaign_signup', {
+  key: env.SERVICE_ROLE_KEY,
+  body: { p_tenant_id: ids.TENANT_A, p_business_id: business, p_actor_id: ids.ADMIN_ID, p_condition: 'avista_1200' },
+});
+assert.equal((await finalize(firstBusiness)).ok, false, 'Adesão comum entrou em campanha pausada');
+sql(`
+  INSERT INTO public.commercial_campaign_exceptions(tenant_id,campaign_id,target_email,justification,authorized_by)
+  SELECT tenant_id, id, 'gate-0@example.test', 'Autorização fictícia de homologação', '${ids.ADMIN_ID}'
+  FROM public.commercial_campaigns WHERE tenant_id='${ids.TENANT_A}' AND code='PEDRA_FUNDAMENTAL';
+`);
+const first = await finalize(firstBusiness);
+assert.ok(first.ok, 'Exceção sintética recusada HTTP ' + first.status);
+assert.equal((await finalize(secondBusiness)).ok, false, 'A mesma exceção foi reutilizada por outra empresa');
+console.log('PASS campanha pausada, exceção válida e bloqueio de reutilização');
+console.log('PASS Auth local, JWT real, negação PostgREST para usuários e isolamento do RPC entre tenants fictícios');
