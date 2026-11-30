@@ -40,7 +40,6 @@ import {
   type MobileGuideBanner,
   type MobileGuideHomeData,
   pickMainCategories,
-  sortBusinessesBySearchRelevance,
   type MobileGuideSponsoredBusiness,
   type MobileInstitutionalRecognition,
   type MobileLodgeCardData,
@@ -5634,7 +5633,7 @@ function BeneficiosScreen({
 
   const rawList = guideData?.businesses ?? [];
   const baseSorted = search.trim()
-    ? sortBusinessesBySearchRelevance(rawList, search)
+    ? rawList
     : sortBusinessesByTier(rawList);
   const sorted = baseSorted.map((b) =>
     viewsOverrides?.[b.id] !== undefined
@@ -8747,7 +8746,7 @@ function EmpresasScreen({
 
   const businesses = guideData?.businesses ?? [];
   const baseSorted = search.trim()
-    ? sortBusinessesBySearchRelevance(businesses, search)
+    ? businesses
     : sortBusinessesByTier(businesses);
   const sorted = baseSorted.map((b) =>
     viewsOverrides?.[b.id] !== undefined

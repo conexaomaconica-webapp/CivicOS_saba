@@ -3,7 +3,6 @@ import { createClient } from '@supabase/supabase-js';
 import { MAX_BUSINESS_CERTIFICATIONS, normalizeCertificationZoom, planAllowsCertifications } from '@/lib/business/certifications';
 import { fetchMainHomeCategories } from '@/lib/directory/home-main-categories';
 import { isSafeImageCoverUrl, resolveCoverUrlFromMediaList, sortMediaImagesFirst } from '@/lib/business/cover-url-guard';
-import { sortBusinessesBySearchRelevance } from '@/lib/directory/search-relevance';
 import {
   resolveCanonicalViewsCountsMap,
   resolveSingleBusinessCanonicalViewsCount,
@@ -230,8 +229,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const rawBusinessesList: any[] = Array.isArray(searchData?.items) ? searchData.items : [];
-    const rawBusinesses: any[] = query ? sortBusinessesBySearchRelevance(rawBusinessesList, query) : rawBusinessesList;
+    const rawBusinesses: any[] = Array.isArray(searchData?.items) ? searchData.items : [];
     const rawSponsored: any[] = Array.isArray(payload.sponsored) ? payload.sponsored : [];
     const allBizIds = Array.from(
       new Set(
@@ -305,8 +303,12 @@ export async function GET(request: Request) {
       const resolvedCover = isSafeImageCoverUrl(b.cover_url)
         ? b.cover_url.trim()
         : (validCoverMap.get(b.id) ?? null);
+      const publicBusiness = { ...b };
+      delete publicBusiness.matched_by_sql;
+      delete publicBusiness.sql_rank;
+      delete publicBusiness.relevance_score;
       return {
-        ...b,
+        ...publicBusiness,
         cover_url: resolvedCover,
         views_count: viewsMap.get(b.id) ?? b.views_count ?? 0,
         ...extra,

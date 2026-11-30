@@ -31,7 +31,6 @@ import { DirectoryFooter } from '@/components/public/directory/DirectoryFooter';
 import { resolveCanonicalViewsCountsMap } from '@/lib/analytics/canonical-views-reader';
 import { FavoritesProvider } from '@/lib/directory/favorites-context';
 import { resolveSearchQuery } from '@/lib/directory/normalize-search';
-import { sortBusinessesBySearchRelevance } from '@/lib/directory/search-relevance';
 
 export type GuiaHomeProps = {
   searchParams: Promise<{
@@ -173,17 +172,13 @@ export default async function GuiaHomePage({ searchParams }: Props) {
 
   let searchData: any = searchRes.data;
 
-  if (!searchData || !searchData.items || searchData.items.length === 0) {
+  if (!q.trim() && (!searchData || !searchData.items || searchData.items.length === 0)) {
     try {
-      let directQuery = (supabase as any)
+      const directQuery = (supabase as any)
         .from('businesses')
         .select('id, slug, name, description, logo_url, plan_tier, publication_status, is_active, category, business_locations(city, state, latitude, longitude, is_headquarters), business_categories(is_primary, categories(slug, name))')
         .eq('publication_status', 'published')
         .eq('is_active', true);
-
-      if (q) {
-        directQuery = directQuery.or(`name.ilike.%${q}%,description.ilike.%${q}%`);
-      }
 
       const { data: directBiz } = await directQuery;
       let filteredBiz = directBiz || [];
@@ -266,7 +261,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
     } catch (_fallbackErr) { }
   }
 
-  if (!searchData) {
+  if (!Array.isArray(searchData?.items)) {
     searchData = {
       items: [],
       total: 0,
@@ -276,13 +271,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       has_next_page: false,
       has_previous_page: false,
     };
-  } else if (q.trim() && sort === 'relevance' && Array.isArray(searchData.items)) {
-    searchData = {
-      ...searchData,
-      items: sortBusinessesBySearchRelevance(searchData.items, q),
-    };
   }
-
 
   const settings = {
     ...(homeData.settings || {}),
