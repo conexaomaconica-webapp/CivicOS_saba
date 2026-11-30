@@ -18,7 +18,7 @@ const cases = [
 const [envFile, container] = process.argv.slice(2);
 let sql, identity, read, write, close;
 if (envFile) {
-  assert.match(container, /^supabase_db_[a-z0-9_-]+$/);
+  assert.match(container, /^supabase_db_[a-z0-9_-]+$/i);
   const env = Object.fromEntries(readFileSync(envFile,'utf8').split(/\r?\n/)
     .flatMap(line => { const m = /^([A-Z_]+)="?([^"]*)"?$/.exec(line); return m ? [[m[1],m[2]]] : []; }));
   const root = new URL(env.API_URL);
