@@ -1,11 +1,13 @@
 'use server';
 
+import { isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
+
 import { createClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
 import { resolveCanonicalAdminTenant } from './admin-tenant-context';
 import { validateEmail, validateName, validatePassword } from '@/lib/auth/validation';
 import { sanitizeCnpj, validatePhone } from '@/lib/onboarding/onboarding-validation';
-import type { Database } from '@/types/database.types';
+import type { AppDatabase } from '@/types/database-extensions';
 import { findInternalProfileByEmail } from '@/lib/member/profile-access-service';
 import {
   provisionAuthorizedMembership,
@@ -14,7 +16,6 @@ import {
 import {
   PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
   validateCampaignEnrollment,
-  type EnrollmentCheckResult,
 } from '@/lib/commercial/campaign-availability-service';
 
 function validateAdminDocument(document: string): string | null {
@@ -56,6 +57,7 @@ export async function createAdminAdvertiserAction(
   context: { membershipSource?: AuthorizedMembershipSource } = {},
 ): Promise<CreateAdminAdvertiserResult> {
   try {
+    if (isCampaignPreviewReadOnly()) return { success: false, error: 'Cadastro indisponível no modo somente leitura.' };
     const { supabase, user: admin, tenantId } = await resolveCanonicalAdminTenant();
 
     // 1. Resolve primeiro o tenant público canônico do domínio. O perfil de um
@@ -104,7 +106,7 @@ export async function createAdminAdvertiserAction(
       (supabase as any).from('plan_payment_rules').select('plan_code').or(`plan_code.eq.${planCode},plan_code.eq.${rawPlanCode}`).maybeSingle(),
       (supabase as any)
         .from('businesses')
-        .select('id')
+        .select('id, owner_id, publication_status, commercial_status, plan_tier')
         .eq('tenant_id', tenantId)
         .eq('cnpj', cnpj)
         .maybeSingle(),
@@ -114,39 +116,46 @@ export async function createAdminAdvertiserAction(
     if (!plan && !['esquadro', 'compasso', 'acacia'].includes(planCode)) {
       return { success: false, error: 'Plano não disponível.' };
     }
-    if (duplicate) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
+    if (duplicate && (!isLaunchPromo || duplicate.publication_status !== 'draft' || duplicate.commercial_status !== 'pre_cadastro' || duplicate.plan_tier !== 'acacia')) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
 
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     if (!serviceRoleKey || !supabaseUrl) {
       return { success: false, error: 'Configuração segura do Supabase indisponível no servidor.' };
     }
-    const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
+    const adminClient = createClient<AppDatabase>(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    let promoEnrollment: EnrollmentCheckResult | null = null;
-    if (isLaunchPromo) {
-      promoEnrollment = await validateCampaignEnrollment(adminClient, {
+    if (isLaunchPromo && !(await isCampaignCutoverReady(adminClient))) {
+      return { success: false, error: 'Novas adesões promocionais temporariamente indisponíveis.' };
+    }
+
+    const condition = input.paymentCondition ?? 'avista_1200';
+    if (isLaunchPromo && !['avista_1200','parcelado_4x325'].includes(condition)) {
+      return { success: false, error: 'Condição de campanha inválida.' };
+    }
+    if (duplicate) {
+      const previous = await adminClient.auth.admin.getUserById(duplicate.owner_id);
+      if (previous.error || previous.data.user?.email?.trim().toLowerCase() !== responsibleEmail) {
+        return { success: false, error: 'Já existe um cadastro para este documento.' };
+      }
+    }
+    if (isLaunchPromo && !duplicate) {
+      const enrollment = await validateCampaignEnrollment(adminClient, {
         tenantId,
         campaignCode: PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
         targetDocument: cnpj,
         targetEmail: responsibleEmail,
-        consumeSlot: true,
       });
-      if (!promoEnrollment.allowed) {
-        return {
-          success: false,
-          error:
-            promoEnrollment.error ||
-            'A campanha Pedra Fundamental está encerrada para novas adesões sem exceção vinculada.',
-        };
+      if (!enrollment.allowed || !enrollment.campaign.id) {
+        return { success: false, error: enrollment.error || 'Campanha indisponível para esta empresa.' };
       }
     }
 
     const existingProfile = await findInternalProfileByEmail(adminClient, responsibleEmail);
 
-    let ownerId = existingProfile?.id ?? null;
+    let ownerId = duplicate?.owner_id ?? existingProfile?.id ?? null;
     let temporaryPasswordCreated = false;
     if (!ownerId) {
       const { data: createdAccount, error: accountError } = await adminClient.auth.admin.createUser({
@@ -180,7 +189,7 @@ export async function createAdminAdvertiserAction(
       is_active: true,
     };
 
-    let { data: business, error: businessError } = await (adminClient as any)
+    const { data: business, error: businessError } = duplicate ? { data: duplicate, error: null } : await (adminClient as any)
       .from('businesses')
       .insert(insertPayload)
       .select('id')
@@ -207,9 +216,9 @@ export async function createAdminAdvertiserAction(
         business_id: business.id,
         category_id: category.id,
         is_primary: true,
-      }, { onConflict: 'business_id,category_id' });
+      }, { onConflict: 'business_id,category_id' }).throwOnError();
     } catch (_catErr) {
-      // Silencia falha não impeditiva no vínculo relacional
+      console.warn('[admin-advertiser-create] Falha não impeditiva ao vincular categoria principal.');
     }
 
     try {
@@ -222,7 +231,7 @@ export async function createAdminAdvertiserAction(
         createdBy: admin.id,
       });
     } catch (provisioningError) {
-      await (adminClient as any).from('businesses').delete().eq('id', business.id).throwOnError();
+      if (!duplicate) await (adminClient as any).from('businesses').delete().eq('id', business.id).throwOnError();
       if (temporaryPasswordCreated) await adminClient.auth.admin.deleteUser(ownerId);
       return {
         success: false,
@@ -232,62 +241,22 @@ export async function createAdminAdvertiserAction(
       };
     }
 
-    // Se for a condição promocional de lançamento:
-    // Outorga oficialmente o Reconhecimento Institucional Pedra Fundamental
     if (isLaunchPromo) {
-      const conditionLabel = input.paymentCondition === 'parcelado_4x325'
-        ? '4x de R$ 325,00 (Total R$ 1.300,00)'
-        : 'À vista R$ 1.200,00';
-      const notes = input.closingNotes?.trim() ? ` — Notas: ${input.closingNotes.trim()}` : '';
-
-      await (adminClient as any).from('business_recognitions').upsert(
-        {
-          tenant_id: tenantId,
-          business_id: business.id,
-          recognition_key: 'pedra_fundamental',
-          is_active: true,
-          revoked_at: null,
-          granted_at: new Date().toISOString(),
-          granted_by: admin.id,
-          justification: `Promoção de Lançamento (50 Primeiros Anunciantes): Plano Acácia Bienal (2 anos) — Condição: ${conditionLabel}${notes}`,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'tenant_id,business_id,recognition_key' },
-      ).throwOnError();
-
-      // Inicializa os termos comerciais congelados (R$ 1.200 à vista ou R$ 1.300 em até 4x de R$ 325)
-      const isParcelado = input.paymentCondition === 'parcelado_4x325';
-      const promoAmountCents = isParcelado ? 130000 : 120000;
-      const promoInstallmentsCount = isParcelado ? 4 : 1;
-      const promoInstallmentAmountCents = isParcelado ? 32500 : 120000;
-
-      await (adminClient as any).from('business_commercial_terms').upsert(
-        {
-          business_id: business.id,
-          tenant_id: tenantId,
-          plan_code: 'ouro',
-          plan_name: 'Plano Acácia (Pedra Fundamental)',
-          billing_cycle: 'biennial',
-          payment_method: isParcelado ? 'parcelado' : 'avista',
-          amount_cents: promoAmountCents,
-          installments_count: promoInstallmentsCount,
-          installment_amount_cents: promoInstallmentAmountCents,
-          is_pedra_fundamental: true,
-          campaign_id: promoEnrollment?.campaign.id ?? null,
-          campaign_code: PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
-          contract_duration_months: promoEnrollment?.campaign.contractDurationMonths ?? 24,
-          campaign_exception_id: promoEnrollment?.exceptionId ?? null,
-          notes: input.closingNotes?.trim() || null,
-          status: 'conferido',
-          conferred_at: new Date().toISOString(),
-          conferred_by: admin.id,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'business_id' }
-      ).throwOnError();
+      const { error } = await (adminClient as any).rpc('finalize_pedra_campaign_signup', {
+        p_tenant_id: tenantId,
+        p_business_id: business.id,
+        p_actor_id: admin.id,
+        p_condition: condition,
+        p_notes: input.closingNotes?.trim() || null,
+      });
+      if (error) {
+        // A conta e o rascunho podem ser reaproveitados. O servidor confirma
+        // novamente pelo mesmo ID se a resposta transacional for perdida.
+        return { success: false, error: 'Adesão não confirmada. O cadastro ficou em rascunho. Confira a disponibilidade e tente novamente com o mesmo documento e e-mail.' };
+      }
     }
 
-    await (adminClient as any).from('admin_audit_logs').insert({
+    if (!isLaunchPromo) await (adminClient as any).from('admin_audit_logs').insert({
       tenant_id: tenantId,
       actor_id: admin.id,
       entity_type: 'business',

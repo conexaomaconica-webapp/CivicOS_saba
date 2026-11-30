@@ -501,6 +501,7 @@ export type CustomTables = {
 
 
 export type CustomFunctions = {
+  pedra_campaign_cutover_ready: { Args: Record<PropertyKey, never>; Returns: boolean };
   update_plan_entitlement_quota: {
     Args: {
       p_tenant_id: string;

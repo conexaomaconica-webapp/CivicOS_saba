@@ -1,3 +1,4 @@
+import { isCampaignAdminEnabled } from '@/lib/commercial/campaign-controls';
 import React from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -164,10 +165,14 @@ export default async function AdminCampanhasPage() {
       </section>
 
       {/* Controle Persistente de Disponibilidade e Exceções */}
-      <PedraCampaignControlCard
-        initialCampaign={campaign}
-        initialExceptions={exceptions}
-      />
+      {isCampaignAdminEnabled() && (
+        <fieldset disabled={!campaignState.controlsWritable}>
+          <PedraCampaignControlCard
+            initialCampaign={campaign}
+            initialExceptions={exceptions}
+          />
+        </fieldset>
+      )}
     </main>
   );
 }

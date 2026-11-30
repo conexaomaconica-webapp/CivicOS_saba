@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unexpectedHistoricalMigrationChanges } from './historical-migrations';
 
 /**
  * Gate 1C.1 (Módulo Comercial): verificações ESTÁTICAS da atribuição automática pelo link.
@@ -115,15 +116,8 @@ describe('Módulo comercial · Gate 1C.1 (estático)', () => {
     expect(fs.existsSync(path.join(ROOT, 'supabase/rollbacks/commercial/239_rollback.sql'))).toBe(true);
   });
 
-  it('migrations anteriores permanecem inalteradas (apenas adições)', async () => {
-    const { execSync } = await import('node:child_process');
-    let diff = '';
-    try {
-      diff = execSync('git diff --name-status main -- supabase/migrations', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch {
-      return;
-    }
-    expect(diff.split('\n').filter(Boolean).filter((l) => !l.startsWith('A\t'))).toEqual([]);
+  it('preserva as migrations aplicáveis e os rollbacks históricos movidos', () => {
+    expect(unexpectedHistoricalMigrationChanges(ROOT)).toEqual([]);
   });
 
   it('fila administrativa: ações exigem permissão de atribuições e registram a decisão com justificativa', () => {

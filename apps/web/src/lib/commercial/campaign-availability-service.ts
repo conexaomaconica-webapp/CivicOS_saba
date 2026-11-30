@@ -283,7 +283,7 @@ export async function validateCampaignEnrollment(
   }
 
   // 4. Exceção individual vinculada
-  if (campaign.allowAdminException && campaign.id) {
+  if (campaign.allowAdminException && campaign.id && (campaign.maxRedemptions === null || campaign.redeemedCount < campaign.maxRedemptions)) {
     const doc = normalizeDoc(input.targetDocument);
     const email = normalizeEmail(input.targetEmail);
     const exceptions = await listCampaignExceptions(dbClient, input.tenantId, code);
@@ -319,7 +319,7 @@ export async function validateCampaignEnrollment(
 
 function buildClosedCampaignMessage(campaign: CommercialCampaignSummary, reason?: string): string {
   if (reason === 'CAMPAIGN_CAPACITY_REACHED' || (campaign.maxRedemptions && campaign.redeemedCount >= campaign.maxRedemptions)) {
-    return `A campanha ${campaign.name} atingiu o limite de adesões e não aceita novas contratações convencionais sem exceção autorizada.`;
+    return `A campanha ${campaign.name} atingiu o limite de adesões.`;
   }
   if (campaign.status === 'paused' || reason === 'CAMPAIGN_PAUSED') {
     return `A campanha ${campaign.name} está temporariamente pausada. Novas adesões exigem exceção administrativa vinculada.`;

@@ -1,7 +1,9 @@
+import { isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { resolveCanonicalAdminTenant } from '@/lib/admin/admin-tenant-context';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { getPedraFundamentalQuotaAction } from '@/app/actions/institutional-recognitions';
 import {
   getCommercialCampaignByCode,
@@ -15,18 +17,21 @@ export const metadata: Metadata = { title: 'Cadastrar anunciante', robots: { ind
 export default async function NewAdminAdvertiserPage() {
   const { supabase, tenantId: currentTenantId } = await resolveCanonicalAdminTenant();
 
+  const campaignReader = createServiceRoleClient() ?? supabase;
   const [{ data: categories }, { data: planRows }, { count: pedraCount }, quotaRes, pedraCampaign] = await Promise.all([
     (supabase as any).from('categories').select('id, name').eq('is_active', true).order('display_order'),
     (supabase as any).from('plan_payment_rules').select('plan_code, title, amount_cents').order('amount_cents'),
     (supabase as any)
       .from('business_recognitions')
       .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', currentTenantId)
       .eq('recognition_key', 'pedra_fundamental')
       .eq('is_active', true),
     getPedraFundamentalQuotaAction(),
-    getCommercialCampaignByCode(supabase, currentTenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
+    getCommercialCampaignByCode(campaignReader, currentTenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
   ]);
-  const pedraCampaignOpen = isCampaignWindowOpen(pedraCampaign);
+  const pedraCampaignConfigured = pedraCampaign.source === 'database' && await isCampaignCutoverReady(campaignReader);
+  const pedraCampaignOpen = pedraCampaignConfigured && isCampaignWindowOpen(pedraCampaign);
 
   // Lista canônica oficial dos 3 planos vigentes no Conexão Maçônica
   const CANONICAL_PLANS = [
@@ -54,15 +59,18 @@ export default async function NewAdminAdvertiserPage() {
         <p className="mt-1 text-sm text-stone-600">Crie um rascunho vinculado ao responsável. Aprovação e publicação continuam sujeitas ao dossiê obrigatório.</p>
         <p className="mt-2 text-sm text-stone-600">Prefere que o cliente preencha os dados? <Link href="/admin/empresas/convites" className="font-bold text-[#3B0B14] underline underline-offset-2">Enviar um convite de cadastro</Link> — você confere tudo antes de seguir para o contrato.</p>
       </div>
-      <AdvertiserCreateForm
+      <fieldset disabled={isCampaignPreviewReadOnly()}>
+        <AdvertiserCreateForm
         tenantId={currentTenantId}
         categories={categories ?? []}
         plans={plans}
-        pedraFundamentalCount={pedraCount ?? 0}
-        pedraFundamentalQuota={quotaRes?.quota || 50}
+        pedraFundamentalCount={pedraCampaignConfigured ? pedraCampaign.redeemedCount : (pedraCount ?? 0)}
+        pedraFundamentalQuota={pedraCampaign.maxRedemptions ?? quotaRes?.quota ?? 50}
+        pedraCampaignConfigured={pedraCampaignConfigured}
         pedraCampaignStatus={pedraCampaign.status}
         pedraCampaignOpen={pedraCampaignOpen}
-      />
+        />
+      </fieldset>
     </main>
   );
 }

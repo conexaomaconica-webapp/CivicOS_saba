@@ -1,7 +1,8 @@
 'use server';
 
+import { canWriteCampaignControls, isCampaignAdminEnabled, isCampaignCutoverReady } from '@/lib/commercial/campaign-controls';
 import { revalidatePath } from 'next/cache';
-import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { resolveCanonicalAdminTenant } from '@/lib/admin/admin-tenant-context';
 import {
   getCommercialCampaignByCode,
@@ -13,16 +14,9 @@ import {
 } from '@/lib/commercial/campaign-availability-service';
 
 async function requirePlatformAdmin() {
-  const supabase = await createServerSideClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    throw new Error('UNAUTHORIZED: Usuário não autenticado.');
-  }
-  const { data: isAdmin } = await (supabase as any).rpc('has_platform_admin_access');
-  if (!isAdmin) {
-    throw new Error('FORBIDDEN: Acesso restrito ao administrador da plataforma.');
-  }
-  const { tenantId } = await resolveCanonicalAdminTenant();
+  const { user, tenantId } = await resolveCanonicalAdminTenant();
+  const supabase = createServiceRoleClient();
+  if (!supabase) throw new Error('Cliente de campanhas indisponível.');
   return { supabase, user, tenantId };
 }
 
@@ -30,15 +24,17 @@ export async function getPedraFundamentalCampaignAdminStateAction(): Promise<{
   success: boolean;
   campaign?: CommercialCampaignSummary;
   exceptions?: CampaignExceptionRecord[];
+  controlsWritable?: boolean;
   error?: string;
 }> {
   try {
     const { supabase, tenantId } = await requirePlatformAdmin();
-    const [campaign, exceptions] = await Promise.all([
+    const [campaign, exceptions, controlsWritable] = await Promise.all([
       getCommercialCampaignByCode(supabase, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
-      listCampaignExceptions(supabase, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
+      isCampaignAdminEnabled() ? listCampaignExceptions(supabase, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE) : [],
+      canWriteCampaignControls() && isCampaignCutoverReady(supabase),
     ]);
-    return { success: true, campaign, exceptions };
+    return { success: true, campaign, exceptions, controlsWritable };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Falha ao carregar campanha.' };
   }
@@ -48,10 +44,14 @@ export async function updateCampaignStatusAdminAction(input: {
   campaignCode?: string;
   status: Extract<CommercialCampaignStatus, 'active' | 'paused' | 'ended'>;
   reason?: string;
+  confirmed?: boolean;
 }): Promise<{ success: boolean; campaign?: CommercialCampaignSummary; error?: string }> {
   try {
+    if (!canWriteCampaignControls()) return { success: false, error: 'Controles administrativos de campanha desativados.' };
     const { supabase, user, tenantId } = await requirePlatformAdmin();
+    if (!(await isCampaignCutoverReady(supabase))) return { success: false, error: 'Transição de campanha em andamento.' };
     const code = input.campaignCode || PEDRA_FUNDAMENTAL_CAMPAIGN_CODE;
+    if (code !== PEDRA_FUNDAMENTAL_CAMPAIGN_CODE) return { success: false, error: 'Campanha inválida.' };
     if (!['active', 'paused', 'ended'].includes(input.status)) {
       return { success: false, error: 'Status inválido.' };
     }
@@ -61,39 +61,18 @@ export async function updateCampaignStatusAdminAction(input: {
       return { success: false, error: 'Tabela commercial_campaigns não inicializada neste ambiente.' };
     }
 
-    const nowIso = new Date().toISOString();
-    const updatePayload: Record<string, any> = {
-      status: input.status,
-      updated_by: user.id,
-      updated_at: nowIso,
-    };
-    if (input.status === 'ended') {
-      updatePayload.ended_at = nowIso;
-      updatePayload.ended_by = user.id;
+    if ((current.status === 'ended' || input.status === 'ended') && current.status !== input.status && input.confirmed !== true) {
+      return { success: false, error: 'Confirme a alteração da campanha.' };
     }
-
-    const { error } = await (supabase as any)
-      .from('commercial_campaigns')
-      .update(updatePayload)
-      .eq('id', current.id)
-      .eq('tenant_id', tenantId);
-
-    if (error) {
-      return { success: false, error: error.message };
+    if (current.status === 'ended' && input.status === 'active' && (input.reason?.trim().length ?? 0) < 10) {
+      return { success: false, error: 'Justifique a reativação com pelo menos 10 caracteres.' };
     }
-
-    try {
-      await (supabase as any).from('admin_audit_logs').insert({
-        tenant_id: tenantId,
-        actor_id: user.id,
-        entity_type: 'commercial_campaigns',
-        entity_id: current.id,
-        action: 'UPDATE_COMMERCIAL_CAMPAIGN_STATUS',
-        before_value: { status: current.status },
-        after_value: { status: input.status },
-        reason: input.reason?.trim() || `Status da campanha ${code} alterado de ${current.status} para ${input.status}.`,
-      });
-    } catch {}
+    const { error } = await supabase.rpc('set_pedra_campaign_status', {
+      p_tenant_id: tenantId, p_campaign_id: current.id, p_actor_id: user.id,
+      p_expected: current.status, p_status: input.status, p_confirmed: input.confirmed === true,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) return { success: false, error: 'Não foi possível alterar a campanha. Atualize a página e confira o status.' };
 
     revalidatePath('/admin/planos');
     revalidatePath('/admin/campanhas');
@@ -115,7 +94,9 @@ export async function grantCampaignExceptionAdminAction(input: {
   expiresInDays?: number;
 }): Promise<{ success: boolean; exceptionId?: string; error?: string }> {
   try {
+    if (!canWriteCampaignControls()) return { success: false, error: 'Controles administrativos de campanha desativados.' };
     const { supabase, user, tenantId } = await requirePlatformAdmin();
+    if (!(await isCampaignCutoverReady(supabase))) return { success: false, error: 'Transição de campanha em andamento.' };
     const justification = String(input.justification || '').trim();
     if (justification.length < 10) {
       return { success: false, error: 'Informe uma justificativa com pelo menos 10 caracteres.' };
@@ -125,12 +106,16 @@ export async function grantCampaignExceptionAdminAction(input: {
     const email = String(input.targetEmail || '').trim().toLowerCase() || null;
     const businessId = input.businessId?.trim() || null;
     const leadId = input.leadId?.trim() || null;
+    if (doc && ![11,14].includes(doc.length)) return { success: false, error: 'Informe um CPF ou CNPJ com tamanho válido.' };
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { success: false, error: 'Informe um e-mail válido.' };
+
 
     if (!businessId && !leadId && !doc && !email) {
       return { success: false, error: 'Vincule a exceção a uma empresa, lead, CPF/CNPJ ou e-mail específico.' };
     }
 
     const code = input.campaignCode || PEDRA_FUNDAMENTAL_CAMPAIGN_CODE;
+    if (code !== PEDRA_FUNDAMENTAL_CAMPAIGN_CODE) return { success: false, error: 'Campanha inválida.' };
     const campaign = await getCommercialCampaignByCode(supabase, tenantId, code);
     if (!campaign.id) {
       return { success: false, error: 'Campanha não encontrada no banco.' };
@@ -162,25 +147,6 @@ export async function grantCampaignExceptionAdminAction(input: {
       return { success: false, error: error?.message || 'Erro ao registrar exceção.' };
     }
 
-    try {
-      await (supabase as any).from('admin_audit_logs').insert({
-        tenant_id: tenantId,
-        actor_id: user.id,
-        entity_type: 'commercial_campaign_exceptions',
-        entity_id: inserted.id,
-        action: 'GRANT_CAMPAIGN_EXCEPTION',
-        after_value: {
-          campaign_code: code,
-          business_id: businessId,
-          lead_id: leadId,
-          target_document: doc ? `***${doc.slice(-4)}` : null,
-          target_email: email,
-          expires_at: expiresAt,
-        },
-        reason: justification,
-      });
-    } catch {}
-
     revalidatePath('/admin/planos');
     revalidatePath('/admin/campanhas');
     revalidatePath('/admin/empresas/nova');
@@ -192,11 +158,13 @@ export async function grantCampaignExceptionAdminAction(input: {
 
 export async function revokeCampaignExceptionAdminAction(
   exceptionId: string,
-  reason?: string
+  _reason?: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!canWriteCampaignControls()) return { success: false, error: 'Controles administrativos de campanha desativados.' };
     const { supabase, user, tenantId } = await requirePlatformAdmin();
-    const { error } = await (supabase as any)
+    if (!(await isCampaignCutoverReady(supabase))) return { success: false, error: 'Transição de campanha em andamento.' };
+    const { data, error } = await (supabase as any)
       .from('commercial_campaign_exceptions')
       .update({
         status: 'revoked',
@@ -206,20 +174,9 @@ export async function revokeCampaignExceptionAdminAction(
       })
       .eq('id', exceptionId)
       .eq('tenant_id', tenantId)
-      .eq('status', 'authorized');
+      .eq('status', 'authorized').select('id').maybeSingle();
 
-    if (error) return { success: false, error: error.message };
-
-    try {
-      await (supabase as any).from('admin_audit_logs').insert({
-        tenant_id: tenantId,
-        actor_id: user.id,
-        entity_type: 'commercial_campaign_exceptions',
-        entity_id: exceptionId,
-        action: 'REVOKE_CAMPAIGN_EXCEPTION',
-        reason: reason?.trim() || 'Exceção revogada pelo administrador.',
-      });
-    } catch {}
+    if (error || !data) return { success: false, error: 'Autorização não encontrada ou já indisponível.' };
 
     revalidatePath('/admin/planos');
     revalidatePath('/admin/campanhas');

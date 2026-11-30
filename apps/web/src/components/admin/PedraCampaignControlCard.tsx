@@ -43,12 +43,24 @@ export function PedraCampaignControlCard({
   };
 
   const handleStatusChange = (nextStatus: 'active' | 'paused' | 'ended') => {
+    let confirmed = false;
+    if (campaign.status === 'ended' && nextStatus === 'active' && statusReason.trim().length < 10) {
+      setFeedback({ ok: false, text: 'Informe uma justificativa com pelo menos 10 caracteres para reativar.' });
+      return;
+    }
+    if (nextStatus === 'ended' || (campaign.status === 'ended' && nextStatus === 'active')) {
+      confirmed = window.confirm(nextStatus === 'ended'
+        ? 'Encerrar novas adesões? Contratos e cobranças existentes serão preservados.'
+        : 'Reativar a campanha encerrada com a justificativa informada?');
+      if (!confirmed) return;
+    }
     setFeedback(null);
     startTransition(async () => {
       const res = await updateCampaignStatusAdminAction({
         campaignCode: campaign.code,
         status: nextStatus,
         reason: statusReason || undefined,
+        confirmed,
       });
       if (res.success && res.campaign) {
         setCampaign(res.campaign);
@@ -130,8 +142,11 @@ export function PedraCampaignControlCard({
               </span>
             </div>
             <p className="text-xs text-stone-600 mt-0.5">
-              Plano Acácia · Vigência {campaign.contractDurationMonths} meses · R$ 1.200,00 à vista ou 4x R$ 325,00 (R$ 1.300,00) ·
-              Contratações pendentes e selos já concedidos permanecem preservados após o encerramento.
+              Plano Acácia · Vigência {campaign.contractDurationMonths} meses
+            </p>
+            <p className="mt-1 text-xs font-semibold text-stone-700">
+              {campaign.redeemedCount} vagas ocupadas
+              {campaign.maxRedemptions !== null && ` de ${campaign.maxRedemptions}`}
             </p>
           </div>
         </div>
@@ -170,9 +185,18 @@ export function PedraCampaignControlCard({
         </div>
       </div>
 
+      <p className="text-xs text-stone-600">Encerrar novas adesões preserva contratos, cobranças, termos e reconhecimentos existentes.</p>
+      {campaign.status === 'ended' && (
+        <label className="block space-y-1 text-sm font-semibold">
+          Justificativa para reativação
+          <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)}
+            className="block w-full rounded-lg border border-stone-300 p-2 text-sm" rows={2} />
+        </label>
+      )}
+
       {campaign.source !== 'database' && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Migration <code>255_commercial_campaigns_pedra_closure.sql</code> ainda não aplicada neste banco. Os botões persistentes serão habilitados após a aplicação controlada da migration.
+          Campanha indisponível no banco de dados. Os controles persistentes estão desabilitados.
         </div>
       )}
 

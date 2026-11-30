@@ -100,7 +100,7 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
       CREATE ROLE authenticated;
       CREATE ROLE service_role;
       CREATE SCHEMA IF NOT EXISTS auth;
-      CREATE TABLE auth.users (id uuid PRIMARY KEY);
+      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
       INSERT INTO auth.users (id) VALUES ('${ADMIN_ID}');
 
       CREATE TABLE public.tenants (id uuid PRIMARY KEY);
@@ -108,18 +108,26 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
 
       CREATE TABLE public.businesses (
         id uuid PRIMARY KEY,
-        tenant_id uuid NOT NULL REFERENCES public.tenants(id)
+        tenant_id uuid NOT NULL REFERENCES public.tenants(id),
+        owner_id uuid, cnpj text, publication_status text DEFAULT 'draft',
+        commercial_status text DEFAULT 'pre_cadastro', plan_tier text DEFAULT 'acacia'
       );
       INSERT INTO public.businesses (id, tenant_id) VALUES ('${BIZ_PENDING_ID}', '${TENANT_A}');
 
-      CREATE TABLE public.commercial_leads (id uuid PRIMARY KEY);
+      CREATE TABLE public.commercial_leads (id uuid PRIMARY KEY, tenant_id uuid);
+      CREATE TABLE public.admin_audit_logs (
+        tenant_id uuid, actor_id uuid, entity_type text, entity_id uuid, action text,
+        after_value jsonb, before_value jsonb, reason text
+      );
 
       CREATE TABLE public.business_recognitions (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         tenant_id uuid NOT NULL,
         business_id uuid NOT NULL,
         recognition_key text NOT NULL,
-        is_active boolean NOT NULL DEFAULT true
+        is_active boolean NOT NULL DEFAULT true,
+        granted_at timestamptz, granted_by uuid, justification text,
+        UNIQUE (tenant_id,business_id,recognition_key)
       );
       INSERT INTO public.business_recognitions (tenant_id, business_id, recognition_key, is_active)
       VALUES ('${TENANT_A}', '${BIZ_PENDING_ID}', 'pedra_fundamental', true);
@@ -135,7 +143,8 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
         amount_cents integer NOT NULL,
         installments_count integer NOT NULL,
         installment_amount_cents integer NOT NULL,
-        is_pedra_fundamental boolean NOT NULL DEFAULT false
+        is_pedra_fundamental boolean NOT NULL DEFAULT false,
+        notes text, status text, conferred_at timestamptz, conferred_by uuid
       );
       INSERT INTO public.business_commercial_terms (
         tenant_id, business_id, plan_code, plan_name, billing_cycle,
@@ -259,7 +268,7 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
   });
 
   it('supports rollback and idempotent reapplication without touching business_commercial_terms or recognitions', async () => {
-    await db.exec(readMigration('257_commercial_campaigns_pedra_closure.rollback.sql'));
+    await expect(db.exec(readMigration('../rollbacks/commercial/257_rollback.sql'))).rejects.toThrow(/Rollback 257 destrutivo bloqueado/);
 
     const termsAfterRollback = await db.query(`SELECT amount_cents, billing_cycle FROM public.business_commercial_terms WHERE business_id = $1`, [BIZ_PENDING_ID]);
     expect(termsAfterRollback.rows[0]).toEqual({ amount_cents: 130000, billing_cycle: 'biennial' });
@@ -270,12 +279,136 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
     );
     expect(recAfterRollback.rows[0]?.is_active).toBe(true);
 
-    // Reaplica 255 duas vezes (idempotência)
+    // Reaplica 257 duas vezes (idempotência)
     await db.exec(readMigration('257_commercial_campaigns_pedra_closure.sql'));
     await db.exec(readMigration('257_commercial_campaigns_pedra_closure.sql'));
     const campReapplied = await getCommercialCampaignByCode(adapter, TENANT_A, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
     expect(campReapplied.source).toBe('database');
     expect(campReapplied.contractDurationMonths).toBe(24);
   });
+  describe('Gate 1C — confirmação transacional', () => {
+    const BIZ_ONE = '33333333-3333-3333-3333-333333333340';
+    const BIZ_TWO = '33333333-3333-3333-3333-333333333341';
+    const BIZ_OTHER = '33333333-3333-3333-3333-333333333342';
+    const finalize = (id: string, tenant = TENANT_A, method = 'avista_1200') =>
+      db.query('SELECT public.finalize_pedra_campaign_signup($1,$2,$3,$4)', [tenant,id,ADMIN_ID,method]);
+
+    beforeAll(async () => {
+      await db.exec(readMigration('260_pedra_campaign_transactional_signup.sql'));
+      await db.query("UPDATE auth.users SET email='owner@example.test' WHERE id=$1", [ADMIN_ID]);
+      await db.query(
+        'INSERT INTO public.businesses (id,tenant_id,owner_id,cnpj) VALUES ($1,$4,$6,$7),($2,$4,$6,$8),($3,$5,$6,$9)',
+        [BIZ_ONE,BIZ_TWO,BIZ_OTHER,TENANT_A,TENANT_B,ADMIN_ID,'12345678000111','12345678000122','12345678000133'],
+      );
+      const readiness = () => db.query<{ ready: boolean }>('SELECT public.pedra_campaign_cutover_ready() AS ready');
+      const before = await readiness();
+      expect(before.rows[0]?.ready).toBe(false);
+      await expect(finalize(BIZ_ONE)).rejects.toThrow(/CAMPAIGN_CUTOVER_REQUIRED/);
+      await db.exec('SET ROLE service_role');
+      try {
+        const legacy = await db.query<{ allowed: boolean }>(
+          `SELECT allowed FROM public.consume_commercial_campaign_slot($1, $2, NULL, NULL, NULL, NULL)`,
+          [TENANT_A, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE],
+        );
+        expect(typeof legacy.rows[0]?.allowed).toBe('boolean');
+      } finally {
+        await db.exec('RESET ROLE');
+      }
+      await db.exec(readMigration('261_pedra_campaign_contract_legacy_access.sql'));
+      expect((await readiness()).rows[0]?.ready).toBe(true);
+      await db.exec('SET ROLE service_role');
+      try {
+        await expect(db.query(
+          `SELECT public.consume_commercial_campaign_slot($1, $2, NULL, NULL, NULL, NULL)`,
+          [TENANT_A, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE],
+        )).rejects.toThrow(/permission denied/i);
+      } finally {
+        await db.exec('RESET ROLE');
+      }
+    });
+
+    it('exposes the readiness marker after contraction', async () => {
+      const result = await db.query<{ ready: boolean }>('SELECT public.pedra_campaign_cutover_ready() AS ready');
+      expect(result.rows[0]?.ready).toBe(true);
+    });
+
+    it('protects exception visibility, RPCs and tenant references', async () => {
+      const a = await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
+      await expect(finalize(BIZ_OTHER)).rejects.toThrow();
+      await expect(db.query(
+        "INSERT INTO public.commercial_campaign_exceptions (tenant_id,campaign_id,business_id,justification,authorized_by) VALUES ($1,$2,$3,'justificativa valida',$4)",
+        [TENANT_A,a.id,BIZ_OTHER,ADMIN_ID],
+      )).rejects.toThrow(/INVALID_CAMPAIGN_EXCEPTION_TENANT/);
+      for (const role of ['anon','authenticated']) {
+        await db.exec('SET ROLE ' + role);
+        try {
+          await expect(finalize(BIZ_ONE)).rejects.toThrow(/permission denied/i);
+          await expect(db.query('SELECT * FROM public.commercial_campaign_exceptions')).rejects.toThrow(/permission denied/i);
+        } finally {
+          await db.exec('RESET ROLE');
+        }
+      }
+    });
+
+    it('leaves an exception valid after a forced failure after writes and blocks reuse', async () => {
+      const a = await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
+      await db.query("UPDATE public.commercial_campaigns SET status='ended' WHERE id=$1", [a.id]);
+      const issue = () => db.query<{id: string}>(
+        "INSERT INTO public.commercial_campaign_exceptions (tenant_id,campaign_id,target_document,target_email,justification,authorized_by) VALUES ($1,$2,'12345678000111','owner@example.test','justificativa valida',$3) RETURNING id",
+        [TENANT_A,a.id,ADMIN_ID],
+      );
+      const revoked = (await issue()).rows[0]!.id;
+      await db.query("UPDATE public.commercial_campaign_exceptions SET status='revoked',revoked_by=$2 WHERE id=$1",[revoked,ADMIN_ID]);
+      await expect(finalize(BIZ_ONE)).rejects.toThrow(/CAMPAIGN_EXCEPTION_REQUIRED/);
+      const exception = (await issue()).rows[0]!.id;
+      await expect(finalize(BIZ_TWO)).rejects.toThrow(/CAMPAIGN_EXCEPTION_REQUIRED/);
+      await expect(finalize(BIZ_ONE,TENANT_A,'1')).rejects.toThrow(/INVALID_CAMPAIGN_CONDITION/);
+      await db.exec("ALTER TABLE public.admin_audit_logs ADD CONSTRAINT force_test_failure CHECK (action <> 'FINALIZE_PEDRA_CAMPAIGN_SIGNUP')");
+      try {
+        await expect(finalize(BIZ_ONE)).rejects.toThrow(/force_test_failure/);
+        expect((await db.query('SELECT status FROM public.commercial_campaign_exceptions WHERE id=$1',[exception])).rows).toEqual([{status:'authorized'}]);
+        expect((await db.query('SELECT id FROM public.business_commercial_terms WHERE business_id=$1',[BIZ_ONE])).rows).toHaveLength(0);
+        expect((await db.query('SELECT id FROM public.business_recognitions WHERE business_id=$1',[BIZ_ONE])).rows).toHaveLength(0);
+        expect((await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)).redeemedCount).toBe(a.redeemedCount);
+      } finally {
+        await db.exec('ALTER TABLE public.admin_audit_logs DROP CONSTRAINT force_test_failure');
+      }
+      await finalize(BIZ_ONE,TENANT_A,'parcelado_4x325');
+      await finalize(BIZ_ONE); // retries do not change frozen terms or consume twice
+      await expect(finalize(BIZ_TWO)).rejects.toThrow(/CAMPAIGN_EXCEPTION_REQUIRED/);
+      expect((await db.query('SELECT amount_cents, installments_count FROM public.business_commercial_terms WHERE business_id=$1',[BIZ_ONE])).rows).toEqual([{amount_cents:130000,installments_count:4}]);
+      expect((await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)).redeemedCount).toBe(a.redeemedCount+1);
+    });
+
+    it('requires confirmation and audited justification, and preserves pending terms', async () => {
+      const a = await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
+      const change = (expected: string,status: string,confirm: boolean,reason: string) =>
+        db.query('SELECT public.set_pedra_campaign_status($1,$2,$3,$4,$5,$6,$7)', [TENANT_A,a.id,ADMIN_ID,expected,status,confirm,reason]);
+      const original = (await db.query('SELECT * FROM public.business_commercial_terms WHERE business_id=$1',[BIZ_PENDING_ID])).rows;
+      await expect(change('ended','active',false,'motivo de teste')).rejects.toThrow(/CAMPAIGN_CONFIRMATION_REQUIRED/);
+      await expect(change('ended','active',true,'curto')).rejects.toThrow(/CAMPAIGN_REOPEN_JUSTIFICATION_REQUIRED/);
+      await change('ended','active',true,'motivo de teste');
+      await expect(change('active','ended',false,'')).rejects.toThrow(/CAMPAIGN_CONFIRMATION_REQUIRED/);
+      await change('active','ended',true,'encerramento de teste');
+      expect((await db.query('SELECT * FROM public.business_commercial_terms WHERE business_id=$1',[BIZ_PENDING_ID])).rows).toEqual(original);
+      expect((await db.query("SELECT reason FROM public.admin_audit_logs WHERE action='UPDATE_COMMERCIAL_CAMPAIGN_STATUS'")).rows).toHaveLength(2);
+    });
+
+    it('enforces the last slot and retains real rows across rollback and reapplication', async () => {
+      const a = await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE);
+      await db.query("UPDATE public.commercial_campaigns SET status='active',max_redemptions=redeemed_count+1 WHERE id=$1", [a.id]);
+      const BIZ_THREE='33333333-3333-3333-3333-333333333343';
+      await db.query('INSERT INTO public.businesses (id,tenant_id,owner_id,cnpj) VALUES ($1,$2,$3,$4)',[BIZ_THREE,TENANT_A,ADMIN_ID,'12345678000144']);
+      const results = await Promise.allSettled([finalize(BIZ_TWO),finalize(BIZ_THREE)]);
+      expect(results.filter((result)=>result.status==='fulfilled')).toHaveLength(1);
+      expect((await getCommercialCampaignByCode(adapter,TENANT_A,PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)).redeemedCount).toBe(a.redeemedCount+1);
+      const snapshot = () => db.query("SELECT (SELECT jsonb_agg(row_to_json(t) ORDER BY id) FROM public.business_commercial_terms t) terms, (SELECT jsonb_agg(row_to_json(e) ORDER BY id) FROM public.commercial_campaign_exceptions e) exceptions");
+      const before = (await snapshot()).rows;
+      await db.exec(readMigration('../rollbacks/commercial/260_rollback.sql'));
+      await db.exec(readMigration('260_pedra_campaign_transactional_signup.sql'));
+      expect((await snapshot()).rows).toEqual(before);
+    });
+  });
+
 });
 
