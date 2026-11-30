@@ -1,0 +1,11 @@
+{ server_version: '15.20' }
+PASS acacia 25 limite, atualização, ativação e desativação
+PASS ouro 25 limite, atualização, ativação e desativação
+PASS compasso 10 limite, atualização, ativação e desativação
+PASS prata 10 limite, atualização, ativação e desativação
+PASS esquadro 3 limite, atualização, ativação e desativação
+PASS bronze 3 limite, atualização, ativação e desativação
+PASS isolamento entre tenants com ID de empresa igual
+PASS concorrência pela última vaga em sessões independentes
+PASS drift, lock de implantação, ACL, proprietário, gatilho, search_path, reaplicação e rollback
+PASS registros intactos, incluindo empresa acima da cota
