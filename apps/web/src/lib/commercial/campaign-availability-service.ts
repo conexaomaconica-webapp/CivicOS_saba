@@ -124,7 +124,7 @@ export async function getCommercialCampaignByCode(
     name: 'Pedra Fundamental — Lançamento Oficial',
     description: 'Condição especial de lançamento (Plano Acácia Bienal 24 meses).',
     planCode: 'acacia',
-    status: 'active',
+    status: 'draft',
     visibility: 'admin_only',
     payInFullCents: PEDRA_FUNDAMENTAL_PRICING.payInFullCents,
     installmentTotalCents: PEDRA_FUNDAMENTAL_PRICING.installmentTotalCents,

@@ -11,11 +11,6 @@ import {
   provisionAuthorizedMembership,
   type AuthorizedMembershipSource,
 } from './authorized-membership-provisioning';
-import {
-  PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
-  validateCampaignEnrollment,
-  type EnrollmentCheckResult,
-} from '@/lib/commercial/campaign-availability-service';
 
 function validateAdminDocument(document: string): string | null {
   const digits = sanitizeCnpj(document);
@@ -72,7 +67,9 @@ export async function createAdminAdvertiserAction(
 
     // Reconhece a condição especial de lançamento dos 50 primeiros anunciantes
     const rawPlanCode = input.planCode.trim().toLowerCase();
-    const isLaunchPromo = rawPlanCode === 'acacia_pedra_fundamental';
+    if (rawPlanCode === 'acacia_pedra_fundamental') {
+      return { success: false, error: 'Novas adesões à Pedra Fundamental estão indisponíveis neste fluxo. Selecione o Plano Acácia regular.' };
+    }
 
     // Mapeamento canônico estrito dos planos vigentes do Conexão Maçônica
     const CANONICAL_PLAN_MAP: Record<string, string> = {
@@ -82,7 +79,6 @@ export async function createAdminAdvertiserAction(
       esquadro: 'esquadro',
       compasso: 'compasso',
       acacia: 'acacia',
-      acacia_pedra_fundamental: 'acacia',
     };
     const planCode = CANONICAL_PLAN_MAP[rawPlanCode] || rawPlanCode;
 
@@ -124,25 +120,6 @@ export async function createAdminAdvertiserAction(
     const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-
-    let promoEnrollment: EnrollmentCheckResult | null = null;
-    if (isLaunchPromo) {
-      promoEnrollment = await validateCampaignEnrollment(adminClient, {
-        tenantId,
-        campaignCode: PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
-        targetDocument: cnpj,
-        targetEmail: responsibleEmail,
-        consumeSlot: true,
-      });
-      if (!promoEnrollment.allowed) {
-        return {
-          success: false,
-          error:
-            promoEnrollment.error ||
-            'A campanha Pedra Fundamental está encerrada para novas adesões sem exceção vinculada.',
-        };
-      }
-    }
 
     const existingProfile = await findInternalProfileByEmail(adminClient, responsibleEmail);
 
@@ -232,88 +209,24 @@ export async function createAdminAdvertiserAction(
       };
     }
 
-    // Se for a condição promocional de lançamento:
-    // Outorga oficialmente o Reconhecimento Institucional Pedra Fundamental
-    if (isLaunchPromo) {
-      const conditionLabel = input.paymentCondition === 'parcelado_4x325'
-        ? '4x de R$ 325,00 (Total R$ 1.300,00)'
-        : 'À vista R$ 1.200,00';
-      const notes = input.closingNotes?.trim() ? ` — Notas: ${input.closingNotes.trim()}` : '';
-
-      await (adminClient as any).from('business_recognitions').upsert(
-        {
-          tenant_id: tenantId,
-          business_id: business.id,
-          recognition_key: 'pedra_fundamental',
-          is_active: true,
-          revoked_at: null,
-          granted_at: new Date().toISOString(),
-          granted_by: admin.id,
-          justification: `Promoção de Lançamento (50 Primeiros Anunciantes): Plano Acácia Bienal (2 anos) — Condição: ${conditionLabel}${notes}`,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'tenant_id,business_id,recognition_key' },
-      ).throwOnError();
-
-      // Inicializa os termos comerciais congelados (R$ 1.200 à vista ou R$ 1.300 em até 4x de R$ 325)
-      const isParcelado = input.paymentCondition === 'parcelado_4x325';
-      const promoAmountCents = isParcelado ? 130000 : 120000;
-      const promoInstallmentsCount = isParcelado ? 4 : 1;
-      const promoInstallmentAmountCents = isParcelado ? 32500 : 120000;
-
-      await (adminClient as any).from('business_commercial_terms').upsert(
-        {
-          business_id: business.id,
-          tenant_id: tenantId,
-          plan_code: 'ouro',
-          plan_name: 'Plano Acácia (Pedra Fundamental)',
-          billing_cycle: 'biennial',
-          payment_method: isParcelado ? 'parcelado' : 'avista',
-          amount_cents: promoAmountCents,
-          installments_count: promoInstallmentsCount,
-          installment_amount_cents: promoInstallmentAmountCents,
-          is_pedra_fundamental: true,
-          campaign_id: promoEnrollment?.campaign.id ?? null,
-          campaign_code: PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
-          contract_duration_months: promoEnrollment?.campaign.contractDurationMonths ?? 24,
-          campaign_exception_id: promoEnrollment?.exceptionId ?? null,
-          notes: input.closingNotes?.trim() || null,
-          status: 'conferido',
-          conferred_at: new Date().toISOString(),
-          conferred_by: admin.id,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'business_id' }
-      ).throwOnError();
-    }
-
     await (adminClient as any).from('admin_audit_logs').insert({
       tenant_id: tenantId,
       actor_id: admin.id,
       entity_type: 'business',
       entity_id: business.id,
-      action: isLaunchPromo ? 'ADMIN_CREATE_ADVERTISER_LAUNCH_PROMO' : 'ADMIN_CREATE_ADVERTISER',
+      action: 'ADMIN_CREATE_ADVERTISER',
       after_value: {
         responsible_email: responsibleEmail,
         plan_code: planCode,
         publication_status: 'draft',
-        ...(isLaunchPromo ? {
-          promo_code: '50_primeiros_anunciantes',
-          contract_years: 2,
-          payment_condition: input.paymentCondition || 'avista_1200',
-          recognition_key: 'pedra_fundamental',
-          closing_notes: input.closingNotes?.trim() || null,
-        } : {}),
       },
-      reason: isLaunchPromo
-        ? 'Cadastro realizado sob a Promoção de Lançamento dos 50 primeiros anunciantes (Acácia Bienal + Pedra Fundamental).'
-        : 'Cadastro de anunciante realizado pelo administrador.',
+      reason: 'Cadastro de anunciante realizado pelo administrador.',
     });
 
     revalidatePath('/admin/empresas');
     revalidatePath('/admin/aprovacoes');
     revalidatePath(`/admin/empresas/${business.id}`);
-    return { success: true, businessId: business.id, temporaryPasswordCreated, isLaunchPromo };
+    return { success: true, businessId: business.id, temporaryPasswordCreated, isLaunchPromo: false };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Erro ao cadastrar anunciante.' };
   }

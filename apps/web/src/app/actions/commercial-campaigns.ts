@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { resolveCanonicalAdminTenant } from '@/lib/admin/admin-tenant-context';
 import {
@@ -34,9 +35,10 @@ export async function getPedraFundamentalCampaignAdminStateAction(): Promise<{
 }> {
   try {
     const { supabase, tenantId } = await requirePlatformAdmin();
+    const reader = createServiceRoleClient() ?? supabase;
     const [campaign, exceptions] = await Promise.all([
-      getCommercialCampaignByCode(supabase, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
-      listCampaignExceptions(supabase, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
+      getCommercialCampaignByCode(reader, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
+      listCampaignExceptions(reader, tenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
     ]);
     return { success: true, campaign, exceptions };
   } catch (err: any) {
