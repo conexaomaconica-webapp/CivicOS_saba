@@ -29,7 +29,6 @@ export default function AdvertiserCreateForm({
   plans,
   pedraFundamentalCount = 0,
   pedraFundamentalQuota = 50,
-  pedraCampaignStatus = 'active',
   pedraCampaignConfigured = true,
   pedraCampaignOpen = true,
 }: {
@@ -38,7 +37,6 @@ export default function AdvertiserCreateForm({
   plans: PlanOption[];
   pedraFundamentalCount?: number;
   pedraFundamentalQuota?: number;
-  pedraCampaignStatus?: string;
   pedraCampaignConfigured?: boolean;
   pedraCampaignOpen?: boolean;
 }) {
@@ -286,11 +284,13 @@ export default function AdvertiserCreateForm({
                   {getCommercialPlanName(item.code || item.title)}
                 </option>
               ))}
-              <option value="acacia_pedra_fundamental" disabled={!pedraCampaignConfigured} className="font-bold text-[#3B0B14]">
-                {!pedraCampaignConfigured ? 'Pedra Fundamental — campanha indisponível' : pedraCampaignOpen
-                  ? `⭐ Plano Acácia — Promoção 2 Anos + Pedra Fundamental (${pedraFundamentalQuota} Primeiros Anunciantes)`
-                  : `🔒 Plano Acácia — Pedra Fundamental (${pedraCampaignStatus === 'paused' ? 'Pausada' : 'Encerrada'} — requer exceção vinculada)`}
-              </option>
+              {pedraCampaignConfigured && (
+                <option value="acacia_pedra_fundamental" className="font-bold text-[#3B0B14]">
+                  {pedraCampaignOpen
+                    ? 'Plano Acácia — Promoção 2 anos + Pedra Fundamental'
+                    : 'Plano Acácia — Pedra Fundamental (requer exceção vinculada)'}
+                </option>
+              )}
             </select>
           </label>
         </div>

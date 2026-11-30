@@ -1,6 +1,6 @@
 'use server';
 
-import { isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
+import { canWriteCampaignControls, isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 
 import { createClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
@@ -75,6 +75,9 @@ export async function createAdminAdvertiserAction(
     // Reconhece a condição especial de lançamento dos 50 primeiros anunciantes
     const rawPlanCode = input.planCode.trim().toLowerCase();
     const isLaunchPromo = rawPlanCode === 'acacia_pedra_fundamental';
+    if (isLaunchPromo && !canWriteCampaignControls()) {
+      return { success: false, error: 'Novas adesões à Pedra Fundamental estão indisponíveis. Selecione o Plano Acácia regular.' };
+    }
 
     // Mapeamento canônico estrito dos planos vigentes do Conexão Maçônica
     const CANONICAL_PLAN_MAP: Record<string, string> = {

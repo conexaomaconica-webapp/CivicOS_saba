@@ -1,4 +1,4 @@
-import { isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
+import { canWriteCampaignControls, isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
@@ -30,7 +30,8 @@ export default async function NewAdminAdvertiserPage() {
     getPedraFundamentalQuotaAction(),
     getCommercialCampaignByCode(campaignReader, currentTenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
   ]);
-  const pedraCampaignConfigured = pedraCampaign.source === 'database' && await isCampaignCutoverReady(campaignReader);
+  const pedraCampaignConfigured = canWriteCampaignControls()
+    && pedraCampaign.source === 'database' && await isCampaignCutoverReady(campaignReader);
   const pedraCampaignOpen = pedraCampaignConfigured && isCampaignWindowOpen(pedraCampaign);
 
   // Lista canônica oficial dos 3 planos vigentes no Conexão Maçônica
@@ -67,7 +68,6 @@ export default async function NewAdminAdvertiserPage() {
         pedraFundamentalCount={pedraCampaignConfigured ? pedraCampaign.redeemedCount : (pedraCount ?? 0)}
         pedraFundamentalQuota={pedraCampaign.maxRedemptions ?? quotaRes?.quota ?? 50}
         pedraCampaignConfigured={pedraCampaignConfigured}
-        pedraCampaignStatus={pedraCampaign.status}
         pedraCampaignOpen={pedraCampaignOpen}
         />
       </fieldset>

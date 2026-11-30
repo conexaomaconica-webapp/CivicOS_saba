@@ -37,9 +37,9 @@ export function PedraCampaignControlCard({
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const badge = STATUS_LABEL[campaign.status] ?? {
-    label: 'Encerrada',
-    cls: 'bg-rose-100 text-rose-800 border-rose-300',
+  const badge = (campaign.source === 'database' ? STATUS_LABEL[campaign.status] : undefined) ?? {
+    label: 'Estado indisponível',
+    cls: 'bg-stone-100 text-stone-700 border-stone-300',
   };
 
   const handleStatusChange = (nextStatus: 'active' | 'paused' | 'ended') => {

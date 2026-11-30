@@ -1,4 +1,4 @@
-import { isCampaignAdminEnabled, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
+import { isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 import React from 'react';
 import { getPlanEntitlementsAction } from '@/app/actions/plan-entitlements';
 import { getPedraFundamentalCampaignAdminStateAction } from '@/app/actions/commercial-campaigns';
@@ -51,7 +51,7 @@ export default async function AdminPlanosPage() {
         </p>
       </div>
 
-      {isCampaignAdminEnabled() && campaignState.success && campaignState.campaign && (
+      {campaignState.success && campaignState.campaign && (
         <fieldset disabled={!campaignState.controlsWritable}>
           <PedraCampaignControlCard
             initialCampaign={campaignState.campaign}

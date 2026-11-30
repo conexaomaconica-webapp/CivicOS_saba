@@ -25,7 +25,7 @@ jobs:
       - name: Verificar a feature flag local
         run: |
           pnpm install --frozen-lockfile --filter @saas/web... --ignore-scripts
-          pnpm --filter web exec vitest run src/lib/commercial/__tests__/campaign-controls.test.ts src/lib/commercial/__tests__/campaign-availability-fail-closed.test.ts src/lib/commercial/__tests__/campaign-pedra-closure.test.ts src/lib/commercial/__tests__/campaign-regular-acacia.test.ts src/lib/commercial/__tests__/campaign-draft.test.ts
+          pnpm --filter web exec vitest run src/lib/commercial/__tests__/campaign-controls.test.ts src/lib/commercial/__tests__/campaign-availability-fail-closed.test.ts src/lib/commercial/__tests__/campaign-pedra-closure.test.ts src/lib/commercial/__tests__/campaign-regular-acacia.test.ts src/lib/commercial/__tests__/campaign-draft.test.ts src/lib/commercial/__tests__/campaign-post-cutover.test.ts
       - name: Preparar dependências Web e Chromium
         run: |
           pnpm -r --filter '@saas/web^...' --if-present run build

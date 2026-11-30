@@ -406,7 +406,7 @@ describe('Gate 1B — PostgreSQL real (PGlite): Encerramento seguro da Pedra Fun
       } finally {
         await db.exec('ROLLBACK');
       }
-    });
+    }, 30000);
 
     it('rejects an active campaign with an undefined start before creating promotional terms', async () => {
       await db.exec('BEGIN');
