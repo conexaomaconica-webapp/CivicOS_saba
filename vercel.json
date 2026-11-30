@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "feature/campaigns-gate-1f": false,
+      "feature/service-quota-262": false
+    }
+  }
+}
