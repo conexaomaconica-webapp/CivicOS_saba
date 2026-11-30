@@ -1,0 +1,29 @@
+name: Cota de serviços 262 - PostgreSQL descartável
+
+on:
+  push:
+    branches: [feature/service-quota-262]
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-quota:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar cota e rollback em PostgreSQL local
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'service-quota-tools'
+          New-Item -ItemType Directory -Path $tools | Out-Null
+          npm.cmd install --prefix $tools --no-audit --no-fund --ignore-scripts embedded-postgres@15.20.0-beta.19 pg@8.23.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-service-quota-262.mjs $tools
+          exit $LASTEXITCODE
