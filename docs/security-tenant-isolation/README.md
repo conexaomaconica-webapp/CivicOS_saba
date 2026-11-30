@@ -1,0 +1,12 @@
+# Pacote D — Isolamento da leitura de logs
+
+A política legada concedia SELECT a partir de um vínculo administrativo visível sem correlacioná-lo ao tenant do log. A segunda política usava a função de perfil de plataforma sem filtro por linha. O candidato substitui as duas por uma regra por tenant e impõe a mesma condição como política restritiva, inclusive diante de outra permissão permissiva. A política INSERT permanece. O helper é dedicado, com search_path vazio e acesso de execução restrito. O modelo local considera master ativo no perfil como autoridade global explícita. Somente esse perfil lê tenant_id nulo. Validar quais outras autoridades globais devem manter acesso e quantos administradores legados dependem de perfil sem vínculo antes da publicação. Não foi criada migration numerada.
+
+A versão oficial de has_tenant_admin_access fornecida não verifica aprovação da associação nem expiração de user_roles. A fixture de comparação usa a definição oficial fornecida de has_tenant_admin_access e recorre à versão 210 do repositório apenas para has_global_platform_role, cuja definição oficial está pendente, portanto não certifica equivalência com produção. O helper dedicado do candidato exige perfil ativo, papel administrativo local vigente e consistente com o tenant, preservando a exigência legada de identificação do papel. O candidato não muda a segurança de escrita das tabelas de papéis. A integridade dos atributos que concedem autoridade permanece uma dependência a revisar no catálogo.
+
+A contingência mantém as políticas de segurança e reduz leitura a master ativo. Administradores de tenant perdem leitura temporariamente, e a inserção permanece. O fixture verifica inserção legítima de master e negação de escrita a usuários comuns/anônimos. Não usar reversão que recoloque as políticas antigas.
+
+Arquivos: candidato.sql, rollback-restritivo.sql, fixture.sql, fixture-helper.sql, verify.mjs, auditoria-oficial.sql, businesses-acl.sql, README.md, workflow security-tenant-isolation.yml e os dois vercel.json. O workflow trabalha com Supabase Auth, JWT e PostgREST em loopback em configuração descartável. Só roda em branch isolada ou por disparo manual quando disponível. Não recebeu credenciais de produção.
+
+
+Uma associação aprovada, administrativa ou regular, isoladamente não concede leitura. O acesso global é limitado a master ativo até inventário oficial de operadores e aprovação explícita de qualquer outra autoridade.
