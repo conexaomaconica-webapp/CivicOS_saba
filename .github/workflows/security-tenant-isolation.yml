@@ -1,0 +1,35 @@
+name: Isolamento de logs administrativos
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/security-tenant-isolation]
+permissions:
+  contents: read
+jobs:
+  disposable-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.121.0'
+      - name: Validar Auth, PostgREST e RLS em Supabase descartável
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$PWD"
+          temp="$(mktemp -d "$RUNNER_TEMP/audit-isolation-XXXXXX")"
+          cd "$temp"
+          trap 'supabase stop --no-backup >/dev/null || true' EXIT
+          supabase init
+          supabase start
+          supabase status -o env > "$temp/local.env"
+          project_id="$(sed -n 's/^project_id = "\([^"]*\)".*/\1/p' supabase/config.toml)"
+          test -n "$project_id"
+          node "$repo/docs/security-tenant-isolation/verify.mjs" "$temp/local.env" "supabase_db_$project_id"
