@@ -6,8 +6,11 @@ import { findOwnBusinessById } from '@/lib/advertiser/advertiser-access';
 import { submitBusinessChangeRequest } from '@/lib/advertiser/change-requests';
 import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import { getNextServiceOrder, moveBusinessService } from '@/lib/business/service-order';
+import { detectImageBinaryFormat } from '@/lib/media/image-binary-format';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@/types/database.types';
 import { cleanRichTextHtml } from '@/lib/text/rich-text-clean';
-import { checkAdvertiserQuotaAction } from '@/lib/advertiser/advertiser-entitlements';
+import { checkAdvertiserQuotaAction, getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
 
 export type ContentStatus = 'published' | 'under_review' | 'draft' | 'inactive' | 'expired';
 
@@ -161,25 +164,7 @@ export async function getAdvertiserContentDataAction(): Promise<AdvertiserConten
   // que escondiam registros de donos sem vínculo em business_members.
   const reader: any = createServiceRoleClient() ?? supabase;
 
-  // 2. Resolve plano efetivo via _effective_business_plan
-  const { data: effPlan } = await supabase.rpc('_effective_business_plan', {
-    p_tenant_id: tenantId,
-    p_business_id: businessId,
-  });
-
-  const activePlanCode = effPlan?.[0]?.plan_code || 'none';
-
-  // 3. Resolve cotas em plan_entitlements para o plano e tenant da empresa
-  const { data: entitlements } = await supabase
-    .from('plan_entitlements')
-    .select('feature_code, max_limit')
-    .eq('tenant_id', tenantId)
-    .eq('plan_code', activePlanCode);
-
-  const entMap: Record<string, number> = {};
-  (entitlements || []).forEach((e) => {
-    entMap[e.feature_code] = e.max_limit;
-  });
+  const plan = await getAdvertiserFeaturesAction(businessId);
 
   // 4. Carrega serviços reais do Postgres
   const { data: dbServices, error: errServices } = await reader
@@ -308,18 +293,18 @@ export async function getAdvertiserContentDataAction(): Promise<AdvertiserConten
       id: businessId,
       name: b.name,
       slug: b.slug,
-      plan_code: activePlanCode,
-      plan_name: `Plano ${activePlanCode.charAt(0).toUpperCase() + activePlanCode.slice(1)}`,
+      plan_code: plan?.planCode ?? '',
+      plan_name: plan ? `Plano ${plan.planName}` : 'Plano não identificado',
     },
     quotas: {
       services_used: services.filter((s) => s.is_active).length,
-      services_limit: entMap['services_limit'] ?? 0,
+      services_limit: plan?.limits.services ?? 0,
       benefits_used: benefits.filter((b) => b.is_active).length,
-      benefits_limit: entMap['benefits_limit'] ?? 0,
+      benefits_limit: plan?.limits.benefits ?? 0,
       events_used: events.filter((e) => e.is_active).length,
-      events_limit: entMap['events_limit'] ?? 0,
+      events_limit: plan?.limits.events ?? 0,
       posts_used: posts.filter((p) => p.is_active).length,
-      posts_limit: entMap['posts_limit'] ?? 0,
+      posts_limit: plan?.limits.posts ?? 0,
     },
     services,
     benefits,
@@ -340,8 +325,10 @@ function friendlyDbError(message: string): string {
 }
 
 export async function saveAdvertiserServiceAction(
-  service: Partial<AdvertiserServiceItem> & { business_id: string }
+  service: Partial<AdvertiserServiceItem> & { business_id: string },
+  imageForm?: FormData,
 ): Promise<{ success: boolean; message: string }> {
+  let orphan: { storage: ReturnType<SupabaseClient<Database>['storage']['from']>; path: string } | undefined;
   try {
     const supabase = await createServerSideClient();
     // Autorização explícita (dono/equipe da empresa) e escrita com a chave de serviço, sem depender de políticas por tabela.
@@ -349,13 +336,32 @@ export async function saveAdvertiserServiceAction(
     if (!biz) {
       return { success: false, message: 'Empresa não encontrada.' };
     }
-    const writer: any = createServiceRoleClient() ?? supabase;
+    const writer = createServiceRoleClient() ?? supabase;
 
     // Plano: o recurso precisa estar incluído e a cota não pode estar esgotada (vale também fora da interface).
     if (!service.id) {
       const { count: activeCount } = await writer.from('business_services').select('id', { count: 'exact', head: true }).eq('business_id', service.business_id).eq('is_active', true);
       const quotaError = await checkAdvertiserQuotaAction('services', activeCount ?? 0);
       if (quotaError) return { success: false, message: quotaError };
+    }
+
+    let imageUrl = service.image_url;
+    const image = imageForm?.get('file');
+    if (image != null) {
+      if (!(image instanceof File) || image.size > 5 * 1024 * 1024) {
+        return { success: false, message: 'Escolha uma imagem de até 5 MB.' };
+      }
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      const format = detectImageBinaryFormat(bytes);
+      if (!format || format.extension === 'gif') {
+        return { success: false, message: 'Envie uma imagem válida em JPG, PNG ou WebP.' };
+      }
+      const storage = writer.storage.from('business-assets');
+      const path = biz.tenant_id + '/' + service.business_id + '/services/' + crypto.randomUUID() + '.' + format.extension;
+      const { error } = await storage.upload(path, bytes, { contentType: format.mimeType, upsert: false });
+      if (error) return { success: false, message: 'Não foi possível enviar a imagem do serviço.' };
+      orphan = { storage, path };
+      imageUrl = storage.getPublicUrl(path).data.publicUrl;
     }
 
     if (!service.id) {
@@ -368,7 +374,7 @@ export async function saveAdvertiserServiceAction(
           description: cleanRichTextHtml(service.description) || null,
           icon_name: service.icon_name || null,
           price_info: service.price_info || null,
-          image_url: service.image_url?.trim() || null,
+          image_url: imageUrl?.trim() || null,
           is_active: true,
           display_order: await getNextServiceOrder(writer, service.business_id),
         })
@@ -379,29 +385,34 @@ export async function saveAdvertiserServiceAction(
         return { success: false, message: friendlyDbError(error.message) };
       }
 
+      orphan = undefined;
       return {
         success: true,
         message: 'Novo serviço cadastrado e publicado com sucesso no Guia!',
       };
     }
 
-    const { error } = await writer
+    const { data: updated, error } = await writer
       .from('business_services')
       .update({
         name: (service.title || '').trim(),
         description: cleanRichTextHtml(service.description) || null,
         icon_name: service.icon_name || null,
         price_info: service.price_info || null,
-        image_url: service.image_url !== undefined ? (service.image_url?.trim() || null) : undefined,
+        image_url: imageUrl !== undefined ? (imageUrl?.trim() || null) : undefined,
         updated_at: new Date().toISOString(),
       })
       .eq('id', service.id)
-      .eq('business_id', service.business_id);
+      .eq('business_id', service.business_id)
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       return { success: false, message: friendlyDbError(error.message) };
     }
 
+    if (!updated) return { success: false, message: 'Serviço não encontrado.' };
+    orphan = undefined;
     return {
       success: true,
       message: 'Serviço atualizado com sucesso!',
@@ -411,6 +422,15 @@ export async function saveAdvertiserServiceAction(
       success: false,
       message: err instanceof Error ? err.message : 'Erro interno ao salvar serviço.',
     };
+  } finally {
+    if (orphan) {
+      try {
+        const { error } = await orphan.storage.remove([orphan.path]);
+        if (error) console.error('Falha ao limpar imagem não vinculada ao serviço:', error.message);
+      } catch (error) {
+        console.error('Falha ao limpar imagem não vinculada ao serviço:', error);
+      }
+    }
   }
 }
 

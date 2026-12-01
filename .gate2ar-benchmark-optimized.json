@@ -1,0 +1,96 @@
+[
+  {
+    "scale": 0,
+    "before": {
+      "AMO": {
+        "medianMs": 48.623,
+        "p95Ms": 102.887,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=49.048..49.053 rows=1.00 loops=1)\n  Buffers: shared hit=34\nPlanning Time: 0.098 ms\nExecution Time: 49.099 ms"
+      },
+      "Inventário": {
+        "medianMs": 28.767,
+        "p95Ms": 39.945,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=36.044..36.050 rows=1.00 loops=1)\n  Buffers: shared hit=28\nPlanning Time: 1.224 ms\nExecution Time: 36.138 ms"
+      },
+      "Ramos": {
+        "medianMs": 35.296,
+        "p95Ms": 54.707,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=33.124..33.127 rows=1.00 loops=1)\n  Buffers: shared hit=31\nPlanning Time: 0.118 ms\nExecution Time: 33.174 ms"
+      },
+      "sem consulta": {
+        "medianMs": 18.553,
+        "p95Ms": 72.604,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=14.344..14.348 rows=1.00 loops=1)\n  Buffers: shared hit=35\nPlanning Time: 0.089 ms\nExecution Time: 14.388 ms"
+      }
+    },
+    "after": {
+      "AMO": {
+        "medianMs": 56.395,
+        "p95Ms": 350.831,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=67.454..67.461 rows=1.00 loops=1)\n  Buffers: shared hit=26\nPlanning Time: 0.206 ms\nExecution Time: 67.518 ms"
+      },
+      "Inventário": {
+        "medianMs": 45.669,
+        "p95Ms": 90.042,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=25.240..25.245 rows=1.00 loops=1)\n  Buffers: shared hit=26\nPlanning Time: 0.110 ms\nExecution Time: 25.304 ms"
+      },
+      "Ramos": {
+        "medianMs": 16.687,
+        "p95Ms": 49.297,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=42.717..42.723 rows=1.00 loops=1)\n  Buffers: shared hit=26\nPlanning Time: 0.099 ms\nExecution Time: 42.776 ms"
+      },
+      "sem consulta": {
+        "medianMs": 11.969,
+        "p95Ms": 84.078,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=67.438..67.444 rows=1.00 loops=1)\n  Buffers: shared hit=24\nPlanning Time: 0.115 ms\nExecution Time: 67.505 ms"
+      }
+    }
+  },
+  {
+    "scale": 1000,
+    "before": {
+      "AMO": {
+        "medianMs": 289.163,
+        "p95Ms": 393.693,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=301.422..301.424 rows=1.00 loops=1)\n  Buffers: shared hit=86\nPlanning Time: 0.077 ms\nExecution Time: 301.463 ms"
+      },
+      "Inventário": {
+        "medianMs": 249.791,
+        "p95Ms": 463.033,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=198.622..198.625 rows=1.00 loops=1)\n  Buffers: shared hit=80\nPlanning Time: 0.102 ms\nExecution Time: 198.665 ms"
+      },
+      "Ramos": {
+        "medianMs": 286.034,
+        "p95Ms": 344.1,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=177.489..177.492 rows=1.00 loops=1)\n  Buffers: shared hit=83\nPlanning Time: 1.060 ms\nExecution Time: 177.548 ms"
+      },
+      "sem consulta": {
+        "medianMs": 438.375,
+        "p95Ms": 713.322,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=435.708..435.712 rows=1.00 loops=1)\n  Buffers: shared hit=6080\nPlanning Time: 0.097 ms\nExecution Time: 435.752 ms"
+      }
+    },
+    "after": {
+      "AMO": {
+        "medianMs": 591.792,
+        "p95Ms": 763.997,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=613.300..613.304 rows=1.00 loops=1)\n  Buffers: shared hit=4126\nPlanning Time: 0.101 ms\nExecution Time: 613.345 ms"
+      },
+      "Inventário": {
+        "medianMs": 522.85,
+        "p95Ms": 723.187,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=723.132..723.136 rows=1.00 loops=1)\n  Buffers: shared hit=4126\nPlanning Time: 0.115 ms\nExecution Time: 723.187 ms"
+      },
+      "Ramos": {
+        "medianMs": 784.355,
+        "p95Ms": 1001.552,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=895.465..895.469 rows=1.00 loops=1)\n  Buffers: shared hit=4126\nPlanning Time: 0.409 ms\nExecution Time: 895.516 ms"
+      },
+      "sem consulta": {
+        "medianMs": 358.828,
+        "p95Ms": 676.314,
+        "plan": "Result  (cost=0.00..0.26 rows=1 width=32) (actual time=289.862..289.866 rows=1.00 loops=1)\n  Buffers: shared hit=4047\nPlanning Time: 0.109 ms\nExecution Time: 289.915 ms"
+      }
+    }
+  }
+]

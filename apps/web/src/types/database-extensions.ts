@@ -7,7 +7,35 @@ export type AttendeeType = 'macom' | 'cunhada' | 'familiar' | 'convidado';
 export type AttendanceStatus = 'confirmed' | 'declined';
 export type EventStatus = 'draft' | 'published' | 'canceled' | 'archived';
 
+type BusinessServiceRow = {
+  id: string;
+  tenant_id: string;
+  business_id: string;
+  name: string;
+  description: string | null;
+  icon_name: string | null;
+  price_info: string | null;
+  image_url: string | null;
+  is_active: boolean;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CustomTables = {
+  business_services: {
+    Row: BusinessServiceRow;
+    Insert: Pick<BusinessServiceRow, 'tenant_id' | 'business_id' | 'name'> &
+      Partial<Omit<BusinessServiceRow, 'tenant_id' | 'business_id' | 'name'>>;
+    Update: Partial<BusinessServiceRow>;
+    Relationships: [{
+      foreignKeyName: 'fk_bus_services_business';
+      columns: ['tenant_id', 'business_id'];
+      isOneToOne: false;
+      referencedRelation: 'businesses';
+      referencedColumns: ['tenant_id', 'id'];
+    }];
+  };
   contract_email_dispatches: {
     Row: {
       id: string;

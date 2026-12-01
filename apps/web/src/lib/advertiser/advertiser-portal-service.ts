@@ -1,9 +1,12 @@
 'use server';
 
 import { createServerSideClient } from '@/lib/supabase/server';
-import { resolveBusinessMedia, resolveLogoUrl, resolveCoverUrl } from '@/lib/business/business-media-helpers';
+import { resolveLogoUrl, resolveCoverUrl } from '@/lib/business/business-media-helpers';
 import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import { getCommercialPlanName } from '@/lib/billing/plans-service';
+import { resolveAdvertiserRenewalDate, formatAdvertiserRenewalDate } from '@/lib/advertiser/advertiser-renewal';
+import { getAdvertiserProfileDataAction } from '@/lib/advertiser/advertiser-profile-service';
+import { visibleTextLength } from '@/lib/text/rich-text-clean';
 import { getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
 import { resolveSingleBusinessCanonicalViewsCount } from '@/lib/analytics/canonical-views-reader';
 
@@ -73,28 +76,15 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
 
     const b = businessData;
 
-    // Resolver mídia via helper centralizado
-    const media = await resolveBusinessMedia(supabase, b?.id || '', { logoUrl: b?.logo_url });
-
-    // Resolver cotas via plan_entitlements (fonte canônica)
-    const activePlanCode = b?.plan_code || b?.plan_tier || 'bronze';
-    const { data: dashEntRows } = await (supabase as any)
-      .from('plan_entitlements')
-      .select('feature_code, max_limit')
-      .eq('tenant_id', b?.tenant_id)
-      .eq('plan_code', activePlanCode);
-    const dashEntMap: Record<string, number> = {};
-    (dashEntRows || []).forEach((e: any) => { dashEntMap[e.feature_code] = e.max_limit; });
-    // Limites do plano efetivo (mesma fonte do menu): plan_entitlements e, sem linha, o padrão do plano.
-    const planFeatures = await getAdvertiserFeaturesAction();
-    const limitOf = (feature: string, fallback: number) => dashEntMap[feature] ?? fallback;
+    const [planFeatures, profile] = await Promise.all([getAdvertiserFeaturesAction(b.id), getAdvertiserProfileDataAction()]);
+    const logoUrl = profile.business.logo_url || resolveLogoUrl(b.logo_url);
+    const coverUrl = profile.business.cover_url || resolveCoverUrl(b.cover_url);
+    const hasCover = coverUrl !== resolveCoverUrl(null);
+    const activePlanCode = planFeatures?.planCode || b.plan_tier || b.plan_code || 'bronze';
 
     // Contagem real de registros ativos
     const bizId = b?.id || '';
-    const { count: photosCount } = await (supabase as any)
-      .from('business_media')
-      .select('*', { count: 'exact', head: true })
-      .eq('business_id', bizId);
+    const photosCount = profile.gallery_photos.length;
     const { count: servicesCount } = await (supabase as any)
       .from('business_services')
       .select('*', { count: 'exact', head: true })
@@ -180,7 +170,7 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         .gte('created_at', thirtyDaysAgoIso),
       (supabase as any)
         .from('subscriptions')
-        .select('status, current_period_end')
+        .select('status, current_period_end, current_period_start, contract_term')
         .eq('business_id', bizId)
         .order('created_at', { ascending: false })
         .limit(1)
@@ -197,20 +187,20 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
 
     // Completude real do anúncio (cada item vale o mesmo peso) e as pendências que o anunciante pode resolver.
     const completenessChecks: Array<{ ok: boolean; label: string }> = [
-      { ok: Boolean(media.logo_url), label: 'Logomarca da empresa' },
-      { ok: Boolean(media.cover_url), label: 'Imagem de capa' },
-      { ok: String(b?.description ?? '').trim().length >= 60, label: 'Descrição da empresa (pelo menos 60 caracteres)' },
-      { ok: Boolean(b?.phone || b?.whatsapp), label: 'Telefone ou WhatsApp de contato' },
-      { ok: Boolean(b?.business_hours), label: 'Horário de funcionamento' },
+      { ok: logoUrl !== resolveLogoUrl(null), label: 'Logomarca da empresa' },
+      { ok: hasCover, label: 'Imagem de capa' },
+      { ok: visibleTextLength(b.description) >= 60, label: 'Descrição da empresa (pelo menos 60 caracteres)' },
+      { ok: Boolean(profile.business.phone || profile.business.whatsapp), label: 'Telefone ou WhatsApp de contato' },
+      { ok: profile.business.hours?.some((row) => row.open_time && row.close_time) ?? false, label: 'Horário de funcionamento' },
       { ok: hasMapLocation, label: 'Endereço com localização no mapa' },
       { ok: (servicesCount || 0) > 0, label: 'Pelo menos um serviço cadastrado' },
-      { ok: (photosCount || 0) > 1, label: 'Fotos na galeria' },
+      { ok: photosCount > 0, label: 'Fotos na galeria' },
     ];
     const completenessPercent = Math.round((completenessChecks.filter((c) => c.ok).length / completenessChecks.length) * 100);
     const missingFields = completenessChecks.filter((c) => !c.ok).map((c) => c.label);
 
-    const photosLimit = planFeatures?.limits.photos ?? limitOf('gallery_photos_limit', 0);
-    const periodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end) : null;
+    const photosLimit = planFeatures?.limits.photos ?? 0;
+    const periodEnd = await resolveAdvertiserRenewalDate(supabase, b.id, b.tenant_id, subscription);
     const daysToRenew = periodEnd ? Math.ceil((periodEnd.getTime() - Date.now()) / 86_400_000) : null;
     const alerts: AdvertiserDashboardDTO['attention_alerts'] = [];
     if ((pendingConnections || 0) > 0) {
@@ -233,7 +223,7 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         action_url: '/anunciante/pagamentos',
       });
     }
-    if (!media.cover_url) {
+    if (!hasCover) {
       alerts.push({
         id: 'cover-missing',
         type: 'info',
@@ -243,7 +233,7 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         action_url: '/anunciante/empresa/midias',
       });
     }
-    if (photosLimit > 0 && (photosCount || 0) / photosLimit >= 0.8) {
+    if (photosLimit > 0 && photosCount / photosLimit >= 0.8) {
       alerts.push({
         id: 'photos-quota',
         type: 'warning',
@@ -258,7 +248,7 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         id: 'renewal-near',
         type: 'info',
         title: `Renovação em ${daysToRenew} ${daysToRenew === 1 ? 'dia' : 'dias'}`,
-        description: `A assinatura vigora até ${periodEnd!.toLocaleDateString('pt-BR')}.`,
+        description: `A assinatura vigora até ${formatAdvertiserRenewalDate(periodEnd)}.`,
         action_label: 'Ver plano',
         action_url: '/anunciante/plano',
       });
@@ -273,13 +263,13 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         is_published: b?.publication_status === 'published',
         payment_status_label: isPaymentUpToDate ? 'Pagamento em dia' : 'Pagamento pendente',
         is_payment_up_to_date: isPaymentUpToDate,
-        plan_code: b?.plan_code || b?.plan_tier || '',
+        plan_code: activePlanCode,
         plan_name: getCommercialPlanName(activePlanCode),
-        expiration_date: periodEnd ? periodEnd.toLocaleDateString('pt-BR') : '',
+        expiration_date: formatAdvertiserRenewalDate(periodEnd),
         completeness_percent: completenessPercent,
         missing_fields: missingFields,
-        logo_url: resolveLogoUrl(media.logo_url),
-        cover_url: resolveCoverUrl(media.cover_url),
+        logo_url: logoUrl,
+        cover_url: coverUrl,
       },
       results30d: {
         total_views: totalViewsOfficial,
@@ -291,14 +281,14 @@ export async function getAdvertiserDashboardDTOAction(_userId?: string): Promise
         growth_percent: growthPercent,
       },
       quotas: {
-        photos_used: photosCount || 0,
-        photos_limit: planFeatures?.limits.photos ?? limitOf('gallery_photos_limit', 0),
+        photos_used: photosCount,
+        photos_limit: planFeatures?.limits.photos ?? 0,
         services_used: servicesCount || 0,
-        services_limit: planFeatures?.limits.services ?? limitOf('services_limit', 0),
+        services_limit: planFeatures?.limits.services ?? 0,
         benefits_used: benefitsCount || 0,
-        benefits_limit: planFeatures?.limits.benefits ?? limitOf('benefits_limit', 0),
+        benefits_limit: planFeatures?.limits.benefits ?? 0,
         events_used: eventsCount || 0,
-        events_limit: planFeatures?.limits.events ?? limitOf('events_limit', 0),
+        events_limit: planFeatures?.limits.events ?? 0,
       },
       attention_alerts: alerts,
     };

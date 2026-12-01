@@ -1,44 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   CreditCard,
   ShieldCheck,
   CheckCircle2,
   Calendar,
   Sparkles,
-  Loader2,
   FileText,
   AlertCircle,
 } from 'lucide-react';
-import {
-  AdvertiserPlanBillingDTO,
-  requestPlanUpgradeAction,
-} from '@/lib/advertiser/advertiser-billing-service';
+import type { AdvertiserPlanBillingDTO } from '@/lib/advertiser/advertiser-billing-service';
+import { DEFAULT_SUPPORT_WHATSAPP } from '@/lib/directory/support-contact';
 
 export default function AdvertiserPlanClient({
   data,
   limits,
+  supportWhatsapp = DEFAULT_SUPPORT_WHATSAPP,
 }: {
   data: AdvertiserPlanBillingDTO;
+  supportWhatsapp?: string;
   limits?: { photos: number; services: number; benefits: number; events: number; posts: number; videos: number } | null;
 }) {
   const { plan, is_empty, business } = data;
-  const [requestingUpgrade, setRequestingUpgrade] = useState(false);
-  const router = useRouter();
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const handleUpgradeRequest = async (targetCode: string) => {
-    setRequestingUpgrade(true);
-    setFeedback(null);
-    const res = await requestPlanUpgradeAction(targetCode);
-    setRequestingUpgrade(false);
-    setFeedback({ ok: res.success, text: res.message });
-    if (res.success) router.refresh();
-  };
-
   const formatBRL = (cents?: number) =>
     ((cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -97,17 +82,6 @@ export default function AdvertiserPlanClient({
         </div>
       </div>
 
-      {/* FEEDBACK DE UPGRADE */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl border text-xs flex items-center gap-3 ${feedback.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}
-          role={feedback.ok ? 'status' : 'alert'}
-        >
-          {feedback.ok ? <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />}
-          <span className="font-medium">{feedback.text}</span>
-        </div>
-      )}
-
       {/* CARD DO PLANO ATUAL */}
       <div className="p-6 bg-[#3B0B14] text-[#F9F6F0] rounded-3xl border border-[#C9A227]/40 shadow-xl space-y-4 relative overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#C9A227]/20 pb-4">
@@ -129,7 +103,7 @@ export default function AdvertiserPlanClient({
               {formatBRL(plan.amount_cents)} <span className="text-xs font-sans font-normal text-stone-300">/ ano</span>
             </strong>
             <span className="text-[11px] font-mono text-stone-300 block flex items-center sm:justify-end gap-1">
-              <Calendar className="w-3.5 h-3.5 text-[#C9A227]" /> Renovação em {plan.renews_at}
+              <Calendar className="w-3.5 h-3.5 text-[#C9A227]" /> {plan.renews_at ? 'Renovação em ' + plan.renews_at : 'Vigência ainda não informada'}
             </span>
           </div>
         </div>
@@ -183,22 +157,21 @@ export default function AdvertiserPlanClient({
             <h3 className="font-serif font-bold text-base text-stone-900">Deseja expandir a visibilidade comercial?</h3>
           </div>
           <p className="text-xs text-stone-600 leading-relaxed">
-            O {plan.next_plan.name} libera mais recursos e cotas no Guia ({formatBRL(plan.next_plan.amount_cents)} por ano). O pedido vai para a nossa equipe comercial, que conclui a contratação com você.
+            O {plan.next_plan.name} libera mais recursos e cotas no Guia ({formatBRL(plan.next_plan.amount_cents)} por ano). Fale com o suporte para consultar as condições de alteração.
           </p>
           {plan.pending_upgrade ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
               Pedido para o {plan.pending_upgrade.target_name} em análise. Nossa equipe entrará em contato.
             </p>
-          ) : (
-            <button
-              type="button"
-              disabled={requestingUpgrade}
-              onClick={() => handleUpgradeRequest(plan.next_plan!.code)}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-[#C9A227]/40 bg-[#3B0B14] px-4 py-2.5 text-xs font-bold text-[#C9A227] hover:bg-[#4B161B] disabled:opacity-60"
-            >
-              {requestingUpgrade ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Solicitar upgrade para o {plan.next_plan.name}</span>}
-            </button>
-          )}
+          ) : null}
+          <a
+            href={'https://wa.me/' + supportWhatsapp + '?text=' + encodeURIComponent('Olá! Quero saber como mudar minha empresa do plano ' + plan.name + ' para o ' + plan.next_plan.name + '.')}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center rounded-xl bg-[#3B0B14] px-4 py-2.5 text-sm font-bold text-[#EACB74] hover:bg-[#4B161B]"
+          >
+            Falar com o suporte
+          </a>
         </div>
       )}
     </div>

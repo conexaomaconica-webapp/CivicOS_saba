@@ -52,11 +52,13 @@ describe('BENEFITS-002 Anti-Hardcode Regression Tests', () => {
     const adminBizService = fs.readFileSync(path.join(libDir, 'admin/admin-businesses-service.ts'), 'utf8');
     const advertiserPortalService = fs.readFileSync(path.join(libDir, 'advertiser/advertiser-portal-service.ts'), 'utf8');
     const advertiserContentService = fs.readFileSync(path.join(libDir, 'advertiser/advertiser-content-service.ts'), 'utf8');
+    const advertiserEntitlements = fs.readFileSync(path.join(libDir, 'advertiser/advertiser-entitlements.ts'), 'utf8');
     const adminApprovalService = fs.readFileSync(path.join(libDir, 'admin/admin-approval-service.ts'), 'utf8');
 
     expect(adminBizService).toContain("from('plan_entitlements')");
-    expect(advertiserPortalService).toContain("from('plan_entitlements')");
-    expect(advertiserContentService).toContain("from('plan_entitlements')");
+    expect(advertiserPortalService).toContain('getAdvertiserFeaturesAction(');
+    expect(advertiserContentService).toMatch(/await checkAdvertiserQuotaAction\(/);
+    expect(advertiserEntitlements).toContain("from('plan_entitlements')");
     expect(adminApprovalService).toContain("rpc('get_admin_approval_dossier_360'");
   });
 });

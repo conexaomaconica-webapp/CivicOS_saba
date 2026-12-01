@@ -11,7 +11,6 @@ import {
   Briefcase,
   Award,
   Calendar,
-  FileText,
   TrendingUp,
   CreditCard,
   Receipt,
@@ -59,7 +58,6 @@ const ADVERTISER_NAV_GROUPS: NavigationGroup[] = [
       { label: 'Benefícios e Ofertas', href: '/anunciante/conteudo/beneficios', icon: Award, requires: 'benefits' },
       { label: 'Validar benefício', href: '/anunciante/beneficios/validar', icon: FileCheck2, requires: 'benefits' },
       { label: 'Eventos', href: '/anunciante/conteudo/eventos', icon: Calendar, requires: 'events' },
-      { label: 'Publicações', href: '/anunciante/conteudo/posts', icon: FileText, requires: 'posts' },
     ],
   },
   {
@@ -102,7 +100,6 @@ export interface AdvertiserSidebarProps {
   /** Bloco de marca (logomarca + cor): vem do tenant. */
   brandLogo: string | null;
   brandName: string;
-  brandOnDark: boolean;
 }
 
 export function AdvertiserSidebar({
@@ -115,7 +112,6 @@ export function AdvertiserSidebar({
   features,
   brandLogo,
   brandName,
-  brandOnDark,
 }: AdvertiserSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -152,20 +148,15 @@ export function AdvertiserSidebar({
   };
 
   const navContent = (
-    <div className="flex h-full w-64 flex-col border-r border-[#C9A227]/20 bg-[#1A1612] text-stone-200">
+    <div className="flex h-full w-64 flex-col border-r border-[#C9A227]/20 bg-[#4B161B] text-stone-200">
       {/* MARCA DO TENANT (logomarca sobre a cor primária) + EMPRESA */}
       <div className="border-b border-[#C9A227]/20">
         <div
           className="flex items-center justify-between gap-2 px-4 py-3"
-          style={brandOnDark || brandLogo ? { background: 'var(--member-primary)' } : undefined}
         >
           <Link href="/anunciante" aria-label={`${brandName} — Portal do Anunciante`} className="flex min-w-0 items-center">
-            {brandLogo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={brandLogo} alt={`Logomarca ${brandName}`} className="h-11 w-auto max-w-[11rem] object-contain object-left" />
-            ) : (
-              <span className="truncate font-serif text-sm font-bold text-[#F9F6F0]">{brandName}</span>
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={brandLogo || '/logoconexao_red_vert.png'} alt={brandName} className="h-11 w-44 max-w-full object-contain object-left" />
           </Link>
           {onMobileClose && (
             <button

@@ -44,6 +44,8 @@ vi.mock('../src/lib/supabase/server', () => ({
         update: () => c,
         eq: () => c,
         neq: () => c,
+        gte: () => c,
+        range: () => c,
         in: () => c,
         or: () => c,
         limit: () => c,
@@ -55,7 +57,15 @@ vi.mock('../src/lib/supabase/server', () => ({
           return Promise.resolve({ data: null, error: null });
         },
         single: () => Promise.resolve({ data: mockBiz, error: null }),
-        then: (resolve: any) => resolve({ data: table === 'invoices' ? [mockInvoice] : [mockBiz], error: null }),
+        then: (resolve: any) => {
+          const rows: Record<string, unknown[]> = {
+            businesses: [mockBiz],
+            invoices: [mockInvoice],
+            business_media: [{ id: 'cover', url: '/capa.webp', display_order: 0 }],
+            business_contacts: [{ type: 'whatsapp', value: '(75) 99827-2323' }],
+          };
+          return resolve({ data: rows[table] ?? [], error: null });
+        },
       };
       return c;
     };
@@ -133,5 +143,7 @@ describe('Checkpoint de Auditoria Corretiva — Rotas Críticas & Navegação do
     const results = await getAdvertiserResultsDTOAction('30d');
     expect(results.business.slug).toBe('comandos-terceirizacao-e-seguranca-eletronica');
     expect(results.recommendations.length).toBeGreaterThan(0);
+    expect(results.profileDiagnosis.missingItems.map((item) => item.field)).not.toContain('cover');
+    expect(results.profileDiagnosis.missingItems.map((item) => item.field)).not.toContain('whatsapp');
   });
 });

@@ -54,7 +54,7 @@ export default function AdvertiserHomeClient({ data }: { data: AdvertiserDashboa
             </h1>
 
             <p className="text-xs text-stone-400 font-mono">
-              Vigência da Assinatura: <strong className="text-amber-300">{business.expiration_date}</strong> (Renovação Automática Asaas)
+              Vigência da Assinatura: <strong className="text-amber-300">{business.expiration_date}</strong>
             </p>
           </div>
 

@@ -84,6 +84,19 @@ describe('Portal do Anunciante — Etapa 2: Minha Empresa (/anunciante/empresa &
     expect(dto.gallery_photos.length).toBeGreaterThan(0);
   });
 
+  it('carrega a capa, a cor comercial e a descrição formatada da empresa', async () => {
+    tables.business_media.unshift({ id: 'capa', url: '/capa-comercial.webp', display_order: 0, media_type: 'image' });
+    tables.business_attributes = [
+      { attribute_key: 'logo_bg_color', attribute_value: '#ffffff' },
+      { attribute_key: 'logo_background_color', attribute_value: '#4b161b' },
+    ];
+    tables.businesses[0].description = '<p class="copiado"><strong>Descrição comercial</strong></p>';
+    const { business } = await getAdvertiserProfileDataAction();
+    expect(business.cover_url).toBe('/capa-comercial.webp');
+    expect(business.logo_background_color).toBe('#4b161b');
+    expect(business.description).toBe('<p><strong>Descrição comercial</strong></p>');
+  });
+
   it('2. Contatos publicam na hora (sem validação) em business_contacts', async () => {
     const res = await updateAdvertiserProfileFieldsAction({
       business_id: 'biz_001',

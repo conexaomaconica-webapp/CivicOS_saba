@@ -159,7 +159,7 @@ export default function AdvertiserPaymentsClient({ data }: { data: AdvertiserPla
             </div>
 
             <span className="text-stone-600 font-mono text-[11px]">
-              Renovação do Período: <strong>{plan.renews_at}</strong>
+              Renovação do Período: <strong>{plan.renews_at || 'Vigência ainda não informada'}</strong>
             </span>
           </div>
         </div>

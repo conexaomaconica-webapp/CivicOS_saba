@@ -22,6 +22,8 @@ import {
   type AdvertiserHourRow,
   updateAdvertiserProfileFieldsAction,
 } from '@/lib/advertiser/advertiser-profile-service';
+import { RichTextEditor } from '@/components/ui/rich-text-editor';
+import { visibleTextLength } from '@/lib/text/rich-text-clean';
 import { suggestDescriptions } from '@/lib/seo/seo-suggestions';
 import type { ChangeRequestItem } from '@/lib/advertiser/change-requests-service';
 import { PendingChangesNotice } from '@/components/advertiser/PendingChangesNotice';
@@ -295,17 +297,15 @@ export default function AdvertiserProfileFormClient({
                   <ReviewTag />
                 </label>
                 <span className="text-[11px] text-stone-500 font-mono">
-                  {formData.description.length} caracteres {formData.description.length >= 150 ? '· (excelente para SEO)' : '· (150+ recomendados)'}
+                  {visibleTextLength(formData.description)} caracteres {visibleTextLength(formData.description) >= 150 ? '· (excelente para SEO)' : '· (150+ recomendados)'}
                 </span>
               </div>
-              <textarea
-                rows={4}
+              <RichTextEditor
                 value={formData.description}
-                onChange={(e) => {
-                  setFormData({ ...formData, description: e.target.value });
+                onChange={(description) => {
+                  setFormData({ ...formData, description });
                   setSelectedSuggestionIndex(null);
                 }}
-                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#C9A227] font-medium"
                 placeholder="Descreva a empresa, diferenciais e serviços oferecidos..."
               />
 

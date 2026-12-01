@@ -1,6 +1,9 @@
 'use server';
 
 import { createServerSideClient } from '@/lib/supabase/server';
+import { getAdvertiserProfileDataAction } from '@/lib/advertiser/advertiser-profile-service';
+import { resolveCoverUrl, resolveLogoUrl } from '@/lib/business/business-media-helpers';
+import { visibleTextLength } from '@/lib/text/rich-text-clean';
 import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import {
   buildMilestones,
@@ -286,9 +289,10 @@ export async function getAdvertiserResultsDTOAction(
       // Marcos nunca bloqueiam o painel.
     }
 
-    const [connectionResults, valueSummary] = await Promise.all([
+    const [connectionResults, valueSummary, profile] = await Promise.all([
       loadConnectionResults(supabase, businessId, periodDays),
       loadValueSummary(supabase, businessId),
+      getAdvertiserProfileDataAction(),
     ]);
 
     // Agregação escalável (PostgreSQL RPC ou Streaming Chunk Aggregator)
@@ -298,25 +302,26 @@ export async function getAdvertiserResultsDTOAction(
     const missingItems: Array<{ field: string; label: string; actionUrl: string }> = [];
     let completedWeight = 0;
 
-    if (b.logo_url) completedWeight += 15;
+    const published = profile.business.id === businessId ? profile.business : null;
+    if ((published?.logo_url && published.logo_url !== resolveLogoUrl(null)) || b.logo_url) completedWeight += 15;
     else missingItems.push({ field: 'logo', label: 'Logomarca da empresa', actionUrl: '/anunciante/empresa' });
 
-    if (b.cover_url) completedWeight += 15;
+    if ((published?.cover_url && published.cover_url !== resolveCoverUrl(null)) || b.cover_url) completedWeight += 15;
     else missingItems.push({ field: 'cover', label: 'Foto de capa institucional', actionUrl: '/anunciante/empresa/midias' });
 
-    if (b.description && b.description.length >= 40) completedWeight += 20;
+    if (visibleTextLength(b.description) >= 40) completedWeight += 20;
     else missingItems.push({ field: 'description', label: 'Descrição detalhada dos serviços', actionUrl: '/anunciante/empresa' });
 
-    if (b.whatsapp) completedWeight += 20;
-    else missingItems.push({ field: 'whatsapp', label: 'WhatsApp com DDD ativo', actionUrl: '/anunciante/empresa' });
+    if (/^(?:55)?[1-9]\d{9,10}$/.test(String(published?.whatsapp || b.whatsapp || '').replace(/\D/g, ''))) completedWeight += 20;
+    else missingItems.push({ field: 'whatsapp', label: 'WhatsApp com DDD', actionUrl: '/anunciante/empresa' });
 
-    if (b.address || b.city) completedWeight += 10;
+    if (published?.street || published?.city || b.address || b.city) completedWeight += 10;
     else missingItems.push({ field: 'address', label: 'Endereço e localização', actionUrl: '/anunciante/empresa' });
 
-    if (b.opening_hours) completedWeight += 10;
+    if (published?.hours?.some((row) => row.open_time && row.close_time) || b.opening_hours) completedWeight += 10;
     else missingItems.push({ field: 'hours', label: 'Horários de atendimento', actionUrl: '/anunciante/empresa' });
 
-    if (b.website || b.instagram) completedWeight += 10;
+    if (published?.website || published?.instagram || b.website || b.instagram) completedWeight += 10;
     else missingItems.push({ field: 'online', label: 'Website ou perfil do Instagram', actionUrl: '/anunciante/empresa' });
 
     const profileDiagnosis = {

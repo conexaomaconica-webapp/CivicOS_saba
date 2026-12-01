@@ -33,14 +33,12 @@ export function AdvertiserLayoutWrapper({ children, businessName, businessSlug, 
         features={features}
         brandLogo={theme.logo}
         brandName={brand.name}
-        brandOnDark={theme.onDark}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* CABEÇALHO DO CELULAR: logomarca do tenant + atalhos */}
         <header
-          className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#C9A227]/30 px-4 py-2.5 text-stone-100 md:hidden"
-          style={{ background: 'var(--member-primary)' }}
+          className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#C9A227]/30 px-4 py-2.5 bg-[#4B161B] text-stone-100 md:hidden"
         >
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -52,12 +50,8 @@ export function AdvertiserLayoutWrapper({ children, businessName, businessSlug, 
             >
               <Menu className="h-5 w-5" />
             </button>
-            {theme.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={theme.logo} alt={`Logomarca ${brand.name}`} className="h-8 w-auto max-w-[9rem] object-contain object-left" />
-            ) : (
-              <span className="truncate font-serif text-sm font-bold text-[#F9F6F0]">{brand.name}</span>
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={theme.logo || '/logoconexao_red_vert.png'} alt={brand.name} className="h-9 w-36 min-w-0 object-contain object-left" />
           </div>
 
           <Link

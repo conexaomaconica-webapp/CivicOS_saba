@@ -25,31 +25,20 @@ const FEATURE_CODES = {
 } as const;
 
 /**
- * Plano e limites da empresa do usuário logado. Fonte: plano efetivo da assinatura (quando disponível) e
+ * Plano e limites da empresa do usuário logado. Fonte: plano comercial configurado para a empresa e
  * plan_entitlements do tenant (/admin/planos); sem linha na tabela, usa os limites canônicos do plano.
  */
-export async function getAdvertiserFeaturesAction(): Promise<AdvertiserFeatures | null> {
+export async function getAdvertiserFeaturesAction(businessId?: string): Promise<AdvertiserFeatures | null> {
   try {
     const supabase = await createServerSideClient();
     const { data: userRes } = await supabase.auth.getUser();
     if (!userRes?.user) return null;
-    const business = await findAdvertiserBusiness(supabase, userRes.user.id);
+    const business = await findAdvertiserBusiness(supabase, userRes.user.id, businessId);
     if (!business) return null;
 
-    // Plano efetivo (assinatura ativa); se a função não estiver acessível, usa o plano gravado na empresa.
-    let planRaw: string | null = business.plan_code || business.plan_tier || null;
-    try {
-      const { data: effective } = await (supabase as any).rpc('_effective_business_plan', {
-        p_tenant_id: business.tenant_id,
-        p_business_id: business.id,
-      });
-      const row = Array.isArray(effective) ? effective[0] : effective;
-      if (row?.plan_code) planRaw = row.plan_code;
-    } catch {
-      // mantém o plano da empresa
-    }
-
-    const planCode = normalizeCanonicalPlanCode(planRaw);
+    if (businessId && business.id !== businessId) return null;
+    const planCode = normalizeCanonicalPlanCode(business.plan_tier || business.plan_code);
+    const planRaw = { esquadro: 'bronze', compasso: 'prata', acacia: 'ouro' }[planCode];
     const { data: rows } = await (supabase as any)
       .from('plan_entitlements')
       .select('feature_code, max_limit')

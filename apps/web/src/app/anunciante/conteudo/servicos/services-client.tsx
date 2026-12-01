@@ -28,6 +28,7 @@ import {
   moveServiceAction,
 } from '@/lib/advertiser/advertiser-content-service';
 import { RichTextEditor } from '@/components/ui/rich-text-editor';
+import { visibleTextLength } from '@/lib/text/rich-text-clean';
 import { FormattedText } from '@/components/ui/formatted-text';
 
 export default function AdvertiserServicesClient({ data }: { data: AdvertiserContentDTO }) {
@@ -41,6 +42,14 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+  useEffect(() => {
+    if (!imageFile) return;
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
   const [imageUrl, setImageUrl] = useState('');
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
 
@@ -59,6 +68,7 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
     setEditingService(null);
     setTitle('');
     setDescription('');
+    setImageFile(null);
     setImageUrl('');
     setIsModalOpen(true);
   };
@@ -68,6 +78,7 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
     setEditingService(srv);
     setTitle(srv.title);
     setDescription(srv.description);
+    setImageFile(null);
     setImageUrl(srv.image_url || '');
     setIsModalOpen(true);
   };
@@ -87,20 +98,22 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
       setModalError('Informe o título do serviço (mínimo de 3 caracteres).');
       return;
     }
-    if (!imageUrl.trim() && description.trim().length < 10) {
+    if (!imageFile && !imageUrl && visibleTextLength(description) < 10) {
       setModalError('Descreva o serviço com pelo menos 10 caracteres ou informe uma imagem/banner.');
       return;
     }
 
     setSaving(true);
     try {
+      const imageForm = imageFile ? new FormData() : undefined;
+      if (imageForm && imageFile) imageForm.append('file', imageFile);
       const res = await saveAdvertiserServiceAction({
         id: editingService?.id,
         business_id: business.id,
         title,
         description,
-        image_url: imageUrl.trim() || undefined,
-      });
+        image_url: imageUrl,
+      }, imageForm);
 
       if (res.success) {
         setFeedback({ type: 'success', message: res.message });
@@ -404,15 +417,37 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-stone-800">Banner ou Imagem do Serviço (URL opcional — pode substituir o texto)</label>
-                <input
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#C9A227] font-medium text-xs"
-                  placeholder="https://..."
-                />
+              <div className="space-y-2">
+                <label className="block space-y-2 font-bold text-stone-800">
+                  <span>Imagem do serviço (opcional)</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={saving}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) {
+                        setModalError('Escolha uma imagem de até 5 MB.');
+                        return;
+                      }
+                      setModalError('');
+                      setImageFile(file);
+                    }}
+                    className="block w-full rounded-xl border border-stone-200 bg-stone-50 p-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#4B161B] file:px-3 file:py-2 file:text-white"
+                  />
+                </label>
+                {imageFile && <p className="break-all text-xs text-stone-600">{imageFile.name}</p>}
+                {(imageFile ? imagePreview : imageUrl) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={imageFile ? imagePreview : imageUrl} alt="Prévia da imagem do serviço" className="max-h-48 w-full rounded-xl object-contain" />
+                )}
+                {(imageFile || imageUrl) && (
+                  <button type="button" disabled={saving} onClick={() => { setImageFile(null); setImageUrl(''); }} className="min-h-10 text-sm font-bold text-[#4B161B] underline">
+                    Remover imagem
+                  </button>
+                )}
               </div>
 
               <div className="space-y-1">

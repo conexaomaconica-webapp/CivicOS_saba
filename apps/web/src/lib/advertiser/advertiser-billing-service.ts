@@ -7,6 +7,7 @@ import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import { getSignedContractSnapshotAction } from '@/app/actions/contract-actions';
 import { assertOperationalTenantId } from '@/lib/tenant/tenant-policy';
 import { fetchTenantPlans, getCanonicalPlanByCode, normalizeCanonicalPlanCode, type CommercialPlan } from '@/lib/billing/plans-service';
+import { resolveAdvertiserRenewalDate, formatAdvertiserRenewalDate } from '@/lib/advertiser/advertiser-renewal';
 import { submitBusinessChangeRequest } from '@/lib/advertiser/change-requests';
 
 export interface AdvertiserInvoiceItem {
@@ -33,7 +34,7 @@ export interface AdvertiserPlanBillingDTO {
     cnpj?: string;
   } | null;
   plan: {
-    code: string; // 'bronze' | 'prata' | 'ouro'
+    code: string;
     name: string;
     slogan: string;
     description: string;
@@ -146,26 +147,23 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
     // 2. Consulta Canônica de Assinatura & Versão do Plano
     const { data: subData } = await (supabase as any)
       .from('subscriptions')
-      .select('id, status, current_period_end, plan_versions!inner(id, plan_id, price_annual, plans!inner(code, name))')
+      .select('id, status, current_period_end, current_period_start, contract_term, plan_versions!inner(id, plan_id, price_annual, plans!inner(code, name))')
       .eq('tenant_id', tenantId)
       .eq('business_id', businessId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    const planCode = (subData?.plan_versions?.plans?.code || activeBiz.plan_tier || 'prata').toLowerCase();
+    const planCode = normalizeCanonicalPlanCode(activeBiz.plan_tier || activeBiz.plan_code || subData?.plan_versions?.plans?.code);
     // NÃO assumir 'active' quando subData for ausente; defaulting seguro para 'pending'
     const subStatus = subData ? subData.status : 'pending';
-    const renewsAtDate = subData?.current_period_end
-      ? new Date(subData.current_period_end).toLocaleDateString('pt-BR')
-      : 'A renovar';
-
     // Nome, texto e preço vêm das regras do tenant (plan_payment_rules, editadas em /admin/planos); sem elas, os canônicos.
     const tierOf = (code: string): 'bronze' | 'prata' | 'ouro' => {
       const canonical = normalizeCanonicalPlanCode(code);
       return canonical === 'acacia' ? 'ouro' : canonical === 'compasso' ? 'prata' : 'bronze';
     };
     const currentTier = tierOf(planCode);
+    const subscriptionMatchesPlan = tierOf(subData?.plan_versions?.plans?.code || planCode) === currentTier;
     let tenantPlans: CommercialPlan[] = [];
     try {
       tenantPlans = await fetchTenantPlans(supabase as any, tenantId);
@@ -269,6 +267,8 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       contractData = undefined;
     }
 
+    const renewalDate = await resolveAdvertiserRenewalDate(supabase, businessId, tenantId, subscriptionMatchesPlan ? subData : null, contractData?.signed_at);
+
     // Último Método de Pagamento Usado
     const lastPaidInvoice = mappedInvoices.find((i) => i.status === 'paid' || i.status === 'refunded');
     const paymentMethodSummary = lastPaidInvoice ? lastPaidInvoice.payment_method : 'Não informado';
@@ -292,18 +292,18 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       },
       plan: {
         code: planCode,
-        name: commercial.name,
+        name: getCanonicalPlanByCode(planCode).name,
         slogan: commercial.tagline,
         description: commercial.features.filter((f) => f.included).slice(0, 3).map((f) => f.text).join(' · '),
-        amount_cents: Math.round(Number(subData?.plan_versions?.price_annual ?? NaN) * 100) || commercial.annualPriceCents,
+        amount_cents: (subscriptionMatchesPlan ? Math.round(Number(subData?.plan_versions?.price_annual ?? NaN) * 100) : 0) || commercial.annualPriceCents,
         billing_cycle: 'annual',
         is_active: isPlanActive,
-        renews_at: renewsAtDate,
+        renews_at: formatAdvertiserRenewalDate(renewalDate),
         payment_method_summary: paymentMethodSummary,
         badge_label: overallBillingStatus.label,
         status: overallBillingStatus.status,
         features: commercial.features.filter((f) => f.included).map((f) => f.text),
-        next_plan: nextPlan ? { code: nextPlan.code ?? (nextTier === 'ouro' ? 'acacia' : 'compasso'), name: nextPlan.name, amount_cents: nextPlan.annualPriceCents } : null,
+        next_plan: nextPlan ? { code: nextPlan.code ?? normalizeCanonicalPlanCode(nextPlan.tier), name: getCanonicalPlanByCode(nextPlan.tier).name, amount_cents: nextPlan.annualPriceCents } : null,
         pending_upgrade: pendingUpgradeRow
           ? { target_name: String(pendingUpgradeRow.payload?.target_plan_name ?? ''), submitted_at: pendingUpgradeRow.submitted_at }
           : null,

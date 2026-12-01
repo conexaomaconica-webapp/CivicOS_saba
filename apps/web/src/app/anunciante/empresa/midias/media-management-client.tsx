@@ -28,6 +28,7 @@ import {
   AdvertiserMediaItem,
   updateAdvertiserMediaAction,
   uploadAdvertiserAssetAction,
+  updateAdvertiserLogoBackgroundAction,
 } from '@/lib/advertiser/advertiser-profile-service';
 
 export default function AdvertiserMediaManagementClient({
@@ -41,6 +42,8 @@ export default function AdvertiserMediaManagementClient({
   const router = useRouter();
   const mediaTypes = ['logo', 'cover', 'gallery', 'video'];
 
+  const [logoBackgroundColor, setLogoBackgroundColor] = useState(business.logo_background_color || '#ffffff');
+  const [savingLogoBackground, setSavingLogoBackground] = useState(false);
   const [logoUrl] = useState(business.logo_url || '/logoconexao_red_vert.png');
   const [coverUrl] = useState(business.cover_url || '/capa-padrao.jpg');
   const [gallery, setGallery] = useState<AdvertiserMediaItem[]>(initialGallery);
@@ -85,6 +88,19 @@ export default function AdvertiserMediaManagementClient({
       return;
     }
     openFraming(kind, file);
+  };
+
+  const saveLogoBackground = async () => {
+    setSavingLogoBackground(true);
+    try {
+      const result = await updateAdvertiserLogoBackgroundAction(business.id, logoBackgroundColor);
+      setFeedback({ type: result.success ? 'success' : 'error', message: result.message });
+      if (result.success) router.refresh();
+    } catch {
+      setFeedback({ type: 'error', message: 'Não foi possível salvar a cor de fundo.' });
+    } finally {
+      setSavingLogoBackground(false);
+    }
   };
 
   const handleLogoChange = pickFile('logo');
@@ -220,7 +236,7 @@ export default function AdvertiserMediaManagementClient({
           </h2>
 
           <div className="space-y-4 text-center">
-            <div className="w-32 h-32 mx-auto rounded-2xl bg-stone-100 border border-stone-300 p-2 overflow-hidden flex items-center justify-center shadow-inner relative">
+            <div className="w-32 h-32 mx-auto rounded-2xl border border-stone-300 p-2 overflow-hidden flex items-center justify-center shadow-inner relative" style={{ backgroundColor: logoBackgroundColor }}>
               <img
                 src={logoUrl}
                 alt="Logotipo da Empresa"
@@ -232,6 +248,16 @@ export default function AdvertiserMediaManagementClient({
               <p className="text-[11px] text-stone-500 font-mono">
                 Recomendação: Formato quadrado (400x400px), PNG ou WEBP com fundo transparente ou branco. Máx 5MB.
               </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-stone-700">
+                  Cor de fundo
+                  <input type="color" value={logoBackgroundColor} onChange={(event) => setLogoBackgroundColor(event.target.value)} className="h-10 w-12 cursor-pointer rounded border border-stone-300" />
+                </label>
+                <button type="button" disabled={savingLogoBackground} onClick={saveLogoBackground} className="min-h-10 rounded-xl border border-stone-300 px-3 text-xs font-bold text-stone-800 disabled:opacity-50">
+                  {savingLogoBackground ? 'Salvando…' : 'Salvar cor'}
+                </button>
+              </div>
 
               <label className="inline-flex items-center gap-2 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold rounded-xl cursor-pointer transition-colors">
                 <Upload className="w-4 h-4 text-[#C9A227]" />
@@ -312,7 +338,7 @@ export default function AdvertiserMediaManagementClient({
         </section>
       )}
 
-      {/* SEÇÃO 2: GALERIA DE FOTOS (COM COTA NUMÉRICA DO PLANO OURO) */}
+      {/* SEÇÃO 2: GALERIA DE FOTOS */}
       <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-3">
           <div>

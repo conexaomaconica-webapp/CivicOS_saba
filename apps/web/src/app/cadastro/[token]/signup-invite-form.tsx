@@ -356,8 +356,8 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
           {cepFeedback && (
             <div
               className={`rounded-xl p-3 text-xs font-semibold ${cepFeedback.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-amber-50 text-amber-900 border border-amber-200'
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-amber-50 text-amber-900 border border-amber-200'
                 }`}
             >
               {cepFeedback.message}
@@ -450,7 +450,7 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
                 {MASONIC_RELATIONS.map((key) => <option key={key} value={key}>{MASONIC_RELATION_LABEL[key]}</option>)}
               </select>
             </Field>
-            <Field label={values.masonicRelation === 'mason' ? 'Seu nome de maçom *' : 'Nome do maçom de referência *'}>
+            <Field label={values.masonicRelation === 'mason' ? 'Nome' : 'Nome do maçom de referência *'}>
               <input required className={inputClass} value={values.referenceMasonName} onChange={(e) => set('referenceMasonName', e.target.value)} />
             </Field>
             <Field label="CIM (se tiver)"><input className={inputClass} value={values.referenceMasonCim} onChange={(e) => set('referenceMasonCim', e.target.value)} /></Field>
@@ -493,8 +493,8 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
               <label
                 key={plan.code}
                 className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 transition cursor-pointer ${values.planInterest === plan.code
-                    ? 'border-[#3B0B14] bg-[#3B0B14]/5 shadow-xs'
-                    : 'border-stone-200 bg-white hover:border-stone-300'
+                  ? 'border-[#3B0B14] bg-[#3B0B14]/5 shadow-xs'
+                  : 'border-stone-200 bg-white hover:border-stone-300'
                   }`}
               >
                 <input
@@ -527,8 +527,8 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label
                 className={`flex items-center gap-3 p-3.5 rounded-xl border-2 transition cursor-pointer ${values.paymentPreference === 'pix'
-                    ? 'border-[#3B0B14] bg-[#3B0B14]/5'
-                    : 'border-stone-200 bg-white hover:border-stone-300'
+                  ? 'border-[#3B0B14] bg-[#3B0B14]/5'
+                  : 'border-stone-200 bg-white hover:border-stone-300'
                   }`}
               >
                 <input
@@ -547,8 +547,8 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
 
               <label
                 className={`flex items-center gap-3 p-3.5 rounded-xl border-2 transition cursor-pointer ${values.paymentPreference === 'credit_card'
-                    ? 'border-[#3B0B14] bg-[#3B0B14]/5'
-                    : 'border-stone-200 bg-white hover:border-stone-300'
+                  ? 'border-[#3B0B14] bg-[#3B0B14]/5'
+                  : 'border-stone-200 bg-white hover:border-stone-300'
                   }`}
               >
                 <input

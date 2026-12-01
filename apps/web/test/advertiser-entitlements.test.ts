@@ -5,7 +5,7 @@ const state: { plan: string; rows: Array<{ feature_code: string; max_limit: numb
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(async () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'u1' } } }) },
-    rpc: async () => ({ data: null, error: { message: 'sem acesso' } }),
+    rpc: async () => ({ data: [{ plan_code: 'ouro' }], error: null }),
     from: (table: string) => {
       const chain: any = { select: () => chain, eq: () => chain };
       if (table === 'plan_entitlements') chain.then = (resolve: any) => resolve({ data: state.rows, error: null });
@@ -43,6 +43,7 @@ describe('plano e recursos do anunciante', () => {
     state.plan = 'prata';
     state.rows = [{ feature_code: 'events_limit', max_limit: 0 }, { feature_code: 'benefits_limit', max_limit: 7 }];
     const features = await getAdvertiserFeaturesAction();
+    expect(features?.planName).toBe('Compasso');
     expect(features?.limits.benefits).toBe(7);
     expect(features?.allows.events).toBe(false);
   });

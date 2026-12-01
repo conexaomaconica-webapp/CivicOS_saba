@@ -1,11 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
+import { findAdvertiserBusiness, findOwnBusinessById } from '@/lib/advertiser/advertiser-access';
 import { geocodeBrazilianAddress } from '@/lib/geo/geocode';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { resolveBusinessMedia, resolveLogoUrl, resolveCoverUrl } from '@/lib/business/business-media-helpers';
-import { getCanonicalDefaultLimit } from '@/lib/billing/plans-service';
+import { detectImageBinaryFormat } from '@/lib/media/image-binary-format';
+import { cleanRichTextHtml } from '@/lib/text/rich-text-clean';
 import { submitBusinessChangeRequest } from '@/lib/advertiser/change-requests';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import {
@@ -93,6 +94,7 @@ export interface AdvertiserProfileDTO {
     youtube?: string;
     hours: AdvertiserHourRow[];
     logo_url?: string;
+    logo_background_color?: string;
     cover_url?: string;
     completeness_percent: number;
     missing_fields: Array<{ fieldKey: string; label: string; action_url: string }>;
@@ -130,7 +132,7 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
     // Resolver mídia via helper centralizado (fonte canônica: business_media)
     const media = await resolveBusinessMedia(reader, businessId, { logoUrl: b?.logo_url });
     const resolvedLogoUrl = resolveLogoUrl(media.logo_url);
-    const resolvedCoverUrl = resolveCoverUrl(media.cover_url);
+    const resolvedCoverUrl = resolveCoverUrl(media.cover_url || b.cover_url);
 
     // Galeria real do banco (NÃO gerar placeholders)
     const realGallery = media.gallery.map((m, idx) => ({
@@ -139,24 +141,23 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
       title: m.title || `Foto ${idx + 1}`,
       display_order: m.display_order,
     }));
-    let videoRow: AdvertiserMediaItem | null = null;
-    let videosLimit = getCanonicalDefaultLimit(b?.plan_code || b?.plan_tier || 'bronze', 'business_video_limit');
-    try {
-      const videoResult = await reader.from('business_media').select('id, url, title, display_order').eq('business_id', businessId).eq('media_type', 'video').maybeSingle();
-      videoRow = videoResult.data || null;
-      const entitlementResult = await (supabase as any).from('plan_entitlements').select('max_limit').eq('tenant_id', b?.tenant_id).eq('plan_code', b?.plan_code || b?.plan_tier || 'bronze').eq('feature_code', 'business_video_limit').maybeSingle();
-      videosLimit = entitlementResult.data?.max_limit ?? videosLimit;
-    } catch {
-      // Compatibilidade com ambientes legados/mocks sem a nova consulta; usa o limite canônico.
-    }
+    const { data: videoRow } = await reader.from('business_media')
+      .select('id, url, title, display_order').eq('business_id', businessId).eq('media_type', 'video').maybeSingle();
 
     // Contatos, horário e serviços reais: é daqui que o Guia e o gerador de SEO leem.
-    const [{ data: contactRows }, { data: hourRows }, { data: serviceRows }, features] = await Promise.all([
+    const [{ data: contactRows }, { data: hourRows }, { data: serviceRows }, features, { data: logoAttributes }] = await Promise.all([
       reader.from('business_contacts').select('type, value').eq('business_id', businessId),
       reader.from('business_hours').select('day_of_week, open_time, close_time, is_closed').eq('business_id', businessId),
       reader.from('business_services').select('name').eq('business_id', businessId).eq('is_active', true),
-      getAdvertiserFeaturesAction(),
+      getAdvertiserFeaturesAction(businessId),
+      reader.from('business_attributes').select('attribute_key, attribute_value').eq('business_id', businessId)
+        .in('attribute_key', ['logo_background_color', 'logo_bg_color']),
     ]);
+    const logoColors = new Map<string, string>(
+      (logoAttributes ?? []).map((row: { attribute_key: string; attribute_value: string }) => [row.attribute_key, row.attribute_value]),
+    );
+    const logoBackgroundColor = [logoColors.get('logo_background_color'), logoColors.get('logo_bg_color')]
+      .find((color) => color && /^#[0-9a-f]{6}$/i.test(color));
     const contacts: Record<string, string> = {};
     (contactRows || []).forEach((row: any) => {
       if (!contacts[row.type]) contacts[row.type] = String(row.value ?? '');
@@ -193,9 +194,9 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
         legal_name: b?.legal_name ?? '',
         document_number: b?.cnpj_cpf ?? b?.cnpj ?? '',
         category: b?.category ?? '',
-        description: b?.description ?? '',
+        description: cleanRichTextHtml(b.description),
         phone: contacts.phone ?? b?.phone ?? '',
-        whatsapp: contacts.whatsapp ?? '',
+        whatsapp: contacts.whatsapp || b.whatsapp || '',
         public_email: contacts.email ?? b?.email ?? '',
         website: contacts.website ?? b?.website ?? '',
         instagram: contacts.instagram ?? '',
@@ -210,6 +211,7 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
         zip_code: (loc?.postal_code && loc.postal_code !== '00000-000' ? loc.postal_code : b?.zip_code) ?? '',
         hours,
         logo_url: resolvedLogoUrl,
+        logo_background_color: logoBackgroundColor,
         cover_url: resolvedCoverUrl,
         completeness_percent: Math.max(0, 100 - missing_fields.length * 14),
         missing_fields,
@@ -218,7 +220,7 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
       quotas: {
         photos_used: realGallery.length,
         photos_limit: photosLimit,
-        videos_limit: features?.limits.videos ?? videosLimit,
+        videos_limit: features?.limits.videos ?? 0,
       },
       gallery_photos: realGallery,
       business_video: videoRow || undefined,
@@ -481,14 +483,14 @@ export async function updateAdvertiserProfileFieldsAction(
         legal_name: business.legal_name,
         document_number: business.cnpj_cpf || business.cnpj,
         category: business.category,
-        description: business.description,
+        description: cleanRichTextHtml(business.description),
       },
       {
         name: fields.name,
         legal_name: fields.legal_name,
         document_number: fields.document_number,
         category: fields.category,
-        description: fields.description,
+        description: fields.description === undefined ? undefined : cleanRichTextHtml(fields.description),
       }
     );
     if (review.name !== undefined && review.name.length < 2) {
@@ -556,36 +558,6 @@ export async function updateAdvertiserProfileFieldsAction(
   }
 }
 
-interface ImageBinaryFormat {
-  mimeType: string;
-  extension: string;
-}
-
-function detectImageBinaryFormat(buffer: Uint8Array): ImageBinaryFormat | null {
-  if (!buffer || buffer.length < 4) return null;
-  // PNG: 89 50 4E 47
-  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-    return { mimeType: 'image/png', extension: 'png' };
-  }
-  // WebP: RIFF (bytes 0-3) + WEBP (bytes 8-11)
-  if (
-    buffer.length >= 12 &&
-    buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
-    buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
-  ) {
-    return { mimeType: 'image/webp', extension: 'webp' };
-  }
-  // JPEG: FF D8 FF
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return { mimeType: 'image/jpeg', extension: 'jpg' };
-  }
-  // GIF: 47 49 46 38
-  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) {
-    return { mimeType: 'image/gif', extension: 'gif' };
-  }
-  return null;
-}
-
 function isValidPublicVideoUrl(value: string): boolean {
   try {
     return new URL(value).protocol === 'https:';
@@ -650,10 +622,13 @@ export async function uploadAdvertiserAssetAction(formData: FormData): Promise<{
   try {
     const file = formData.get('file') as File | null;
     const businessId = (formData.get('businessId') as string) || '';
-    const assetType = (formData.get('assetType') as 'logo' | 'cover' | 'gallery' | 'avatar') || 'gallery';
+    const assetType = String(formData.get('assetType') || 'gallery');
+    if (!['logo', 'cover', 'gallery', 'avatar'].includes(assetType)) {
+      return { success: false, message: 'Tipo de imagem inválido.' };
+    }
     const title = (formData.get('title') as string) || null;
 
-    if (!file) {
+    if (!(file instanceof File)) {
       return { success: false, message: 'Nenhum arquivo enviado.' };
     }
 
@@ -741,7 +716,7 @@ export async function uploadAdvertiserAssetAction(formData: FormData): Promise<{
 
     const submitted = await submitBusinessChangeRequest(supabase, {
       businessId,
-      entityType: assetType,
+      entityType: assetType === 'logo' || assetType === 'cover' ? assetType : 'gallery',
       action: assetType === 'gallery' ? 'create' : 'update',
       payload: { url: publicUrl, ...(assetType === 'gallery' ? { title: title || 'Foto da galeria' } : {}) },
       previous: previousUrl ? { url: previousUrl } : null,
@@ -760,6 +735,31 @@ export async function uploadAdvertiserAssetAction(formData: FormData): Promise<{
   } catch (err: any) {
     console.error('Exceção no upload de mídia do anunciante:', err);
     return { success: false, message: `Falha no upload: ${err.message || 'Erro de conexão'}` };
+  }
+}
+
+export async function updateAdvertiserLogoBackgroundAction(
+  businessId: string,
+  color: string,
+): Promise<{ success: boolean; message: string }> {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return { success: false, message: 'Escolha uma cor válida.' };
+  try {
+    const supabase = await createServerSideClient();
+    const business = await findOwnBusinessById(supabase, businessId);
+    if (!business) return { success: false, message: 'Empresa do anunciante não localizada.' };
+    const writer = createServiceRoleClient() ?? supabase;
+    const { error } = await writer.from('business_attributes').upsert({
+      business_id: businessId,
+      tenant_id: business.tenant_id,
+      attribute_key: 'logo_background_color',
+      attribute_value: color.toLowerCase(),
+    }, { onConflict: 'business_id,attribute_key' });
+    if (error) return { success: false, message: 'Não foi possível salvar a cor de fundo.' };
+    safeRevalidatePath('/anunciante/empresa/midias');
+    safeRevalidatePath('/guia/' + business.slug);
+    return { success: true, message: 'Cor de fundo do logotipo atualizada.' };
+  } catch {
+    return { success: false, message: 'Não foi possível salvar a cor de fundo.' };
   }
 }
 

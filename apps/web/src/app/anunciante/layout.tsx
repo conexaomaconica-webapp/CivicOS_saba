@@ -11,6 +11,7 @@ import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
+  robots: { index: false, follow: false },
   title: 'Portal do Anunciante | Conexão Maçônica',
   description: 'Gerencie seu anúncio, acompanhe seus resultados e faturas comerciais no Guia Conexão Maçônica.',
 };
