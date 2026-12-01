@@ -1,7 +1,11 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "feature/security-approval-rpcs": false
+      "feature/security-approval-rpcs": false,
+      "feature/campaigns-gate-1f": false,
+      "feature/service-quota-262": false,
+      "integration/campaigns-gate-1f": false
     }
   }
 }

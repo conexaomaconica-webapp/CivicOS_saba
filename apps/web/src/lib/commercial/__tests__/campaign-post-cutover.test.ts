@@ -1,17 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAdminAdvertiserAction } from '@/lib/admin/admin-advertiser-create-service';
 import { getPedraFundamentalCampaignAdminStateAction } from '@/app/actions/commercial-campaigns';
 import { getCommercialCampaignByCode, isCampaignWindowOpen } from '../campaign-availability-service';
 
-const { resolveTenant, serviceClient, sessionClient } = vi.hoisted(() => ({
+const { resolveTenant, serviceClient } = vi.hoisted(() => ({
   resolveTenant: vi.fn(),
   serviceClient: vi.fn(),
-  sessionClient: vi.fn(),
 }));
 vi.mock('@/lib/admin/admin-tenant-context', () => ({ resolveCanonicalAdminTenant: resolveTenant }));
 vi.mock('@/lib/supabase/service-role', () => ({ createServiceRoleClient: serviceClient }));
-vi.mock('@/lib/supabase/server', () => ({ createServerSideClient: sessionClient }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv('FEATURE_PEDRA_CAMPAIGN_ADMIN_ENABLED', undefined);
+  vi.stubEnv('VERCEL_ENV', 'production');
+  vi.stubEnv('PEDRA_CAMPAIGN_READ_ONLY', undefined);
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe('Web after the campaign cutover', () => {
   it('does not present a failed campaign read as active', async () => {
@@ -21,10 +27,7 @@ describe('Web after the campaign cutover', () => {
   });
 
   it('uses elevated reads only after admin and tenant verification', async () => {
-    const browserFrom = vi.fn();
-    const rpc = vi.fn().mockResolvedValueOnce({ data: false }).mockResolvedValueOnce({ data: true });
-    sessionClient.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: 'admin' } } }) }, from: browserFrom, rpc });
-    resolveTenant.mockResolvedValue({ tenantId: 'tenant' });
+    resolveTenant.mockRejectedValueOnce(new Error('FORBIDDEN')).mockResolvedValueOnce({ tenantId: 'tenant' });
     const query = {
       select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
       maybeSingle: async () => ({ data: { id: 'campaign', tenant_id: 'tenant', status: 'paused' }, error: null }),
@@ -38,7 +41,6 @@ describe('Web after the campaign cutover', () => {
       success: true, campaign: { source: 'database', status: 'paused' },
     });
     expect(query.eq).toHaveBeenCalledWith('tenant_id', 'tenant');
-    expect(browserFrom).not.toHaveBeenCalled();
   });
 
   it('rejects a legacy promotional submission before database writes', async () => {

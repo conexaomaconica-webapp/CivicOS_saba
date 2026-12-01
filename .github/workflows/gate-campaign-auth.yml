@@ -1,0 +1,58 @@
+name: Campanhas - homologação Supabase descartável
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/campaigns-gate-1f, integration/campaigns-gate-1f]
+
+permissions:
+  contents: read
+
+jobs:
+  auth-postgrest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.4'
+      - name: Verificar a feature flag local
+        run: |
+          pnpm install --frozen-lockfile --filter @saas/web... --ignore-scripts
+          pnpm --filter web exec vitest run src/lib/commercial/__tests__/campaign-controls.test.ts src/lib/commercial/__tests__/campaign-availability-fail-closed.test.ts src/lib/commercial/__tests__/campaign-pedra-closure.test.ts src/lib/commercial/__tests__/campaign-regular-acacia.test.ts src/lib/commercial/__tests__/campaign-draft.test.ts src/lib/commercial/__tests__/campaign-post-cutover.test.ts
+      - name: Preparar dependências Web e Chromium
+        run: |
+          pnpm -r --filter '@saas/web^...' --if-present run build
+          pnpm --filter web exec playwright install chromium --with-deps
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.121.0'
+      - name: Iniciar stack local e verificar Auth e PostgREST
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_dir="$(mktemp -d "$RUNNER_TEMP/pedra-auth-XXXXXX")"
+          trap 'cd "$test_dir"; supabase stop --no-backup >/dev/null || true' EXIT
+          cd "$test_dir"
+          supabase init
+          supabase start
+          umask 077
+          supabase status -o env > "$test_dir/local.env"
+          project_id="$(sed -n 's/^project_id = "\([^"]*\)"/\1/p' supabase/config.toml)"
+          test -n "$project_id"
+          cd "$GITHUB_WORKSPACE"
+          CAMPAIGN_CI_WEB=true node scripts/verify-campaign-auth-ci.mjs "$test_dir/local.env" "supabase_db_$project_id"
+      - name: Guardar capturas das contas fictícias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campanhas-web-autenticado
+          path: campaign-web-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7

@@ -2,7 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Award, Layers, Building2, ArrowRight } from 'lucide-react';
-import { getPedraFundamentalCampaignAdminStateAction } from '@/app/actions/commercial-campaigns';
+import { CampaignDraftForm } from './campaign-draft-form';
+import { getPedraFundamentalCampaignAdminStateAction, listCampaignDraftsAction } from '@/app/actions/commercial-campaigns';
 import { getPedraFundamentalQuotaAction } from '@/app/actions/institutional-recognitions';
 import { PedraCampaignControlCard } from '@/components/admin/PedraCampaignControlCard';
 
@@ -12,9 +13,10 @@ export const metadata = {
 };
 
 export default async function AdminCampanhasPage() {
-  const [campaignState, quotaState] = await Promise.all([
+  const [campaignState, quotaState, draftState] = await Promise.all([
     getPedraFundamentalCampaignAdminStateAction(),
     getPedraFundamentalQuotaAction(),
+    listCampaignDraftsAction(),
   ]);
 
   if (!campaignState.success || !campaignState.campaign) {
@@ -163,11 +165,28 @@ export default async function AdminCampanhasPage() {
         </div>
       </section>
 
+      {campaignState.controlsWritable && <CampaignDraftForm />}
+      {draftState.error && <p role="status" className="text-sm text-stone-600">{draftState.error}</p>}
+      {draftState.drafts.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5">
+          <h2 className="font-semibold text-[#3B0B14]">Campanhas em rascunho</h2>
+          <ul className="divide-y divide-stone-200">
+            {draftState.drafts.map((draft: { id: string; name: string; plan_code: string }) => (
+              <li key={draft.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                <span>{draft.name}</span>
+                <span className="capitalize text-stone-600">{draft.plan_code === 'acacia' ? 'Acácia' : draft.plan_code}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {/* Controle Persistente de Disponibilidade e Exceções */}
-      <PedraCampaignControlCard
-        initialCampaign={campaign}
-        initialExceptions={exceptions}
-      />
+      <fieldset disabled={!campaignState.controlsWritable}>
+        <PedraCampaignControlCard
+          initialCampaign={campaign}
+          initialExceptions={exceptions}
+        />
+      </fieldset>
     </main>
   );
 }

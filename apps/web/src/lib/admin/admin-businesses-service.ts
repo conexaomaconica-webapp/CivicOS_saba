@@ -3651,6 +3651,21 @@ export async function confirmAdminCommercialTermsAction(
     if (!biz) {
       return { success: false, error: 'Empresa não encontrada no banco de dados.' };
     }
+    // A conferência comercial pode continuar termos promocionais já registrados.
+    // Novas concessões devem passar pela transação da campanha.
+    if (input.is_pedra_fundamental || input.plan_code.trim().toLowerCase() === 'acacia_pedra_fundamental') {
+      const { data: existingTerms, error: termsError } = await (supabase as any)
+        .from('business_commercial_terms')
+        .select('is_pedra_fundamental')
+        .eq('tenant_id', biz.tenant_id)
+        .eq('business_id', biz.id)
+        .maybeSingle();
+
+      if (termsError || existingTerms?.is_pedra_fundamental !== true) {
+        return { success: false, error: 'A promoção precisa ser confirmada pela campanha antes da conferência comercial.' };
+      }
+    }
+
     // 3. Validação da máquina de estados
     let currentStatus = (biz.commercial_status || 'pre_cadastro') as CommercialStatus;
 

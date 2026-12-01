@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unexpectedHistoricalMigrationChanges } from './historical-migrations';
 
 /**
  * Gate 1B (Módulo Comercial): verificações ESTÁTICAS de autorização (migrations 234-237 e área do representante).
@@ -98,15 +99,7 @@ describe('Módulo comercial · Gate 1B (estático)', () => {
     expect(mw.indexOf('isCommercialModuleEnvEnabled()')).toBeLessThan(mw.indexOf('createMiddlewareSideClient(request'));
   });
 
-  it('migrations anteriores do módulo (228-233) permanecem inalteradas (git)', async () => {
-    const { execSync } = await import('node:child_process');
-    let diff = '';
-    try {
-      diff = execSync('git diff --name-status main -- supabase/migrations', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch {
-      return;
-    }
-    const changed = diff.split('\n').filter(Boolean).filter((l) => !l.startsWith('A\t'));
-    expect(changed).toEqual([]);
+  it('preserva as migrations aplicáveis e os rollbacks históricos movidos', () => {
+    expect(unexpectedHistoricalMigrationChanges(ROOT)).toEqual([]);
   });
 });

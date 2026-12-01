@@ -8,6 +8,8 @@ export type CommercialCampaignStatus =
   | 'ended'
   | 'archived';
 
+const validCampaignStatuses = new Set<string>(['draft', 'scheduled', 'active', 'paused', 'ended', 'archived']);
+
 export interface CommercialCampaignSummary {
   id: string | null;
   tenantId: string;
@@ -88,7 +90,7 @@ export async function getCommercialCampaignByCode(
       .eq('code', code)
       .maybeSingle();
 
-    if (!error && data) {
+    if (!error && data?.id && validCampaignStatuses.has(data.status)) {
       return {
         id: data.id,
         tenantId: data.tenant_id,
@@ -105,8 +107,8 @@ export async function getCommercialCampaignByCode(
         recognitionKey: data.recognition_key ?? 'pedra_fundamental',
         maxRedemptions: data.max_redemptions ?? null,
         redeemedCount: Number(data.redeemed_count ?? 0),
-        allowPendingCompletion: data.allow_pending_completion !== false,
-        allowAdminException: data.allow_admin_exception !== false,
+        allowPendingCompletion: data.allow_pending_completion === true,
+        allowAdminException: data.allow_admin_exception === true,
         startsAt: data.starts_at ?? null,
         endsAt: data.ends_at ?? null,
         endedAt: data.ended_at ?? null,
@@ -133,8 +135,8 @@ export async function getCommercialCampaignByCode(
     recognitionKey: 'pedra_fundamental',
     maxRedemptions: null,
     redeemedCount: 0,
-    allowPendingCompletion: true,
-    allowAdminException: true,
+    allowPendingCompletion: false,
+    allowAdminException: false,
     startsAt: null,
     endsAt: null,
     endedAt: null,
@@ -211,16 +213,26 @@ export async function validateCampaignEnrollment(
   const code = input.campaignCode || PEDRA_FUNDAMENTAL_CAMPAIGN_CODE;
   const campaign = await getCommercialCampaignByCode(dbClient, input.tenantId, code);
 
+  const unavailable: EnrollmentCheckResult = {
+    allowed: false,
+    mode: 'blocked',
+    campaign,
+    exceptionId: null,
+    error: 'Não foi possível confirmar a disponibilidade da promoção. O Plano Acácia regular continua disponível.',
+  };
+  if (campaign.source !== 'database' || !campaign.id) return unavailable;
+
   // 1. Contratação pendente já existente em business_commercial_terms
   if (input.businessId && campaign.allowPendingCompletion) {
     try {
-      const { data: existingTerms } = await dbClient
+      const { data: existingTerms, error } = await dbClient
         .from('business_commercial_terms')
         .select('id, is_pedra_fundamental, campaign_code')
         .eq('tenant_id', input.tenantId)
         .eq('business_id', input.businessId)
         .maybeSingle();
 
+      if (error) return unavailable;
       if (
         existingTerms &&
         (existingTerms.is_pedra_fundamental || existingTerms.campaign_code === code)
@@ -233,12 +245,12 @@ export async function validateCampaignEnrollment(
         };
       }
     } catch {
-      // Segue para validação da campanha
+      return unavailable;
     }
   }
 
   // 2. Se a campanha está no banco e consumeSlot foi solicitado, usa RPC transacional race-safe
-  if (campaign.source === 'database' && input.consumeSlot) {
+  if (input.consumeSlot) {
     try {
       const { data: rpcRows, error: rpcErr } = await dbClient.rpc('consume_commercial_campaign_slot', {
         p_tenant_id: input.tenantId,
@@ -251,7 +263,7 @@ export async function validateCampaignEnrollment(
 
       const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
       if (!rpcErr && row) {
-        if (row.allowed) {
+        if (row.allowed === true) {
           return {
             allowed: true,
             mode: row.used_exception_id ? 'authorized_exception' : 'active_campaign',
@@ -268,11 +280,12 @@ export async function validateCampaignEnrollment(
         };
       }
     } catch {
-      // Continua para validação determinística abaixo em ambientes sem RPC
+      return unavailable;
     }
+    return unavailable;
   }
 
-  // 3. Verificação determinística (somente leitura ou fallback)
+  // 3. Prévia somente leitura. A concessão depende da transação no banco.
   if (isCampaignWindowOpen(campaign)) {
     return {
       allowed: true,
@@ -283,7 +296,7 @@ export async function validateCampaignEnrollment(
   }
 
   // 4. Exceção individual vinculada
-  if (campaign.allowAdminException && campaign.id) {
+  if (campaign.allowAdminException && ['active', 'paused', 'ended'].includes(campaign.status) && (campaign.maxRedemptions === null || campaign.redeemedCount < campaign.maxRedemptions)) {
     const doc = normalizeDoc(input.targetDocument);
     const email = normalizeEmail(input.targetEmail);
     const exceptions = await listCampaignExceptions(dbClient, input.tenantId, code);
@@ -291,11 +304,12 @@ export async function validateCampaignEnrollment(
     const matched = exceptions.find((exc) => {
       if (exc.status !== 'authorized') return false;
       if (exc.expiresAt && new Date(exc.expiresAt) <= now) return false;
-      if (input.exceptionId && exc.id === input.exceptionId) return true;
-      if (input.businessId && exc.businessId === input.businessId) return true;
-      if (doc && normalizeDoc(exc.targetDocument) === doc) return true;
-      if (email && normalizeEmail(exc.targetEmail) === email) return true;
-      return false;
+      if (input.exceptionId && exc.id !== input.exceptionId) return false;
+      if (exc.leadId) return false;
+      if (exc.businessId && exc.businessId !== input.businessId) return false;
+      if (exc.targetDocument && (!doc || normalizeDoc(exc.targetDocument) !== doc)) return false;
+      if (exc.targetEmail && (!email || normalizeEmail(exc.targetEmail) !== email)) return false;
+      return Boolean(exc.businessId || exc.targetDocument || exc.targetEmail);
     });
 
     if (matched) {
@@ -319,7 +333,7 @@ export async function validateCampaignEnrollment(
 
 function buildClosedCampaignMessage(campaign: CommercialCampaignSummary, reason?: string): string {
   if (reason === 'CAMPAIGN_CAPACITY_REACHED' || (campaign.maxRedemptions && campaign.redeemedCount >= campaign.maxRedemptions)) {
-    return `A campanha ${campaign.name} atingiu o limite de adesões e não aceita novas contratações convencionais sem exceção autorizada.`;
+    return `A campanha ${campaign.name} atingiu o limite de adesões.`;
   }
   if (campaign.status === 'paused' || reason === 'CAMPAIGN_PAUSED') {
     return `A campanha ${campaign.name} está temporariamente pausada. Novas adesões exigem exceção administrativa vinculada.`;

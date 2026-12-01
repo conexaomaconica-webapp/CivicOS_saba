@@ -1,6 +1,7 @@
 'use server';
 
 import { createServerSideClient, resolveTenantIdServer } from '@/lib/supabase/server';
+import { isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 import { revalidatePath } from 'next/cache';
 
 export interface CommercialPlanFullData {
@@ -198,6 +199,7 @@ export async function getPlanEntitlementsAction() {
 }
 
 export async function updateCommercialPlanAction(input: UpdateCommercialPlanInput) {
+  if (isCampaignPreviewReadOnly()) return { success: false, error: 'Edição indisponível no modo somente leitura.' };
   try {
     const pixAmountCents = input.pix_amount_cents ?? input.amount_cents;
     const businessVideoLimit = input.business_video_limit ?? 0;

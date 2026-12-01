@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unexpectedHistoricalMigrationChanges } from './historical-migrations';
 
 /**
  * Gate 1A (Módulo Comercial): verificações ESTÁTICAS das migrations 228-233.
@@ -119,14 +119,7 @@ describe('Módulo comercial · migrations 228-233 (estático)', () => {
     expect(fs.readdirSync(MIGRATIONS_DIR).filter((f) => /commercial.*rollback/i.test(f))).toEqual([]);
   });
 
-  it('migrations históricas não foram modificadas nem removidas (git)', () => {
-    let diff = '';
-    try {
-      diff = execSync('git diff --name-status main -- supabase/migrations', { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch {
-      return; // sem git/branch main acessível: ignorado
-    }
-    const changed = diff.split('\n').filter(Boolean).filter((l) => !l.startsWith('A\t'));
-    expect(changed).toEqual([]);
+  it('preserva as migrations aplicáveis e os rollbacks históricos movidos', () => {
+    expect(unexpectedHistoricalMigrationChanges(ROOT)).toEqual([]);
   });
 });
