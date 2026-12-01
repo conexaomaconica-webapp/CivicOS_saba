@@ -195,7 +195,7 @@ export async function listCampaignDraftsAction() {
   try {
     const { supabase, tenantId } = await requirePlatformAdmin();
     const { data, error } = await supabase.from('commercial_campaigns')
-      .select('id,name,plan_code').eq('tenant_id', tenantId).eq('status', 'draft')
+      .select('id,name,plan_code,description,pay_in_full_cents,installment_total_cents,installments_max,contract_duration_months,max_redemptions,starts_at,ends_at').eq('tenant_id', tenantId).eq('status', 'draft')
       .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE).order('created_at', { ascending: false }).limit(50);
     return { drafts: data ?? [], error: error ? 'Não foi possível carregar os rascunhos.' : null };
   } catch {
@@ -215,14 +215,10 @@ export async function createCampaignDraftAction(
     if (!draft) {
       return { success: false, message: 'Confira o plano, os valores, o limite e as datas informadas.' };
     }
-    const { error } = await supabase.from('commercial_campaigns').insert({
-      tenant_id: tenantId,
-      code: 'CAMPANHA_' + randomUUID().toUpperCase(),
+    const values = {
       name: draft.name,
       description: draft.description || null,
       plan_code: draft.planCode,
-      status: 'draft',
-      visibility: 'admin_only',
       pay_in_full_cents: draft.payInFull,
       installment_total_cents: draft.installmentTotal,
       installments_max: draft.installments,
@@ -230,11 +226,32 @@ export async function createCampaignDraftAction(
       max_redemptions: draft.maxRedemptions,
       starts_at: draft.startsAt + 'T00:00:00-03:00',
       ends_at: draft.endsAt + 'T23:59:59.999-03:00',
+      updated_by: user.id,
+    };
+    const id = data.get('draftId');
+    if (id !== null) {
+      if (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) {
+        return { success: false, message: 'Rascunho inválido.' };
+      }
+      const { data: updated, error } = await supabase.from('commercial_campaigns')
+        .update({ ...values, updated_at: new Date().toISOString() })
+        .eq('tenant_id', tenantId).eq('id', id).eq('status', 'draft')
+        .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)
+        .select('id').maybeSingle();
+      if (error || !updated) return { success: false, message: 'Não foi possível salvar o rascunho.' };
+      revalidatePath('/admin/campanhas');
+      return { success: true, message: 'Rascunho atualizado.' };
+    }
+    const { error } = await supabase.from('commercial_campaigns').insert({
+      ...values,
+      tenant_id: tenantId,
+      code: 'CAMPANHA_' + randomUUID().toUpperCase(),
+      status: 'draft',
+      visibility: 'admin_only',
       recognition_key: null,
       allow_pending_completion: false,
       allow_admin_exception: false,
       created_by: user.id,
-      updated_by: user.id,
     });
     if (error) return { success: false, message: 'Não foi possível criar o rascunho.' };
     revalidatePath('/admin/campanhas');

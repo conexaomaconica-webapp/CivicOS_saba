@@ -34,6 +34,28 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('criação administrativa de campanhas', () => {
+  it('edita apenas um rascunho geral do tenant atual', async () => {
+    const id = '1150cf2f-82e5-41bd-b5f2-06f49d885dce';
+    const data = form();
+    data.set('draftId', id);
+    const query = {
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id }, error: null }),
+    };
+    const update = vi.fn().mockReturnValue(query);
+    from.mockReturnValue({ update, insert });
+
+    expect(await submit(data)).toMatchObject({ success: true });
+    expect(query.eq).toHaveBeenCalledWith('id', id);
+    expect(query.eq).toHaveBeenCalledWith('status', 'draft');
+    expect(query.eq.mock.calls.some(([column]) => column === 'tenant_id')).toBe(true);
+    expect(query.neq).toHaveBeenCalledWith('code', 'PEDRA_FUNDAMENTAL');
+    expect(update).toHaveBeenCalledWith(expect.not.objectContaining({ visibility: expect.anything() }));
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it('salva apenas um rascunho privado no tenant verificado, ignorando campos extras', async () => {
     expect(await submit()).toMatchObject({ success: true });
     expect(insert).toHaveBeenCalledTimes(1);

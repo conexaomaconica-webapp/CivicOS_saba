@@ -170,11 +170,10 @@ export default async function AdminCampanhasPage() {
       {draftState.drafts.length > 0 && (
         <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5">
           <h2 className="font-semibold text-[#3B0B14]">Campanhas em rascunho</h2>
-          <ul className="divide-y divide-stone-200">
-            {draftState.drafts.map((draft: { id: string; name: string; plan_code: string }) => (
-              <li key={draft.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                <span>{draft.name}</span>
-                <span className="capitalize text-stone-600">{draft.plan_code === 'acacia' ? 'Acácia' : draft.plan_code}</span>
+          <ul className="space-y-3">
+            {draftState.drafts.map((draft) => (
+              <li key={draft.id}>
+                <CampaignDraftForm draft={draft} readOnly={!campaignState.controlsWritable} />
               </li>
             ))}
           </ul>

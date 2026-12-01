@@ -284,11 +284,9 @@ export default function AdvertiserCreateForm({
                   {getCommercialPlanName(item.code || item.title)}
                 </option>
               ))}
-              {pedraCampaignConfigured && (
+              {pedraCampaignConfigured && pedraCampaignOpen && (
                 <option value="acacia_pedra_fundamental" className="font-bold text-[#3B0B14]">
-                  {pedraCampaignOpen
-                    ? 'Plano Acácia — Promoção 2 anos + Pedra Fundamental'
-                    : 'Plano Acácia — Pedra Fundamental (requer exceção vinculada)'}
+                  Plano Acácia — Promoção 2 anos + Pedra Fundamental
                 </option>
               )}
             </select>
