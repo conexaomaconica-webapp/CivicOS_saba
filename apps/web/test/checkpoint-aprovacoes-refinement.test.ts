@@ -128,6 +128,25 @@ vi.mock('../src/lib/supabase/server', () => ({
   }),
 }));
 
+vi.mock('@/lib/admin/admin-tenant-context', () => ({
+  resolveCanonicalAdminTenant: async () => ({
+    tenantId: '00000000-0000-0000-0000-000000000010',
+    user: { id: 'admin-user-id' },
+  }),
+}));
+
+vi.mock('@/lib/supabase/service-role', async () => {
+  const { createServerSideClient } = await import('@/lib/supabase/server');
+  return {
+    createServiceRoleClient: () => ({
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        const mockedClient = await createServerSideClient();
+        return mockedClient.rpc(name as never, args as never);
+      },
+    }),
+  };
+});
+
 vi.mock('../src/lib/notifications/notification-core', () => ({
   dispatchNotification: vi.fn().mockResolvedValue({ success: true, notificationId: 'notif-1' }),
 }));
@@ -147,7 +166,7 @@ describe('Central de Aprovações Refinamento (/admin/aprovacoes)', () => {
 
   it('2. Dossiê 360º com Resumo Executivo e Dual Checklist', async () => {
     const res = await getApprovalDossierAction('00000000-0000-0000-0000-000000000001');
-    expect(res.success).toBe(true);
+    expect(res).toMatchObject({ success: true });
     expect(res.dossier?.completeness.mandatory.signed_contract).toBe(true);
     expect(res.dossier?.completeness.recommended_quality.logo).toBe(true);
   });

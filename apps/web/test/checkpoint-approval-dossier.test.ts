@@ -134,6 +134,25 @@ vi.mock('../src/lib/supabase/server', () => ({
   }),
 }));
 
+vi.mock('@/lib/admin/admin-tenant-context', () => ({
+  resolveCanonicalAdminTenant: async () => ({
+    tenantId: '00000000-0000-0000-0000-000000000010',
+    user: { id: 'admin-user-id' },
+  }),
+}));
+
+vi.mock('@/lib/supabase/service-role', async () => {
+  const { createServerSideClient } = await import('@/lib/supabase/server');
+  return {
+    createServiceRoleClient: () => ({
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        const mockedClient = await createServerSideClient();
+        return mockedClient.rpc(name as never, args as never);
+      },
+    }),
+  };
+});
+
 vi.mock('../src/lib/notifications/notification-core', () => ({
   dispatchNotification: vi.fn().mockResolvedValue({ success: true, notificationId: 'notif-1' }),
 }));
@@ -159,7 +178,7 @@ describe('Dossiê de Aprovação 360º (/admin/aprovacoes)', () => {
 
   it('2. Busca de Dossiê 360º completo com Resumo Executivo, Mídias, Contrato e Pagamento', async () => {
     const res = await getApprovalDossierAction('00000000-0000-0000-0000-000000000001');
-    expect(res.success).toBe(true);
+    expect(res).toMatchObject({ success: true });
     expect(res.dossier).toBeDefined();
 
     const d = res.dossier!;
