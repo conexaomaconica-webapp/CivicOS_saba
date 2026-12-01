@@ -1,0 +1,45 @@
+name: Autorização das RPCs de aprovação
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/security-approval-rpcs]
+permissions:
+  contents: read
+jobs:
+  authorization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.4'
+      - name: Verificar Web e autorização no PostgreSQL
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm -r --filter '@saas/web^...' --if-present run build
+          pnpm --filter web typecheck
+          pnpm --filter web exec vitest run test/approval-dossier-tenant-authorization.test.ts test/checkpoint-approval-dossier.test.ts test/checkpoint-aprovacoes-refinement.test.ts
+          node docs/security-approval-rpcs/verify.mjs
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.121.0'
+      - name: Verificar Auth real e PostgREST em loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$PWD"
+          temp="$(mktemp -d "$RUNNER_TEMP/approval-rpcs-XXXXXX")"
+          cd "$temp"
+          trap 'supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
+          supabase init
+          supabase start > "$temp/start.log" 2>&1 || { echo "Supabase descartável não iniciou"; exit 1; }
+          supabase status -o env > "$temp/local.env"
+          project_id="$(sed -n 's/^project_id = "\([^"]*\)".*/\1/p' supabase/config.toml)"
+          test -n "$project_id"
+          node "$repo/docs/security-approval-rpcs/verify-auth.mjs" "$temp/local.env" "supabase_db_$project_id"

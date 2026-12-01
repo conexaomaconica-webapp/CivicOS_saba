@@ -1,5 +1,7 @@
 'use server';
 
+import { resolveCanonicalAdminTenant } from '@/lib/admin/admin-tenant-context';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { isInApprovalQueue } from '@/lib/admin/approval-queue';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -462,10 +464,14 @@ export async function deleteApprovalAction(businessId: string) {
 
 export async function getApprovalDossierAction(businessId: string) {
   try {
-    const supabase = await createServerSideClient();
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminClient = createServiceRoleClient();
+    if (!adminClient) return { success: false, error: 'Dossiê indisponível.' };
 
-    const { data: dbData, error } = await (supabase as any).rpc('get_admin_approval_dossier_360', {
+    const { data: dbData, error } = await adminClient.rpc('get_admin_approval_dossier_360', {
       p_business_id: businessId,
+      p_tenant_id: tenantId,
+      p_actor_id: user.id,
     });
 
     if (error || !dbData || !dbData.business) {
@@ -489,15 +495,11 @@ export async function getApprovalDossierAction(businessId: string) {
       return { success: false, error: 'A RPC retornou um dossiê sem critérios de aprovação.' };
     }
 
-    const canonical = (await resolveCanonicalApprovalFlags(supabase, [b]))[b.id];
-    const canonicalById: Record<string, boolean | undefined> = {
-      req_masonic_link: canonical?.has_masonic_link,
-      req_contract: canonical?.has_signed_contract,
-      req_payment: canonical?.has_valid_payment,
+    const requirements = completeness.requirements as ApprovalRequirement[];
+    const canonical = {
+      has_masonic_link: requirements.some(r => r.id === 'req_masonic_link' && r.satisfied),
+      has_valid_payment: requirements.some(r => r.id === 'req_payment' && r.satisfied),
     };
-    const requirements = (completeness.requirements as ApprovalRequirement[]).map((r) =>
-      canonicalById[r.id] ? { ...r, satisfied: true } : r
-    );
     const pendingItems = requirements.filter((r) => r.blocking && !r.satisfied).map((r) => r.label);
     const satisfiedCount = requirements.filter((r) => r.satisfied).length;
     const canonicalPercent = requirements.length > 0 ? Math.round((satisfiedCount * 100) / requirements.length) : 0;
@@ -564,7 +566,7 @@ export async function getApprovalDossierAction(businessId: string) {
         lodge_name: ma?.lodge_name || bml?.lodge_name || null,
         potencia_name: ma?.potencia_name || bml?.potencia_name || null,
         related_brother_name: bml?.reference_mason_name || ma?.spouse_mason_name || null,
-        verification_status: canonical?.has_masonic_link || ma?.verification_status === 'verified' || bml?.verification_status === 'approved' ? 'verified' : 'pending',
+        verification_status: canonical.has_masonic_link ? 'verified' : 'pending',
         public_exposure_consent: true,
       },
       contract: {
@@ -580,7 +582,7 @@ export async function getApprovalDossierAction(businessId: string) {
         amount_cents: s?.amount_cents || null,
         payment_method: s?.payment_method || null,
         installments_max: s?.installments_max || null,
-        status: canonical?.has_valid_payment ? 'paid' : s?.status || 'pending',
+        status: canonical.has_valid_payment ? 'paid' : s?.status || 'pending',
         paid_at: s?.current_period_start || null,
       },
       plan_entitlements: {
