@@ -76,6 +76,7 @@ export async function createBusinessDraft(
       cnpj_cpf: cnpj,
       category: categoryId || categoryOther,
       phone,
+      plan_tier: 'esquadro',
       publication_status: 'draft',
       is_active: true,
     })

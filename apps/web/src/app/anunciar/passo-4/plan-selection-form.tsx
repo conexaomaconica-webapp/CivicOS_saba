@@ -1,12 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Check, ArrowRight, Loader2 } from 'lucide-react';
 import { saveStepDataAction } from '@/lib/onboarding/onboarding-server-state';
 import { CommercialPlan, CANONICAL_PLANS, formatCentsToReais } from '@/lib/billing/plans-service';
 import { ADVERTISE_CAMPAIGN_COOKIE_NAME, ADVERTISE_PLAN_COOKIE_NAME } from '@/lib/billing/advertise-landing';
 import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
+
+const SEAL_BY_TIER: Record<'bronze' | 'prata' | 'ouro', { src: string; alt: string }> = {
+  bronze: { src: '/selos/plano-esquadro.webp', alt: 'Selo Oficial Plano Esquadro' },
+  prata: { src: '/selos/plano-compasso.webp', alt: 'Selo Oficial Plano Compasso' },
+  ouro: { src: '/selos/plano-acacia.webp', alt: 'Selo Oficial Plano Acácia' },
+};
 
 export interface PlanSelectionFormProps {
   businessId: string;
@@ -147,10 +154,17 @@ export default function PlanSelectionForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start md:pt-4">
         {planList.map((plan) => {
           const isSelected = !selectedCampaignId && selectedPlanTier === plan.tier;
           const isOuro = plan.tier === 'ouro';
+          const seal = SEAL_BY_TIER[plan.tier];
+          // Desktop: Compasso (1) | Acácia no centro em destaque (2) | Esquadro (3). Mobile: Acácia primeiro (order-1).
+          const placement = isOuro
+            ? 'order-1 md:order-2 md:-mt-4 md:scale-[1.03]'
+            : plan.tier === 'prata'
+              ? 'order-2 md:order-1'
+              : 'order-3 md:order-3';
           const priceFormatted = (plan.annualPriceCents / 100).toLocaleString('pt-BR', {
             style: 'currency',
             currency: 'BRL',
@@ -163,25 +177,31 @@ export default function PlanSelectionForm({
                 setSelectedCampaignId(null);
                 setSelectedPlanTier(plan.tier);
               }}
-              className={`p-5 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 relative ${
+              className={`p-5 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 relative ${placement} ${
                 isSelected
-                  ? 'bg-[#3B0B14] border-[#C9A227] shadow-xl ring-1 ring-[#C9A227]'
-                  : 'bg-stone-900/60 border-stone-800 hover:border-stone-700'
+                  ? 'bg-[#3B0B14] border-[#C9A227] shadow-2xl ring-2 ring-[#C9A227]'
+                  : isOuro
+                    ? 'bg-[#300d14] border-[#C9A227]/60 hover:border-[#C9A227] shadow-xl'
+                    : 'bg-stone-900/60 border-stone-800 hover:border-stone-700'
               }`}
             >
               {isOuro && (
-                <span className="absolute -top-3 right-4 px-3 py-0.5 bg-[#C9A227] text-[#1f0509] font-extrabold text-[10px] uppercase rounded-full shadow-md">
-                  Destaque Máximo
+                <span className="absolute -top-3 left-5 px-3 py-0.5 bg-[#C9A227] text-[#1f0509] font-extrabold text-[10px] uppercase tracking-wider rounded-full shadow-md">
+                  Mais Completo · Destaque
                 </span>
               )}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-serif font-bold text-[#C9A227] uppercase tracking-wider">
-                    {plan.name}
-                  </span>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <Image
+                    src={seal.src}
+                    alt={seal.alt}
+                    width={96}
+                    height={96}
+                    className={isOuro ? 'h-20 w-20 object-contain' : 'h-16 w-16 object-contain'}
+                  />
                   <span
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center ${
+                    className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-1 ${
                       isSelected
                         ? 'border-[#C9A227] bg-[#C9A227] text-[#1f0509]'
                         : 'border-stone-700 bg-stone-800'
@@ -191,9 +211,14 @@ export default function PlanSelectionForm({
                   </span>
                 </div>
 
-                <h3 className="text-lg font-bold text-white">{plan.tagline}</h3>
+                <div>
+                  <span className="text-xs font-serif font-bold text-[#C9A227] uppercase tracking-wider block">
+                    {plan.name}
+                  </span>
+                  <h3 className="text-lg font-bold text-white mt-0.5">{plan.tagline}</h3>
+                </div>
 
-                <div className="pt-2">
+                <div className="pt-1">
                   <span className="text-2xl font-serif font-extrabold text-white">{priceFormatted}</span>
                   <span className="text-xs text-stone-400 font-mono block">
                     {plan.annualPriceCents > 0

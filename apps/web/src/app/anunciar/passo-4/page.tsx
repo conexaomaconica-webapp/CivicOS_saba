@@ -61,8 +61,8 @@ export default async function OnboardingStep4Page({ searchParams }: Step4Props) 
     redirect('/anunciar/passo-2?error=complete_business_first');
   }
 
-  const plans = await fetchTenantPlans(supabase, tenantId);
   const campaignReader = createServiceRoleClient() ?? supabase;
+  const plans = await fetchTenantPlans(campaignReader, tenantId).catch(() => []);
   const [activePublicCampaigns, existingTermsRes] = await Promise.all([
     listActiveGeneralCampaigns(campaignReader, tenantId, { visibility: 'public' }),
     (campaignReader as any)
