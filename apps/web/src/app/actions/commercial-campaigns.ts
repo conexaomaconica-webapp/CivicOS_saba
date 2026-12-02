@@ -195,11 +195,59 @@ export async function listCampaignDraftsAction() {
   try {
     const { supabase, tenantId } = await requirePlatformAdmin();
     const { data, error } = await supabase.from('commercial_campaigns')
-      .select('id,name,plan_code,description,pay_in_full_cents,installment_total_cents,installments_max,contract_duration_months,max_redemptions,starts_at,ends_at').eq('tenant_id', tenantId).eq('status', 'draft')
+      .select('id,name,plan_code,description,pay_in_full_cents,installment_total_cents,installments_max,contract_duration_months,max_redemptions,starts_at,ends_at,status,visibility').eq('tenant_id', tenantId)
+      .in('status', ['draft', 'scheduled', 'active'])
       .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE).order('created_at', { ascending: false }).limit(50);
     return { drafts: data ?? [], error: error ? 'Não foi possível carregar os rascunhos.' : null };
   } catch {
     return { drafts: [], error: 'Não foi possível carregar os rascunhos.' };
+  }
+}
+
+export async function publishCampaignDraftAction(
+  _previous: CampaignDraftState, form: FormData,
+): Promise<CampaignDraftState> {
+  const id = form.get('draftId');
+  const visibility = form.get('visibility');
+  if (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
+    || (visibility !== 'public' && visibility !== 'private_link')) {
+    return { success: false, message: 'Selecione o canal de publicação da campanha.' };
+  }
+  try {
+    const { supabase, user, tenantId } = await requirePlatformAdmin();
+    if (!canWriteCampaignControls() || !(await isCampaignCutoverReady(supabase))) {
+      return { success: false, message: 'Publicação de campanhas indisponível neste ambiente.' };
+    }
+    const { data: draft, error: readError } = await supabase.from('commercial_campaigns')
+      .select('starts_at,ends_at,updated_at,pay_in_full_cents,installment_total_cents,max_redemptions,redeemed_count')
+      .eq('tenant_id', tenantId).eq('id', id).eq('status', 'draft')
+      .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE).maybeSingle();
+    if (readError || !draft) return { success: false, message: 'Rascunho indisponível para publicação.' };
+
+    const now = new Date();
+    const starts = Date.parse(draft.starts_at);
+    const ends = Date.parse(draft.ends_at ?? '');
+    if (!Number.isFinite(starts) || !Number.isFinite(ends) || ends <= now.getTime() || ends < starts) {
+      return { success: false, message: 'Salve um período válido com fim no futuro antes de publicar.' };
+    }
+    if (draft.pay_in_full_cents <= 0 || draft.installment_total_cents <= 0) {
+      return { success: false, message: 'Informe valores maiores que zero antes de publicar.' };
+    }
+    if (draft.max_redemptions !== null && draft.redeemed_count >= draft.max_redemptions) {
+      return { success: false, message: 'A campanha precisa ter vagas disponíveis para publicação.' };
+    }
+    const { data: updated, error } = await supabase.from('commercial_campaigns')
+      .update({ status: 'active', visibility, updated_by: user.id, updated_at: now.toISOString() })
+      .eq('tenant_id', tenantId).eq('id', id).eq('status', 'draft')
+      .eq('updated_at', draft.updated_at).neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)
+      .gt('ends_at', now.toISOString()).select('id').maybeSingle();
+    if (error || !updated) return { success: false, message: 'Não foi possível publicar. Atualize a página e confira o rascunho.' };
+
+    revalidatePath('/admin/campanhas');
+    revalidatePath('/anunciar');
+    return { success: true, message: starts > now.getTime() ? 'Publicação agendada.' : 'Campanha publicada.' };
+  } catch {
+    return { success: false, message: 'Não foi possível publicar o rascunho.' };
   }
 }
 

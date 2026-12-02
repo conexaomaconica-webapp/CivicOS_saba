@@ -169,11 +169,16 @@ export default async function AdminCampanhasPage() {
       {draftState.error && <p role="status" className="text-sm text-stone-600">{draftState.error}</p>}
       {draftState.drafts.length > 0 && (
         <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5">
-          <h2 className="font-semibold text-[#3B0B14]">Campanhas em rascunho</h2>
+          <h2 className="font-semibold text-[#3B0B14]">Campanhas gerais</h2>
           <ul className="space-y-3">
             {draftState.drafts.map((draft) => (
               <li key={draft.id}>
-                <CampaignDraftForm draft={draft} readOnly={!campaignState.controlsWritable} />
+                <p className="mb-1 text-xs text-stone-600">
+                  {draft.status === 'draft'
+                    ? 'Rascunho'
+                    : `${Date.parse(draft.starts_at) > Date.now() ? 'Agendada' : 'Publicada'} · ${draft.visibility === 'public' ? 'Pública' : 'Link de convite'}`}
+                </p>
+                <CampaignDraftForm draft={draft} readOnly={!campaignState.controlsWritable || draft.status !== 'draft'} />
               </li>
             ))}
           </ul>

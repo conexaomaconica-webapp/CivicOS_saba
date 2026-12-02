@@ -20,6 +20,7 @@ type Step1Props = {
 export default async function OnboardingStep1Page({ searchParams }: Step1Props) {
   const params = searchParams ? await searchParams : {};
   const rawPlan = Array.isArray(params.plan) ? params.plan[0] : params.plan;
+  const rawCampaign = Array.isArray(params.campaign) ? params.campaign[0] : params.campaign;
   const brand = await resolveTenantBrandContext().catch(() => null);
   const supabase = await createServerSideClient();
   const tenantId = await resolveRequestTenantId(supabase).catch(() => null);
@@ -48,7 +49,7 @@ export default async function OnboardingStep1Page({ searchParams }: Step1Props) 
 
         {/* Início do cadastro do anunciante (uma vez por sessão, qualquer que seja a porta de entrada). */}
         {isAdvertiseLandingEnabled() && (
-          <PersistPlanSelection planParam={rawPlan ?? null} tenantId={tenantId} />
+          <PersistPlanSelection planParam={rawPlan ?? null} campaignParam={rawCampaign ?? null} tenantId={tenantId} />
         )}
         <TrackEvent name="start_advertiser_signup" onceKey="advertiser_signup_start" params={{ source_page: 'anunciar_passo_1', ...(isAdvertiseLandingEnabled() && rawPlan ? { plan_interest: rawPlan } : {}) }} />
 

@@ -26,16 +26,19 @@ import {
 } from '@/lib/billing/plans-service';
 import {
   buildOnboardingEntryUrl,
+  normalizeSelectedPlanTier,
   toPublicPlanSlug,
   type CanonicalPlanTier,
   type PublicAdvertisePlan,
 } from '@/lib/billing/advertise-landing';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 import { trackGa } from '@/lib/analytics/ga';
 
 interface AdvertiseLandingClientProps {
   appName: string;
   logoUrl: string | null;
   plans: PublicAdvertisePlan[];
+  publicCampaigns?: PublicCampaignOffer[];
   attributionParams: Record<string, string>;
   continueStepHref: string | null;
   continueBusinessName: string | null;
@@ -136,6 +139,7 @@ export default function AdvertiseLandingClient({
   appName,
   logoUrl,
   plans,
+  publicCampaigns = [],
   attributionParams,
   continueStepHref,
   continueBusinessName,
@@ -289,6 +293,62 @@ export default function AdvertiseLandingClient({
                 Compare os benefícios e consulte os valores e as condições de pagamento de cada plano.
               </p>
             </div>
+
+            {publicCampaigns.length > 0 && (
+              <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {publicCampaigns.map((camp) => {
+                  const campTier = normalizeSelectedPlanTier(camp.planCode) ?? 'ouro';
+                  const campHref = buildOnboardingEntryUrl(campTier, attributionParams, camp.id);
+                  const installmentVal = formatCentsToReais(
+                    Math.round(camp.installmentTotalCents / Math.max(1, camp.installmentsMax)),
+                  );
+                  return (
+                    <article
+                      key={camp.id}
+                      className="flex flex-col justify-between rounded-3xl border-2 border-[#C9A227] bg-white p-5 sm:p-6 shadow-sm"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-[#4B161B] px-3 py-1 text-xs font-bold text-[#C9A227]">
+                            Oferta Promocional
+                          </span>
+                          <span className="rounded-full border border-[#DED5C7] bg-[#F8F5EF] px-2.5 py-0.5 text-xs font-semibold text-[#4B161B]">
+                            Plano {camp.planCode === 'esquadro' ? 'Esquadro' : camp.planCode === 'compasso' ? 'Compasso' : 'Acácia'} · {camp.contractDurationMonths} meses
+                          </span>
+                          {camp.remainingSlots !== null && (
+                            <span className="text-xs font-semibold text-[#785D17]">
+                              {camp.remainingSlots} {camp.remainingSlots === 1 ? 'vaga restante' : 'vagas restantes'}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-serif text-2xl font-bold text-[#4B161B]">{withoutEmoji(camp.name)}</h3>
+                        {camp.description && (
+                          <p className="text-sm text-[#625B55]">{withoutEmoji(camp.description)}</p>
+                        )}
+                        <div className="rounded-2xl border border-[#DED5C7] bg-[#F8F5EF] p-3.5 text-sm text-[#4B161B]">
+                          <p className="font-bold">
+                            À vista no PIX: {formatCentsToReais(camp.payInFullCents)}
+                          </p>
+                          <p className="text-xs text-[#625B55] mt-0.5">
+                            ou {camp.installmentsMax}x de {installmentVal} no cartão (total {formatCentsToReais(camp.installmentTotalCents)})
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 pt-4 border-t border-[#DED5C7]">
+                        <Link
+                          href={campHref}
+                          onClick={() => handleSelectPlan(campTier)}
+                          className={`${PRIMARY_BUTTON} min-h-11 w-full px-5 text-sm`}
+                        >
+                          <span>Contratar nesta promoção</span>
+                          <ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-4 shrink-0" />
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
               {orderedPlans.map((plan) => {

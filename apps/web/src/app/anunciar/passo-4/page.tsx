@@ -4,10 +4,19 @@ import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { fetchTenantPlans } from '@/lib/billing/plans-service';
 import {
+  ADVERTISE_CAMPAIGN_COOKIE_NAME,
   ADVERTISE_PLAN_COOKIE_NAME,
+  decodeScopedCampaignCookie,
   isAdvertiseLandingEnabled,
+  normalizeSelectedCampaignId,
   resolveStep4InitialPlanTier,
 } from '@/lib/billing/advertise-landing';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
+import {
+  listActiveGeneralCampaigns,
+  toPublicCampaignOffer,
+  type PublicCampaignOffer,
+} from '@/lib/commercial/campaign-availability-service';
 import { resolveRequestTenantId } from '@/lib/tenant/tenant-resolver';
 import OnboardingHeader from '@/components/onboarding/OnboardingHeader';
 import PlanSelectionForm from './plan-selection-form';
@@ -24,8 +33,10 @@ type Step4Props = {
 export default async function OnboardingStep4Page({ searchParams }: Step4Props) {
   const params = searchParams ? await searchParams : {};
   const rawQueryPlan = Array.isArray(params.plan) ? params.plan[0] : params.plan;
+  const rawQueryCampaign = Array.isArray(params.campaign) ? params.campaign[0] : params.campaign;
   const cookieStore = await cookies();
   const rawCookiePlan = cookieStore.get(ADVERTISE_PLAN_COOKIE_NAME)?.value ?? null;
+  const rawCookieCampaign = cookieStore.get(ADVERTISE_CAMPAIGN_COOKIE_NAME)?.value ?? null;
   const brand = await resolveTenantBrandContext().catch(() => null);
   const supabase = await createServerSideClient();
   const {
@@ -51,6 +62,27 @@ export default async function OnboardingStep4Page({ searchParams }: Step4Props) 
   }
 
   const plans = await fetchTenantPlans(supabase, tenantId);
+  const campaignReader = createServiceRoleClient() ?? supabase;
+  const [activePublicCampaigns, existingTermsRes] = await Promise.all([
+    listActiveGeneralCampaigns(campaignReader, tenantId, { visibility: 'public' }),
+    (campaignReader as any)
+      .from('business_commercial_terms')
+      .select('campaign_id')
+      .eq('business_id', draftBiz.id)
+      .maybeSingle(),
+  ]);
+  const publicCampaigns: PublicCampaignOffer[] = activePublicCampaigns
+    .map(toPublicCampaignOffer)
+    .filter((item): item is PublicCampaignOffer => item !== null);
+  const requestedCampaignId =
+    normalizeSelectedCampaignId(rawQueryCampaign) ||
+    decodeScopedCampaignCookie(rawCookieCampaign, tenantId) ||
+    (existingTermsRes?.data?.campaign_id ?? null);
+  const initialCampaignId =
+    requestedCampaignId && publicCampaigns.some((c) => c.id === requestedCampaignId)
+      ? requestedCampaignId
+      : null;
+
   const initialPlanTier = isAdvertiseLandingEnabled()
     ? resolveStep4InitialPlanTier({
         queryPlan: rawQueryPlan ?? null,
@@ -76,7 +108,13 @@ export default async function OnboardingStep4Page({ searchParams }: Step4Props) 
         />
 
         <div className="bg-[#2b060d]/90 border border-[#C9A227]/30 rounded-3xl p-6 shadow-2xl backdrop-blur-md space-y-4">
-          <PlanSelectionForm businessId={draftBiz.id} plans={plans} initialPlanTier={initialPlanTier} />
+          <PlanSelectionForm
+            businessId={draftBiz.id}
+            plans={plans}
+            initialPlanTier={initialPlanTier}
+            publicCampaigns={publicCampaigns}
+            initialCampaignId={initialCampaignId}
+          />
         </div>
       </div>
     </main>

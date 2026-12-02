@@ -1,9 +1,11 @@
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import OnboardingHeader from '@/components/onboarding/OnboardingHeader';
 import ContractSigningClient from './contract-signing-client';
 import { getOwnProfileDTO } from '@/lib/member/profile-access-service';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
 
 export const metadata = {
   title: 'Onboarding Anunciante · Passo 5 de 6 — Revise e Assine',
@@ -35,9 +37,32 @@ export default async function OnboardingStep5Page() {
 
   const profile = await getOwnProfileDTO(supabase, user.id);
 
+  const termsReader = createServiceRoleClient() ?? supabase;
+  const { data: terms } = await (termsReader as any)
+    .from('business_commercial_terms')
+    .select('plan_code, plan_name, amount_cents, installments_count, contract_duration_months, campaign_id')
+    .eq('business_id', biz.id)
+    .maybeSingle();
+
   const planCode = biz.plan_tier || 'ouro';
-  const planName = planCode === 'ouro' ? 'Plano Acácia (Anual)' : planCode === 'prata' ? 'Plano Compasso (Anual)' : 'Plano Esquadro (Essencial)';
-  const planPrice = planCode === 'ouro' ? 'R$ 1.000,00 / ano' : planCode === 'prata' ? 'R$ 800,00 / ano' : 'R$ 500,00 / ano';
+  const defaultPlanName =
+    planCode === 'ouro' || planCode === 'acacia'
+      ? 'Plano Acácia (Anual)'
+      : planCode === 'prata' || planCode === 'compasso'
+        ? 'Plano Compasso (Anual)'
+        : 'Plano Esquadro (Essencial)';
+  const defaultPlanPrice =
+    planCode === 'ouro' || planCode === 'acacia'
+      ? 'R$ 1.000,00 / ano'
+      : planCode === 'prata' || planCode === 'compasso'
+        ? 'R$ 800,00 / ano'
+        : 'R$ 600,00 / ano';
+
+  const planName = terms?.plan_name || defaultPlanName;
+  const planPrice = terms?.amount_cents
+    ? `${formatCentsToReais(terms.amount_cents)}${terms.installments_count > 1 ? ` (em até ${terms.installments_count}x)` : ' à vista'}`
+    : defaultPlanPrice;
+  const contractDurationMonths = terms?.contract_duration_months ? Number(terms.contract_duration_months) : undefined;
 
   return (
     <main className="min-h-screen w-full bg-[#1f0509] text-white flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans">
@@ -56,6 +81,7 @@ export default async function OnboardingStep5Page() {
 
         <div className="bg-[#2b060d]/90 border border-[#C9A227]/30 rounded-3xl p-6 shadow-2xl backdrop-blur-md">
           <ContractSigningClient
+            businessId={biz.id}
             userEmail={user.email || profile?.email || 'anunciante@conexaomaconica.com.br'}
             userName={profile?.name || user.email || 'Empresário Fraterno'}
             businessName={biz.name}
@@ -63,6 +89,7 @@ export default async function OnboardingStep5Page() {
             cityState={`${biz.city || 'São Paulo'} / ${biz.state || 'SP'}`}
             planName={planName}
             planPrice={planPrice}
+            contractDurationMonths={contractDurationMonths}
           />
         </div>
       </div>

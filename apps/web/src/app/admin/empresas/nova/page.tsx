@@ -8,7 +8,10 @@ import { getPedraFundamentalQuotaAction } from '@/app/actions/institutional-reco
 import {
   getCommercialCampaignByCode,
   isCampaignWindowOpen,
+  listActiveGeneralCampaigns,
   PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
+  toPublicCampaignOffer,
+  type PublicCampaignOffer,
 } from '@/lib/commercial/campaign-availability-service';
 import AdvertiserCreateForm from './advertiser-create-form';
 
@@ -18,7 +21,7 @@ export default async function NewAdminAdvertiserPage() {
   const { supabase, tenantId: currentTenantId } = await resolveCanonicalAdminTenant();
 
   const campaignReader = createServiceRoleClient() ?? supabase;
-  const [{ data: categories }, { data: planRows }, { count: pedraCount }, quotaRes, pedraCampaign] = await Promise.all([
+  const [{ data: categories }, { data: planRows }, { count: pedraCount }, quotaRes, pedraCampaign, activeGeneralCampaigns] = await Promise.all([
     (supabase as any).from('categories').select('id, name').eq('is_active', true).order('display_order'),
     (supabase as any).from('plan_payment_rules').select('plan_code, title, amount_cents').order('amount_cents'),
     (supabase as any)
@@ -29,7 +32,11 @@ export default async function NewAdminAdvertiserPage() {
       .eq('is_active', true),
     getPedraFundamentalQuotaAction(),
     getCommercialCampaignByCode(campaignReader, currentTenantId, PEDRA_FUNDAMENTAL_CAMPAIGN_CODE),
+    listActiveGeneralCampaigns(campaignReader, currentTenantId),
   ]);
+  const generalCampaigns: PublicCampaignOffer[] = activeGeneralCampaigns
+    .map(toPublicCampaignOffer)
+    .filter((item): item is PublicCampaignOffer => item !== null);
   const pedraCampaignConfigured = canWriteCampaignControls()
     && pedraCampaign.source === 'database' && await isCampaignCutoverReady(campaignReader);
   const pedraCampaignOpen = pedraCampaignConfigured && isCampaignWindowOpen(pedraCampaign);
@@ -69,6 +76,7 @@ export default async function NewAdminAdvertiserPage() {
         pedraFundamentalQuota={pedraCampaign.maxRedemptions ?? quotaRes?.quota ?? 50}
         pedraCampaignConfigured={pedraCampaignConfigured}
         pedraCampaignOpen={pedraCampaignOpen}
+        generalCampaigns={generalCampaigns}
         />
       </fieldset>
     </main>

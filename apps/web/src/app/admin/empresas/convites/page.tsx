@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { listSignupInvitesAction } from '@/lib/onboarding/signup-invite-service';
+import { listPrivateInviteCampaignsAction, listSignupInvitesAction } from '@/lib/onboarding/signup-invite-service';
 import { isEmailConfigured } from '@/lib/email/send-email';
 import InvitesClient from './invites-client';
 
@@ -9,7 +9,10 @@ export const metadata: Metadata = { title: 'Convites de cadastro', robots: { ind
 export const dynamic = 'force-dynamic';
 
 export default async function SignupInvitesPage() {
-  const result = await listSignupInvitesAction();
+  const [result, privateCampaigns] = await Promise.all([
+    listSignupInvitesAction(),
+    listPrivateInviteCampaignsAction(),
+  ]);
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-6">
@@ -24,7 +27,11 @@ export default async function SignupInvitesPage() {
         </p>
       </div>
       {result.error && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-800">{result.error}</p>}
-      <InvitesClient initialItems={result.items} emailConfigured={isEmailConfigured()} />
+      <InvitesClient
+        initialItems={result.items}
+        emailConfigured={isEmailConfigured()}
+        privateCampaigns={privateCampaigns}
+      />
     </main>
   );
 }

@@ -250,9 +250,9 @@ export async function getAdminContractDraftPreviewAction(
       responsavel_telefone: empresaTelefone,
       empresa_telefone: empresaTelefone,
       plano_nome: ctRow.plan_name,
-      vigencia: formatVigencia(ctRow.billing_cycle),
+      vigencia: formatVigencia(ctRow.contract_duration_months ?? ctRow.billing_cycle),
       prazo_vigencia: formatPrazoVigenciaExtenso(
-        ctRow.billing_cycle,
+        ctRow.contract_duration_months ?? ctRow.billing_cycle,
         Boolean(
           pedraFundamentalRecognition ||
           ctRow.is_pedra_fundamental ||
@@ -575,9 +575,9 @@ export async function generateAdminContractSnapshotAction(
       responsavel_telefone: empresaTelefone,
       empresa_telefone: empresaTelefone,
       plano_nome: ctRow.plan_name,
-      vigencia: formatVigencia(ctRow.billing_cycle),
+      vigencia: formatVigencia(ctRow.contract_duration_months ?? ctRow.billing_cycle),
       prazo_vigencia: formatPrazoVigenciaExtenso(
-        ctRow.billing_cycle,
+        ctRow.contract_duration_months ?? ctRow.billing_cycle,
         Boolean(
           pedraFundamentalRecognition ||
           ctRow.is_pedra_fundamental ||
@@ -1942,7 +1942,7 @@ export async function getPublicContractByTokenAction(
     // 5. Busca dados dos termos comerciais conferidos
     const { data: terms } = await (dbClient as any)
       .from('business_commercial_terms')
-      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, installment_amount_cents, is_pedra_fundamental, responsible_cpf, invoice_required, invoice_issued_at, invoice_number')
+      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, installment_amount_cents, is_pedra_fundamental, contract_duration_months, responsible_cpf, invoice_required, invoice_issued_at, invoice_number')
       .eq('business_id', biz.id)
       .maybeSingle();
 
@@ -2088,7 +2088,11 @@ export async function getPublicContractByTokenAction(
         plan_name: planName,
         amount_cents: amountCents,
         formatted_amount: formattedAmount,
-        billing_cycle: terms?.billing_cycle === 'biennial' ? 'Bienal (24 meses)' : 'Anual (12 meses)',
+        billing_cycle: terms?.contract_duration_months && terms.contract_duration_months !== 12 && terms.contract_duration_months !== 24
+          ? `${terms.contract_duration_months} meses`
+          : terms?.billing_cycle === 'biennial' || terms?.contract_duration_months === 24
+            ? 'Bienal (24 meses)'
+            : 'Anual (12 meses)',
         payment_method: formatPaymentMethodContrato(terms?.payment_method),
         installments_count: terms?.installments_count || 1,
         is_pedra_fundamental: Boolean(terms?.is_pedra_fundamental),
@@ -2499,7 +2503,7 @@ export async function signPublicContractAction(
     // 12. Busca dados comerciais para resumo pós-assinatura
     const { data: terms } = await (dbClient as any)
       .from('business_commercial_terms')
-      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, is_pedra_fundamental')
+      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, is_pedra_fundamental, contract_duration_months')
       .eq('business_id', biz.id)
       .maybeSingle();
 
@@ -2550,7 +2554,11 @@ export async function signPublicContractAction(
         plan_name: planName,
         amount_cents: amountCents,
         formatted_amount: formattedAmount,
-        billing_cycle: terms?.billing_cycle === 'biennial' ? 'Bienal (24 meses)' : 'Anual (12 meses)',
+        billing_cycle: terms?.contract_duration_months && terms.contract_duration_months !== 12 && terms.contract_duration_months !== 24
+          ? `${terms.contract_duration_months} meses`
+          : terms?.billing_cycle === 'biennial' || terms?.contract_duration_months === 24
+            ? 'Bienal (24 meses)'
+            : 'Anual (12 meses)',
         payment_method: formatPaymentMethodContrato(terms?.payment_method),
         installments_count: terms?.installments_count || 1,
         is_pedra_fundamental: Boolean(terms?.is_pedra_fundamental),

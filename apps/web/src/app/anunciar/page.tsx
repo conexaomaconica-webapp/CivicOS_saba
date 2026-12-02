@@ -1,9 +1,15 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 import { resolveRequestTenantId } from '@/lib/tenant/tenant-resolver';
 import { fetchTenantPlans, CANONICAL_PLANS, type CommercialPlan } from '@/lib/billing/plans-service';
+import {
+  listActiveGeneralCampaigns,
+  toPublicCampaignOffer,
+  type PublicCampaignOffer,
+} from '@/lib/commercial/campaign-availability-service';
 import {
   buildLegacyStep1RedirectUrl,
   isAdvertiseLandingEnabled,
@@ -164,6 +170,18 @@ export default async function AnunciarIndexPage({ searchParams }: Props) {
   ];
 
   const publicPlans = plans.map(toPublicAdvertisePlan);
+  let publicCampaigns: PublicCampaignOffer[] = [];
+  if (tenantId) {
+    try {
+      const campaignReader = createServiceRoleClient() ?? supabase;
+      const activePublic = await listActiveGeneralCampaigns(campaignReader, tenantId, { visibility: 'public' });
+      publicCampaigns = activePublic
+        .map(toPublicCampaignOffer)
+        .filter((item): item is PublicCampaignOffer => item !== null);
+    } catch {
+      publicCampaigns = [];
+    }
+  }
   const safeAttributionParams = pickAllowedAttributionParams(params);
   const allowPricingPreview =
     process.env.NODE_ENV !== 'production' || process.env.VERCEL_ENV === 'preview';
@@ -185,6 +203,7 @@ export default async function AnunciarIndexPage({ searchParams }: Props) {
         appName={appName}
         logoUrl={brand?.logoUrl ?? null}
         plans={publicPlans}
+        publicCampaigns={publicCampaigns}
         attributionParams={safeAttributionParams}
         continueStepHref={continueStepHref}
         continueBusinessName={continueBusinessName}

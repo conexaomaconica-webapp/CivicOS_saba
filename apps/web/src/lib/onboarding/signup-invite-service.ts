@@ -11,9 +11,14 @@ import { validateEmail, validateName } from '@/lib/auth/validation';
 import { brandedEmailHtml, sendEmail } from '@/lib/email/send-email';
 import { decryptSecret, encryptSecret } from '@/lib/payment/asaas-secrets';
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
+import { notifyTelegramInviteSubmitted } from '@/lib/notifications/telegram-admin-notifier';
 import {
+  listActiveGeneralCampaigns,
   PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
+  toPublicCampaignOffer,
   validateCampaignEnrollment,
+  validateGeneralCampaignForChannel,
+  type PublicCampaignOffer,
 } from '@/lib/commercial/campaign-availability-service';
 import {
   INVITE_TTL_DAYS_DEFAULT,
@@ -74,11 +79,24 @@ async function baseUrl(): Promise<string> {
 // Admin
 // ---------------------------------------------------------------------------------------------------------------------
 
+export async function listPrivateInviteCampaignsAction(): Promise<PublicCampaignOffer[]> {
+  try {
+    const { tenantId } = await resolveCanonicalAdminTenant();
+    const db = service();
+    if (!db) return [];
+    const list = await listActiveGeneralCampaigns(db, tenantId, { visibility: 'private_link' });
+    return list.map(toPublicCampaignOffer).filter((item): item is PublicCampaignOffer => item !== null);
+  } catch {
+    return [];
+  }
+}
+
 export async function createSignupInviteAction(input: {
   invitedName?: string;
   invitedEmail?: string;
   note?: string;
   expiresInDays?: number;
+  campaignId?: string | null;
   /** Envia o link por e-mail ao convidado (exige o e-mail). */
   sendEmail?: boolean;
 }): Promise<{ success: boolean; url?: string; inviteId?: string; expiresAt?: string; emailStatus?: InviteEmailStatus; error?: string }> {
@@ -92,22 +110,38 @@ export async function createSignupInviteAction(input: {
     if (invitedName && validateName(invitedName)) return { success: false, error: 'Nome do convidado inválido.' };
     if (invitedEmail && validateEmail(invitedEmail)) return { success: false, error: 'E-mail do convidado inválido.' };
 
+    let validCampaignId: string | null = null;
+    if (input.campaignId && input.campaignId.trim()) {
+      const check = await validateGeneralCampaignForChannel(db, {
+        tenantId,
+        campaignId: input.campaignId.trim(),
+        expectedVisibility: 'private_link',
+      });
+      if (!check.allowed || !check.campaign?.id) {
+        return { success: false, error: check.error || 'A campanha privada selecionada não está disponível.' };
+      }
+      validCampaignId = check.campaign.id;
+    }
+
     const days = Math.min(Math.max(Math.round(input.expiresInDays || INVITE_TTL_DAYS_DEFAULT), 1), INVITE_TTL_DAYS_MAX);
     const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
     const token = generateInviteToken();
 
+    const insertPayload: Record<string, any> = {
+      tenant_id: tenantId,
+      token_hash: hashInviteToken(token),
+      encrypted_code: encryptSecret(token),
+      invited_name: invitedName || null,
+      invited_email: invitedEmail || null,
+      note: (input.note || '').trim().slice(0, 500) || null,
+      expires_at: expiresAt,
+      created_by: user.id,
+      ...(validCampaignId ? { campaign_id: validCampaignId } : {}),
+    };
+
     const { data, error } = await db
       .from('business_signup_invites')
-      .insert({
-        tenant_id: tenantId,
-        token_hash: hashInviteToken(token),
-        encrypted_code: encryptSecret(token),
-        invited_name: invitedName || null,
-        invited_email: invitedEmail || null,
-        note: (input.note || '').trim().slice(0, 500) || null,
-        expires_at: expiresAt,
-        created_by: user.id,
-      })
+      .insert(insertPayload)
       .select('id')
       .single();
     if (error || !data) {
@@ -210,8 +244,9 @@ export async function listSignupInvitesAction(): Promise<{ success: boolean; ite
 
 export async function getSignupInviteForReviewAction(inviteId: string): Promise<{
   success: boolean;
-  invite?: InviteListItem & { submitted_data: SignupSubmission | null };
+  invite?: InviteListItem & { submitted_data: SignupSubmission | null; campaign_id?: string | null };
   pedraFundamentalAvailable?: boolean;
+  linkedCampaign?: PublicCampaignOffer | null;
   error?: string;
 }> {
   try {
@@ -220,22 +255,26 @@ export async function getSignupInviteForReviewAction(inviteId: string): Promise<
     if (!db) return { success: false, error: 'Configuração segura do Supabase indisponível no servidor.' };
     const { data } = await db
       .from('business_signup_invites')
-      .select('id, invited_name, invited_email, note, status, expires_at, created_at, submitted_at, business_id, email_sent_at, submitted_data')
+      .select('id, invited_name, invited_email, note, status, expires_at, created_at, submitted_at, business_id, email_sent_at, submitted_data, campaign_id')
       .eq('id', inviteId)
       .eq('tenant_id', tenantId)
       .maybeSingle();
     if (!data) return { success: false, error: 'Convite não encontrado.' };
     const sub = data.submitted_data && typeof data.submitted_data === 'object' ? data.submitted_data : null;
-    const pedraFundamentalAvailable = await isPedraFundamentalAvailableForInvite(
-      db,
-      tenantId,
-      sub?.responsibleEmail || data.invited_email,
-      sub?.document || null,
-    );
+    const [pedraFundamentalAvailable, linkedCampaign] = await Promise.all([
+      isPedraFundamentalAvailableForInvite(
+        db,
+        tenantId,
+        sub?.responsibleEmail || data.invited_email,
+        sub?.document || null,
+      ),
+      resolveLinkedInviteCampaign(db, tenantId, data.campaign_id),
+    ]);
     return {
       success: true,
       invite: { ...data, has_link: false, expired: data.status === 'sent' && new Date(data.expires_at).getTime() <= Date.now() },
       pedraFundamentalAvailable,
+      linkedCampaign,
     };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Erro ao abrir o convite.' };
@@ -415,6 +454,8 @@ export async function convertSignupInviteAction(input: {
   data: Partial<SignupSubmission>;
   categoryId: string;
   planCode: string;
+  campaignId?: string | null;
+  paymentCondition?: string;
   temporaryPassword: string;
   organizationId?: string;
 }): Promise<{ success: boolean; businessId?: string; warnings?: string[]; error?: string }> {
@@ -425,7 +466,7 @@ export async function convertSignupInviteAction(input: {
 
     const { data: invite } = await db
       .from('business_signup_invites')
-      .select('id, status, submitted_data')
+      .select('id, status, submitted_data, campaign_id')
       .eq('id', input.inviteId)
       .eq('tenant_id', tenantId)
       .maybeSingle();
@@ -437,6 +478,19 @@ export async function convertSignupInviteAction(input: {
     const invalid = validateSubmission({ ...merged, categoryId: input.categoryId || merged.categoryId });
     if (invalid) return { success: false, error: invalid };
     if (!input.categoryId) return { success: false, error: 'Escolha a categoria no catálogo (ou crie a nova antes de converter).' };
+
+    const requestedCampaignId = input.campaignId?.trim()
+      || (input.planCode.startsWith('campaign:') ? input.planCode.slice('campaign:'.length) : null);
+
+    if (requestedCampaignId) {
+      if (!invite.campaign_id || invite.campaign_id !== requestedCampaignId) {
+        return { success: false, error: 'Este convite não está vinculado à campanha selecionada.' };
+      }
+    }
+
+    const derivedPaymentCondition = requestedCampaignId
+      ? (input.paymentCondition || (merged.paymentPreference === 'credit_card' ? 'parcelado' : 'avista'))
+      : undefined;
 
     const created = await createAdminAdvertiserAction(
       {
@@ -450,6 +504,9 @@ export async function convertSignupInviteAction(input: {
         phone: merged.businessPhone || merged.responsiblePhone,
         categoryId: input.categoryId,
         planCode: input.planCode,
+        campaignId: requestedCampaignId,
+        expectedCampaignVisibility: requestedCampaignId ? 'private_link' : undefined,
+        paymentCondition: derivedPaymentCondition,
       },
       { membershipSource: 'signup_invite_conversion' },
     );
@@ -544,10 +601,25 @@ async function findInviteByToken(token: string) {
   if (!db || !normalized) return null;
   const { data } = await db
     .from('business_signup_invites')
-    .select('id, tenant_id, status, expires_at, invited_name, invited_email')
+    .select('id, tenant_id, status, expires_at, invited_name, invited_email, campaign_id')
     .eq('token_hash', hashInviteToken(normalized))
     .maybeSingle();
-  return data as { id: string; tenant_id: string; status: string; expires_at: string; invited_name: string | null; invited_email: string | null } | null;
+  return data as { id: string; tenant_id: string; status: string; expires_at: string; invited_name: string | null; invited_email: string | null; campaign_id: string | null } | null;
+}
+
+async function resolveLinkedInviteCampaign(
+  db: any,
+  tenantId: string,
+  campaignId?: string | null,
+): Promise<PublicCampaignOffer | null> {
+  if (!campaignId) return null;
+  const check = await validateGeneralCampaignForChannel(db, {
+    tenantId,
+    campaignId,
+    expectedVisibility: 'private_link',
+  });
+  if (!check.allowed || !check.campaign) return null;
+  return toPublicCampaignOffer(check.campaign);
 }
 
 export async function getSignupInviteByTokenAction(token: string): Promise<{
@@ -557,6 +629,8 @@ export async function getSignupInviteByTokenAction(token: string): Promise<{
   categories?: Array<{ id: string; name: string }>;
   /** Campanha Pedra Fundamental disponível para este convite (ativa ou exceção vinculada ao e-mail). */
   pedraFundamentalAvailable?: boolean;
+  /** Campanha privada vinculada especificamente a este convite (visível somente se vigente e com vagas). */
+  linkedCampaign?: PublicCampaignOffer | null;
 }> {
   const invite = await findInviteByToken(token);
   if (!invite || invite.status === 'revoked') return { state: 'invalid' };
@@ -564,7 +638,7 @@ export async function getSignupInviteByTokenAction(token: string): Promise<{
   if (!isInviteUsable(invite)) return { state: 'expired' };
 
   const db = service();
-  const [{ data: categories }, pedraFundamentalAvailable] = await Promise.all([
+  const [{ data: categories }, pedraFundamentalAvailable, linkedCampaign] = await Promise.all([
     db
       .from('categories')
       .select('id, name')
@@ -573,6 +647,7 @@ export async function getSignupInviteByTokenAction(token: string): Promise<{
       .order('name')
       .limit(500),
     isPedraFundamentalAvailableForInvite(db, invite.tenant_id, invite.invited_email),
+    resolveLinkedInviteCampaign(db, invite.tenant_id, invite.campaign_id),
   ]);
 
   return {
@@ -581,6 +656,7 @@ export async function getSignupInviteByTokenAction(token: string): Promise<{
     invitedEmail: invite.invited_email || undefined,
     categories: categories || [],
     pedraFundamentalAvailable,
+    linkedCampaign,
   };
 }
 
@@ -622,6 +698,22 @@ export async function submitSignupInviteAction(
     if (invalid) return { success: false, error: invalid };
 
     const db = service();
+    if (data.planInterest?.startsWith('campaign:')) {
+      const requestedCampaignId = data.planInterest.slice('campaign:'.length);
+      if (!invite.campaign_id || invite.campaign_id !== requestedCampaignId) {
+        return {
+          success: false,
+          error: 'Esta campanha promocional não está vinculada a este convite.',
+        };
+      }
+      const linked = await resolveLinkedInviteCampaign(db, invite.tenant_id, invite.campaign_id);
+      if (!linked) {
+        return {
+          success: false,
+          error: 'A campanha promocional vinculada a este convite foi pausada, encerrada ou atingiu o limite de vagas.',
+        };
+      }
+    }
     if (data.planInterest === 'acacia_pedra_fundamental') {
       const allowed = await isPedraFundamentalAvailableForInvite(
         db,
@@ -645,6 +737,16 @@ export async function submitSignupInviteAction(
       .select('id')
       .maybeSingle();
     if (error || !updated) return { success: false, error: 'Este cadastro já foi enviado ou o link não é mais válido.' };
+
+    await notifyTelegramInviteSubmitted({
+      inviteId: invite.id,
+      businessName: data.tradingName || data.legalName || 'Empresa sem nome',
+      responsibleName: data.responsibleName,
+      responsiblePhone: data.responsiblePhone,
+      city: data.city,
+      state: data.state,
+      planInterest: data.planInterest,
+    });
 
     // Sem revalidatePath aqui: recarregar a página pública no meio do envio troca o formulário por "já enviado" e esconde a
     // confirmação. A lista do admin é dinâmica e já mostra o convite como enviado ao ser aberta.

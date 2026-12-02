@@ -7,6 +7,8 @@ import { MASONIC_RELATION_LABEL, MASONIC_RELATIONS } from '@/lib/onboarding/sign
 import { formatCpfCnpj, formatPhone } from '@/lib/onboarding/onboarding-validation';
 import { InviteBrandHeader } from '@/components/onboarding/InviteBrandHeader';
 import { LodgeAutocomplete } from '@/components/onboarding/LodgeAutocomplete';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 const NEW_CATEGORY = '__other__';
@@ -45,6 +47,8 @@ type Props = {
   logoSrc?: string | null;
   /** Condição Pedra Fundamental disponível (campanha ativa ou exceção vinculada). Pausada/encerrada: não aparece. */
   pedraFundamentalAvailable?: boolean;
+  /** Campanha privada vinculada especificamente a este convite. */
+  linkedCampaign?: PublicCampaignOffer | null;
 };
 
 const inputClass =
@@ -60,10 +64,24 @@ function Field({ label, children, hint }: { label: string; children: React.React
   );
 }
 
-export default function SignupInviteForm({ token, invitedName, invitedEmail, categories, brandName, primaryColor, logoSrc = null, pedraFundamentalAvailable = false }: Props) {
-  const planOptions = INVITE_PLAN_OPTIONS.filter(
+export default function SignupInviteForm({ token, invitedName, invitedEmail, categories, brandName, primaryColor, logoSrc = null, pedraFundamentalAvailable = false, linkedCampaign = null }: Props) {
+  const basePlanOptions = INVITE_PLAN_OPTIONS.filter(
     (plan) => plan.code !== 'acacia_pedra_fundamental' || pedraFundamentalAvailable,
   );
+  const planOptions = linkedCampaign
+    ? [
+        {
+          code: `campaign:${linkedCampaign.id}`,
+          name: linkedCampaign.name,
+          badge: `Convite Especial · ${linkedCampaign.contractDurationMonths} meses`,
+          description:
+            `${linkedCampaign.description ? linkedCampaign.description + ' · ' : ''}` +
+            `${formatCentsToReais(linkedCampaign.payInFullCents)} à vista ou ${linkedCampaign.installmentsMax}x de ${formatCentsToReais(Math.round(linkedCampaign.installmentTotalCents / linkedCampaign.installmentsMax))} (${formatCentsToReais(linkedCampaign.installmentTotalCents)})` +
+            (linkedCampaign.remainingSlots !== null ? ` · ${linkedCampaign.remainingSlots} vaga(s) restante(s)` : ''),
+        },
+        ...basePlanOptions,
+      ]
+    : basePlanOptions;
   const [values, setValues] = useState({
     responsibleName: invitedName || '',
     responsibleEmail: invitedEmail || '',
@@ -91,7 +109,7 @@ export default function SignupInviteForm({ token, invitedName, invitedEmail, cat
     potency: '',
     consent: false,
     website2: '', // isca anti-robô: fica invisível
-    planInterest: pedraFundamentalAvailable ? 'acacia_pedra_fundamental' : 'acacia',
+    planInterest: linkedCampaign ? `campaign:${linkedCampaign.id}` : pedraFundamentalAvailable ? 'acacia_pedra_fundamental' : 'acacia',
     paymentPreference: 'pix',
   });
   const [otherCategory, setOtherCategory] = useState(false);

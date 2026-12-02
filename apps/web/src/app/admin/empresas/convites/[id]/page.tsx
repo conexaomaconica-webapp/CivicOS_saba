@@ -37,6 +37,7 @@ export default async function ReviewSignupInvitePage({ params }: PageProps) {
         invite={result.invite}
         categories={categories.categories}
         pedraFundamentalAvailable={Boolean(result.pedraFundamentalAvailable)}
+        linkedCampaign={result.linkedCampaign ?? null}
       />
     </main>
   );

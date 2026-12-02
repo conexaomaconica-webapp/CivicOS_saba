@@ -1,9 +1,11 @@
 'use server';
 
 import { createServerSideClient, resolveTenantIdServer } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { revalidatePath } from 'next/cache';
 import { pickResponsibleName } from '@/lib/contracts/responsible-name';
 import { eligibilityFromBond, familyRelationshipFor, linkTypeFor } from '@/lib/onboarding/vinculo-mapping';
+import { validateGeneralCampaignForChannel } from '@/lib/commercial/campaign-availability-service';
 
 export interface OnboardingStateDTO {
   currentStep: number;
@@ -347,13 +349,76 @@ export async function saveStepDataAction(payload: {
       return { success: true, message: 'Vínculo registrado com sucesso.', businessId: bizId, nextStep: 4 };
     }
 
-    // PASSO 4: SELECIONAR PLANO
+    // PASSO 4: SELECIONAR PLANO (E ADERIR A CAMPANHA PÚBLICA SE SELECIONADA)
     if (payload.step === 4) {
       if (!payload.businessId) {
         return { success: false, message: 'Empresa não identificada para selecionar o plano.' };
       }
       const bizId = payload.businessId;
-      const { planCode } = payload.data;
+      const { planCode, campaignId, paymentCondition } = payload.data;
+
+      if (campaignId && typeof campaignId === 'string' && campaignId.trim()) {
+        if (!userId) {
+          return { success: false, message: 'Sessão expirada. Faça login para continuar.' };
+        }
+        const adminClient = createServiceRoleClient();
+        if (!adminClient) {
+          return { success: false, message: 'Serviço de validação de campanha indisponível.' };
+        }
+
+        const { data: bizRow } = await (adminClient as any)
+          .from('businesses')
+          .select('id, tenant_id, owner_id')
+          .eq('id', bizId)
+          .maybeSingle();
+
+        if (!bizRow || bizRow.owner_id !== userId) {
+          return { success: false, message: 'Empresa não autorizada para esta operação.' };
+        }
+
+        const { data: existingTerms } = await (adminClient as any)
+          .from('business_commercial_terms')
+          .select('campaign_id')
+          .eq('business_id', bizId)
+          .maybeSingle();
+
+        if (!existingTerms || existingTerms.campaign_id !== campaignId.trim()) {
+          const check = await validateGeneralCampaignForChannel(adminClient, {
+            tenantId: bizRow.tenant_id,
+            campaignId: campaignId.trim(),
+            expectedVisibility: 'public',
+          });
+          if (!check.allowed) {
+            return { success: false, message: check.error || 'Campanha promocional indisponível no momento.' };
+          }
+        }
+
+        const cond = paymentCondition === 'parcelado' ? 'parcelado' : 'avista';
+        const { error: rpcError } = await (adminClient as any).rpc('finalize_general_campaign_signup', {
+          p_tenant_id: bizRow.tenant_id,
+          p_business_id: bizId,
+          p_campaign_id: campaignId.trim(),
+          p_actor_id: userId,
+          p_condition: cond,
+          p_expected_visibility: 'public',
+          p_notes: null,
+        });
+
+        if (rpcError) {
+          return {
+            success: false,
+            message: 'Não foi possível confirmar sua adesão à promoção (vagas esgotadas ou campanha encerrada). Selecione um plano regular.',
+          };
+        }
+
+        try {
+          revalidatePath('/anunciar/passo-4');
+          revalidatePath('/anunciar/passo-5');
+          revalidatePath('/anunciar/passo-6');
+          revalidatePath('/anunciar');
+        } catch {}
+        return { success: true, message: 'Promoção aplicada ao cadastro com sucesso.', businessId: bizId, nextStep: 5 };
+      }
 
       try {
         await (supabase as any)

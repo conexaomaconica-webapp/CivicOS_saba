@@ -14,6 +14,8 @@ import type { SignupSubmission } from '@/lib/onboarding/signup-invite-core';
 import { AdminLodgeNameCombobox } from '@/components/admin/AdminLodgeNameCombobox';
 import { AdminPotencyCombobox } from '@/components/admin/AdminPotencyCombobox';
 import { formatCpfCnpj, formatPhone } from '@/lib/onboarding/onboarding-validation';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 
 const PLANS = [
   { code: 'esquadro', label: 'Plano Esquadro' },
@@ -45,16 +47,28 @@ export default function ReviewClient({
   invite,
   categories: initialCategories,
   pedraFundamentalAvailable = false,
+  linkedCampaign = null,
 }: {
   tenantId: string;
-  invite: InviteListItem & { submitted_data: SignupSubmission | null };
+  invite: InviteListItem & { submitted_data: SignupSubmission | null; campaign_id?: string | null };
   categories: Array<{ id: string; name: string }>;
   pedraFundamentalAvailable?: boolean;
+  linkedCampaign?: PublicCampaignOffer | null;
 }) {
   const router = useRouter();
   const submitted = invite.submitted_data;
-  const availablePlans = PLANS.filter((p) => p.code !== 'acacia_pedra_fundamental' || pedraFundamentalAvailable);
+  const basePlans = PLANS.filter((p) => p.code !== 'acacia_pedra_fundamental' || pedraFundamentalAvailable);
+  const availablePlans = linkedCampaign
+    ? [
+        {
+          code: `campaign:${linkedCampaign.id}`,
+          label: `⭐ Campanha do convite: ${linkedCampaign.name} (${formatCentsToReais(linkedCampaign.payInFullCents)} à vista · ${linkedCampaign.installmentsMax}x · ${linkedCampaign.contractDurationMonths}m)`,
+        },
+        ...basePlans,
+      ]
+    : basePlans;
   const requestedPedra = submitted?.planInterest === 'acacia_pedra_fundamental';
+  const requestedCampaign = Boolean(submitted?.planInterest?.startsWith('campaign:'));
   const [data, setData] = useState<SignupSubmission | null>(submitted);
   const [categories, setCategories] = useState(initialCategories);
   const [categoryId, setCategoryId] = useState(submitted?.categoryId || '');
@@ -96,11 +110,16 @@ export default function ReviewClient({
     if (!data) return;
     setError(null);
     setBusy(true);
+    const isCampaignSelected = planCode.startsWith('campaign:');
     const res = await convertSignupInviteAction({
       inviteId: invite.id,
       data,
       categoryId,
-      planCode,
+      planCode: isCampaignSelected && linkedCampaign ? linkedCampaign.planCode : planCode,
+      campaignId: isCampaignSelected ? planCode.slice('campaign:'.length) : undefined,
+      paymentCondition: isCampaignSelected
+        ? (submitted?.paymentPreference === 'credit_card' ? 'parcelado' : 'avista')
+        : undefined,
       temporaryPassword: password,
       organizationId,
     });
@@ -243,6 +262,12 @@ export default function ReviewClient({
             <p className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
               O cliente indicou a Pedra Fundamental, mas a campanha está pausada/encerrada. Para conceder a condição, registre
               uma exceção vinculada em /admin/campanhas; caso contrário, siga com o Plano Acácia regular.
+            </p>
+          )}
+          {requestedCampaign && !linkedCampaign && (
+            <p className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+              O cliente escolheu a campanha vinculada ao convite, mas ela foi pausada, encerrada ou atingiu o limite de vagas.
+              Selecione um plano regular para continuar.
             </p>
           )}
           <Field label="Plano">

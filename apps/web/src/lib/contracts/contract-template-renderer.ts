@@ -255,6 +255,18 @@ export function formatPrazoVigenciaExtenso(
   planName?: string | null,
   planCode?: string | null
 ): string {
+  const numericMonths = typeof monthsOrCycle === 'number'
+    ? monthsOrCycle
+    : /^\d+$/.test(String(monthsOrCycle ?? '').trim())
+      ? Number(String(monthsOrCycle).trim())
+      : null;
+
+  if (numericMonths && numericMonths > 0) {
+    if (numericMonths === 12) return 'um ano corrente';
+    if (numericMonths === 24) return 'dois anos correntes';
+    return `${numericMonths} (${numericMonths === 1 ? 'um' : numericMonths}) meses correntes`;
+  }
+
   const planStr = String(planName ?? '').toLowerCase();
   const hasPedra = Boolean(
     isPedraFundamental ||

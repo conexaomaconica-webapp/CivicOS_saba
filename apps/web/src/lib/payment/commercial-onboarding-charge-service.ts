@@ -193,9 +193,27 @@ export async function createCommercialOnboardingChargeAction(
     // 4. Carrega termos comerciais CONGELADOS no backend (FONTE CANÔNICA DE PREÇO)
     const { data: terms, error: termsErr } = await (dbClient as any)
       .from('business_commercial_terms')
-      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, is_pedra_fundamental, invoice_required, invoice_issued_at')
+      .select('plan_code, plan_name, amount_cents, billing_cycle, payment_method, installments_count, is_pedra_fundamental, campaign_id, contract_duration_months, invoice_required, invoice_issued_at')
       .eq('business_id', biz.id)
       .maybeSingle();
+
+    let linkedCampaign: {
+      id: string;
+      pay_in_full_cents: number;
+      installment_total_cents: number;
+      installments_max: number;
+    } | null = null;
+    if (terms?.campaign_id && !terms.is_pedra_fundamental) {
+      const { data: campRow } = await (dbClient as any)
+        .from('commercial_campaigns')
+        .select('id, pay_in_full_cents, installment_total_cents, installments_max')
+        .eq('id', terms.campaign_id)
+        .eq('tenant_id', biz.tenant_id)
+        .maybeSingle();
+      if (campRow?.id) {
+        linkedCampaign = campRow;
+      }
+    }
 
     if (termsErr || !terms || !terms.amount_cents || terms.amount_cents <= 0) {
       return {
@@ -270,30 +288,50 @@ export async function createCommercialOnboardingChargeAction(
       planCode: terms.plan_code,
     });
 
-    // Validação rígida do parcelamento: respeita o teto do plano comercial ou da condição de lançamento (Acácia c/ Pedra Fundamental até 4x)
-    const maxAllowedInstallments = getCheckoutMaxInstallments({
-      installmentsCount: terms.installments_count,
-      planCode: terms.plan_code,
-      planName: terms.plan_name,
-      isPedraFundamental: Boolean(terms.is_pedra_fundamental),
-    });
+    // Validação rígida do parcelamento: respeita o teto da campanha vinculada, do plano comercial ou da Pedra Fundamental
+    const maxAllowedInstallments = linkedCampaign
+      ? Math.max(1, Number(linkedCampaign.installments_max) || Number(terms.installments_count) || 1)
+      : getCheckoutMaxInstallments({
+          installmentsCount: terms.installments_count,
+          planCode: terms.plan_code,
+          planName: terms.plan_name,
+          isPedraFundamental: Boolean(terms.is_pedra_fundamental),
+        });
     const requestedInstallments = payload.credit_card?.installments || 1;
     const finalInstallments = payload.payment_method === 'credit_card'
       ? Math.min(Math.max(1, requestedInstallments), maxAllowedInstallments)
       : 1;
 
     // Regra canônica de valores:
-    // - Pedra Fundamental: à vista (PIX ou 1x no Cartão) = R$ 1.200,00; parcelado no cartão (em até 4x) = R$ 1.300,00 (4x de R$ 325,00)
-    // - Planos comerciais: respeitam descontos à vista e valor parcelado correspondente
-    const calculatedPricing = getCheckoutCalculatedAmount({
-      amountCents: terms.amount_cents,
-      paymentMethod: payload.payment_method,
-      installmentsCount: finalInstallments,
-      isPedraFundamental: Boolean(terms.is_pedra_fundamental),
-      planCode: terms.plan_code,
-      planName: terms.plan_name,
-    });
-    const amountCents = calculatedPricing.finalAmountCents;
+    // - Se houver campanha geral vinculada em business_commercial_terms, usa estritamente os valores cadastrados na campanha
+    //   (preservando eventual valor negociado manualmente caso difira dos valores-base da campanha).
+    // - Caso contrário, usa getCheckoutCalculatedAmount (Pedra Fundamental ou planos regulares).
+    let amountCents: number;
+    if (linkedCampaign) {
+      const baseAmount = Number(terms.amount_cents) || 0;
+      const isNegotiated =
+        baseAmount > 0 &&
+        baseAmount !== Number(linkedCampaign.pay_in_full_cents) &&
+        baseAmount !== Number(linkedCampaign.installment_total_cents);
+
+      if (isNegotiated) {
+        amountCents = baseAmount;
+      } else if (payload.payment_method === 'pix') {
+        amountCents = Number(linkedCampaign.pay_in_full_cents);
+      } else {
+        amountCents = Number(linkedCampaign.installment_total_cents);
+      }
+    } else {
+      const calculatedPricing = getCheckoutCalculatedAmount({
+        amountCents: terms.amount_cents,
+        paymentMethod: payload.payment_method,
+        installmentsCount: finalInstallments,
+        isPedraFundamental: Boolean(terms.is_pedra_fundamental),
+        planCode: terms.plan_code,
+        planName: terms.plan_name,
+      });
+      amountCents = calculatedPricing.finalAmountCents;
+    }
     const formattedAmount = (amountCents / 100).toLocaleString('pt-BR', {
       style: 'currency',
       currency: 'BRL',
@@ -596,7 +634,11 @@ export async function createCommercialOnboardingChargeAction(
         plan_name: terms.plan_name,
         amount_cents: amountCents,
         formatted_amount: formattedAmount,
-        billing_cycle: terms.billing_cycle === 'biennial' ? 'Bienal (24 meses)' : 'Anual (12 meses)',
+        billing_cycle: terms.contract_duration_months && terms.contract_duration_months !== 12 && terms.contract_duration_months !== 24
+          ? `${terms.contract_duration_months} meses`
+          : terms.billing_cycle === 'biennial' || terms.contract_duration_months === 24
+            ? 'Bienal (24 meses)'
+            : 'Anual (12 meses)',
         payment_method: payload.payment_method,
         installments_count: finalInstallments,
         invoice_id: invoiceId,

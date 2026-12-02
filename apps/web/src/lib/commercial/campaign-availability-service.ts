@@ -52,6 +52,81 @@ export interface CampaignExceptionRecord {
 
 export const PEDRA_FUNDAMENTAL_CAMPAIGN_CODE = 'PEDRA_FUNDAMENTAL';
 
+export type CampaignVisibility = 'public' | 'private_link' | 'admin_only';
+
+export interface PublicCampaignOffer {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  planCode: 'esquadro' | 'compasso' | 'acacia';
+  payInFullCents: number;
+  installmentTotalCents: number;
+  installmentsMax: number;
+  contractDurationMonths: number;
+  maxRedemptions: number | null;
+  redeemedCount: number;
+  remainingSlots: number | null;
+  endsAt: string | null;
+}
+
+export function normalizeCampaignPlanCode(planCode: string | null | undefined): 'esquadro' | 'compasso' | 'acacia' {
+  const normalized = String(planCode || '').trim().toLowerCase();
+  if (normalized === 'bronze' || normalized === 'esquadro') return 'esquadro';
+  if (normalized === 'prata' || normalized === 'compasso') return 'compasso';
+  return 'acacia';
+}
+
+export function toPublicCampaignOffer(campaign: CommercialCampaignSummary): PublicCampaignOffer | null {
+  if (!campaign.id || campaign.source !== 'database') return null;
+  const remainingSlots =
+    typeof campaign.maxRedemptions === 'number' && campaign.maxRedemptions > 0
+      ? Math.max(0, campaign.maxRedemptions - campaign.redeemedCount)
+      : null;
+
+  return {
+    id: campaign.id,
+    code: campaign.code,
+    name: campaign.name,
+    description: campaign.description,
+    planCode: normalizeCampaignPlanCode(campaign.planCode),
+    payInFullCents: campaign.payInFullCents,
+    installmentTotalCents: campaign.installmentTotalCents,
+    installmentsMax: campaign.installmentsMax,
+    contractDurationMonths: campaign.contractDurationMonths,
+    maxRedemptions: campaign.maxRedemptions,
+    redeemedCount: campaign.redeemedCount,
+    remainingSlots,
+    endsAt: campaign.endsAt,
+  };
+}
+
+function mapCampaignRowToSummary(data: any): CommercialCampaignSummary {
+  return {
+    id: data.id,
+    tenantId: data.tenant_id,
+    code: data.code,
+    name: data.name,
+    description: data.description ?? null,
+    planCode: data.plan_code || 'acacia',
+    status: data.status as CommercialCampaignStatus,
+    visibility: data.visibility || 'admin_only',
+    payInFullCents: Number(data.pay_in_full_cents ?? PEDRA_FUNDAMENTAL_PRICING.payInFullCents),
+    installmentTotalCents: Number(data.installment_total_cents ?? PEDRA_FUNDAMENTAL_PRICING.installmentTotalCents),
+    installmentsMax: Number(data.installments_max ?? PEDRA_FUNDAMENTAL_PRICING.installmentsMax),
+    contractDurationMonths: Number(data.contract_duration_months ?? 24),
+    recognitionKey: data.recognition_key ?? null,
+    maxRedemptions: data.max_redemptions ?? null,
+    redeemedCount: Number(data.redeemed_count ?? 0),
+    allowPendingCompletion: data.allow_pending_completion === true,
+    allowAdminException: data.allow_admin_exception === true,
+    startsAt: data.starts_at ?? null,
+    endsAt: data.ends_at ?? null,
+    endedAt: data.ended_at ?? null,
+    source: 'database',
+  };
+}
+
 function normalizeDoc(value?: string | null): string {
   return String(value || '').replace(/\D/g, '');
 }
@@ -91,29 +166,7 @@ export async function getCommercialCampaignByCode(
       .maybeSingle();
 
     if (!error && data?.id && validCampaignStatuses.has(data.status)) {
-      return {
-        id: data.id,
-        tenantId: data.tenant_id,
-        code: data.code,
-        name: data.name,
-        description: data.description ?? null,
-        planCode: data.plan_code || 'acacia',
-        status: data.status as CommercialCampaignStatus,
-        visibility: data.visibility || 'admin_only',
-        payInFullCents: Number(data.pay_in_full_cents ?? PEDRA_FUNDAMENTAL_PRICING.payInFullCents),
-        installmentTotalCents: Number(data.installment_total_cents ?? PEDRA_FUNDAMENTAL_PRICING.installmentTotalCents),
-        installmentsMax: Number(data.installments_max ?? PEDRA_FUNDAMENTAL_PRICING.installmentsMax),
-        contractDurationMonths: Number(data.contract_duration_months ?? 24),
-        recognitionKey: data.recognition_key ?? 'pedra_fundamental',
-        maxRedemptions: data.max_redemptions ?? null,
-        redeemedCount: Number(data.redeemed_count ?? 0),
-        allowPendingCompletion: data.allow_pending_completion === true,
-        allowAdminException: data.allow_admin_exception === true,
-        startsAt: data.starts_at ?? null,
-        endsAt: data.ends_at ?? null,
-        endedAt: data.ended_at ?? null,
-        source: 'database',
-      };
+      return mapCampaignRowToSummary(data);
     }
   } catch {
     // Fallback controlado caso a migration 255 ainda não tenha sido aplicada no ambiente
@@ -339,5 +392,113 @@ function buildClosedCampaignMessage(campaign: CommercialCampaignSummary, reason?
     return `A campanha ${campaign.name} está temporariamente pausada. Novas adesões exigem exceção administrativa vinculada.`;
   }
   return `A campanha ${campaign.name} está encerrada para novas adesões públicas e administrativas convencionais. Utilize o Plano Acácia regular ou registre uma exceção vinculada à empresa/lead.`;
+}
+
+export async function getCommercialCampaignById(
+  dbClient: any,
+  tenantId: string,
+  campaignId: string,
+): Promise<CommercialCampaignSummary | null> {
+  if (!campaignId || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(campaignId)) {
+    return null;
+  }
+  try {
+    const { data, error } = await dbClient
+      .from('commercial_campaigns')
+      .select('*')
+      .eq('tenant_id', tenantId)
+      .eq('id', campaignId)
+      .maybeSingle();
+
+    if (error || !data?.id || !validCampaignStatuses.has(data.status)) {
+      return null;
+    }
+    return mapCampaignRowToSummary(data);
+  } catch {
+    return null;
+  }
+}
+
+export async function listActiveGeneralCampaigns(
+  dbClient: any,
+  tenantId: string,
+  options?: {
+    visibility?: CampaignVisibility | CampaignVisibility[];
+    now?: Date;
+  },
+): Promise<CommercialCampaignSummary[]> {
+  try {
+    let query = dbClient
+      .from('commercial_campaigns')
+      .select('*')
+      .eq('tenant_id', tenantId)
+      .eq('status', 'active')
+      .neq('code', PEDRA_FUNDAMENTAL_CAMPAIGN_CODE)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (options?.visibility) {
+      if (Array.isArray(options.visibility)) {
+        query = query.in('visibility', options.visibility);
+      } else {
+        query = query.eq('visibility', options.visibility);
+      }
+    }
+
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return [];
+
+    const now = options?.now ?? new Date();
+    return data
+      .filter((row: any) => row?.id && validCampaignStatuses.has(row.status))
+      .map(mapCampaignRowToSummary)
+      .filter((campaign: CommercialCampaignSummary) => isCampaignWindowOpen(campaign, now));
+  } catch {
+    return [];
+  }
+}
+
+export async function validateGeneralCampaignForChannel(
+  dbClient: any,
+  input: {
+    tenantId: string;
+    campaignId: string;
+    expectedVisibility?: CampaignVisibility;
+    now?: Date;
+  },
+): Promise<{
+  allowed: boolean;
+  campaign: CommercialCampaignSummary | null;
+  error?: string;
+}> {
+  const campaign = await getCommercialCampaignById(dbClient, input.tenantId, input.campaignId);
+  if (!campaign || campaign.code === PEDRA_FUNDAMENTAL_CAMPAIGN_CODE) {
+    return {
+      allowed: false,
+      campaign: null,
+      error: 'Campanha promocional não encontrada para este tenant.',
+    };
+  }
+
+  if (input.expectedVisibility && campaign.visibility !== input.expectedVisibility) {
+    return {
+      allowed: false,
+      campaign,
+      error: 'Esta campanha não está disponível para este canal de contratação.',
+    };
+  }
+
+  if (!isCampaignWindowOpen(campaign, input.now ?? new Date())) {
+    return {
+      allowed: false,
+      campaign,
+      error: buildClosedCampaignMessage(campaign),
+    };
+  }
+
+  return {
+    allowed: true,
+    campaign,
+  };
 }
 

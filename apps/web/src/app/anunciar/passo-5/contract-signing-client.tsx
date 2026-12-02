@@ -8,6 +8,7 @@ import { saveAndAcceptContractSnapshotAction } from '@/app/actions/contract-acti
 import { trackGaOnce } from '@/lib/analytics/ga';
 
 type ContractSigningProps = {
+  businessId?: string;
   userEmail: string;
   userName?: string;
   businessName?: string;
@@ -15,10 +16,12 @@ type ContractSigningProps = {
   cityState?: string;
   planName?: string;
   planPrice?: string;
+  contractDurationMonths?: number;
   masonicAffiliation?: string;
 };
 
 export default function ContractSigningClient({
+  businessId = 'business-draft-1',
   userEmail,
   userName = 'Empresário Fraterno',
   businessName = 'Comandos - Terceirização e Segurança Eletrônica',
@@ -26,6 +29,7 @@ export default function ContractSigningClient({
   cityState = 'São Paulo / SP',
   planName = 'Plano Compasso (Anual)',
   planPrice = 'R$ 1.788,00 / ano (ou 12x de R$ 149,00 sem juros)',
+  contractDurationMonths,
   masonicAffiliation = 'Loja Maçônica de Origem Verificada',
 }: ContractSigningProps) {
   const router = useRouter();
@@ -54,7 +58,15 @@ export default function ContractSigningClient({
       ((planName || '').toLowerCase().includes('acacia') && (planName || '').toLowerCase().includes('pedra')) ||
       (planName || '').toLowerCase().includes('bienal') ||
       (planName || '').toLowerCase().includes('2 anos');
-    const vigenciaExtenso = isBiennialOrPedra ? '24 (vinte e quatro) meses (dois anos)' : '12 (doze) meses';
+    const vigenciaExtenso = contractDurationMonths && contractDurationMonths > 0
+      ? contractDurationMonths === 24
+        ? '24 (vinte e quatro) meses (dois anos)'
+        : contractDurationMonths === 12
+          ? '12 (doze) meses'
+          : `${contractDurationMonths} meses`
+      : isBiennialOrPedra
+        ? '24 (vinte e quatro) meses (dois anos)'
+        : '12 (doze) meses';
 
     return `
 ================================================================================
@@ -104,7 +116,7 @@ Hash de Integridade do Contrato: [PENDENTE DE ASSINATURA]
     try {
       // Dispara Server Action real com gravação de snapshot congelado no Supabase
       const res = await saveAndAcceptContractSnapshotAction({
-        businessId: 'business-draft-1',
+        businessId,
         renderedText: contractText,
         version: contractVersion,
       });

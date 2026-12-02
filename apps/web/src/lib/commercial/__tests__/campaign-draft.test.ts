@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createCampaignDraftAction, updateCampaignStatusAdminAction } from '@/app/actions/commercial-campaigns';
+import { createCampaignDraftAction, publishCampaignDraftAction, updateCampaignStatusAdminAction } from '@/app/actions/commercial-campaigns';
 
 const { admin, client, rpc, insert, from } = vi.hoisted(() => ({
   admin: vi.fn(), client: vi.fn(), rpc: vi.fn(), insert: vi.fn(), from: vi.fn(),
@@ -34,6 +34,36 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('criação administrativa de campanhas', () => {
+  it('publica um rascunho no canal escolhido com proteção contra edição concorrente', async () => {
+    const id = '1150cf2f-82e5-41bd-b5f2-06f49d885dce';
+    const updatedAt = new Date().toISOString();
+    const query = {
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      gt: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({
+          data: {
+            starts_at: updatedAt, ends_at: '2099-01-01', updated_at: updatedAt,
+            pay_in_full_cents: 10000, installment_total_cents: 12000, max_redemptions: 10, redeemed_count: 0,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({ data: { id }, error: null }),
+    };
+    const update = vi.fn().mockReturnValue(query);
+    from.mockReturnValue({ select: vi.fn().mockReturnValue(query), update });
+    const data = new FormData();
+    data.set('draftId', id);
+    data.set('visibility', 'private_link');
+
+    expect(await publishCampaignDraftAction({ success: false, message: '' }, data)).toMatchObject({ success: true });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: 'active', visibility: 'private_link' }));
+    expect(query.eq).toHaveBeenCalledWith('updated_at', updatedAt);
+    expect(query.neq).toHaveBeenCalledWith('code', 'PEDRA_FUNDAMENTAL');
+  });
+
   it('edita apenas um rascunho geral do tenant atual', async () => {
     const id = '1150cf2f-82e5-41bd-b5f2-06f49d885dce';
     const data = form();

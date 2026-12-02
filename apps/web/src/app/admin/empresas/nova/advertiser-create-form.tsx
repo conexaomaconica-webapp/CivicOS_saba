@@ -19,6 +19,8 @@ import { createAdminAdvertiserAction } from '@/lib/admin/admin-advertiser-create
 import { createAdminBusinessCategoryAction } from '@/lib/admin/admin-businesses-service';
 import { formatCpfCnpj, formatPhone } from '@/lib/onboarding/onboarding-validation';
 import { getCommercialPlanName } from '@/lib/admin/approval-display';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 
 interface Option { id: string; name: string }
 interface PlanOption { code: string; title: string }
@@ -31,6 +33,7 @@ export default function AdvertiserCreateForm({
   pedraFundamentalQuota = 50,
   pedraCampaignConfigured = true,
   pedraCampaignOpen = true,
+  generalCampaigns = [],
 }: {
   tenantId: string;
   categories: Option[];
@@ -39,6 +42,7 @@ export default function AdvertiserCreateForm({
   pedraFundamentalQuota?: number;
   pedraCampaignConfigured?: boolean;
   pedraCampaignOpen?: boolean;
+  generalCampaigns?: PublicCampaignOffer[];
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -46,6 +50,7 @@ export default function AdvertiserCreateForm({
   const [showPassword, setShowPassword] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<string>('');
   const [paymentCondition, setPaymentCondition] = useState<'avista_1200' | 'parcelado_4x325'>('avista_1200');
+  const [generalPaymentCondition, setGeneralPaymentCondition] = useState<'avista' | 'parcelado'>('avista');
   const [cnpjCpf, setCnpjCpf] = useState('');
   const [phone, setPhone] = useState('');
   const [categories, setCategories] = useState<Option[]>(initialCategories);
@@ -81,6 +86,9 @@ export default function AdvertiserCreateForm({
   }
 
   const isPromoPlan = selectedPlan === 'acacia_pedra_fundamental';
+  const selectedGeneralCampaign = selectedPlan.startsWith('campaign:')
+    ? generalCampaigns.find((c) => `campaign:${c.id}` === selectedPlan) ?? null
+    : null;
   const remainingPromoSpots = Math.max(0, pedraFundamentalQuota - pedraFundamentalCount);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -106,9 +114,14 @@ export default function AdvertiserCreateForm({
       cnpj: cnpjCpf || String(data.get('cnpj') ?? ''),
       phone: phone || String(data.get('phone') ?? ''),
       categoryId: String(data.get('categoryId') ?? ''),
-      planCode: selectedPlan,
-      paymentCondition: isPromoPlan ? paymentCondition : undefined,
-      closingNotes: isPromoPlan ? String(data.get('closingNotes') ?? '') : undefined,
+      planCode: selectedGeneralCampaign ? selectedGeneralCampaign.planCode : selectedPlan,
+      campaignId: selectedGeneralCampaign ? selectedGeneralCampaign.id : undefined,
+      paymentCondition: isPromoPlan
+        ? paymentCondition
+        : selectedGeneralCampaign
+          ? generalPaymentCondition
+          : undefined,
+      closingNotes: isPromoPlan || selectedGeneralCampaign ? String(data.get('closingNotes') ?? '') : undefined,
     });
 
     if (!result.success || !result.businessId) {
@@ -289,9 +302,106 @@ export default function AdvertiserCreateForm({
                   Plano Acácia — Promoção 2 anos + Pedra Fundamental
                 </option>
               )}
+              {generalCampaigns.map((camp) => (
+                <option key={camp.id} value={`campaign:${camp.id}`} className="font-bold text-[#3B0B14]">
+                  {getCommercialPlanName(camp.planCode)} — Campanha: {camp.name}
+                </option>
+              ))}
             </select>
           </label>
         </div>
+
+        {/* Card de Campanha Promocional Geral Vigente */}
+        {selectedGeneralCampaign && (
+          <div className="mt-4 rounded-xl border border-amber-900/30 bg-gradient-to-br from-[#faf6ed] to-[#f4ebe1] p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-900/15 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#3B0B14] text-[#C9A227]">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-[#3B0B14]">{selectedGeneralCampaign.name}</h3>
+                  <p className="text-xs text-amber-950/80">
+                    {getCommercialPlanName(selectedGeneralCampaign.planCode)} · Vigência de {selectedGeneralCampaign.contractDurationMonths} meses
+                  </p>
+                </div>
+              </div>
+              {selectedGeneralCampaign.maxRedemptions !== null && (
+                <div className="flex items-center gap-2 self-start sm:self-auto bg-white/80 border border-amber-900/20 px-3 py-1.5 rounded-lg text-xs">
+                  <Award className="h-4 w-4 text-[#C9A227]" />
+                  <span className="font-semibold text-stone-700">
+                    <strong className="text-[#3B0B14]">{selectedGeneralCampaign.redeemedCount}</strong> de {selectedGeneralCampaign.maxRedemptions} vagas
+                  </span>
+                  <span className="text-amber-800 font-bold">({selectedGeneralCampaign.remainingSlots ?? 0} restantes)</span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  generalPaymentCondition === 'avista'
+                    ? 'border-[#3B0B14] bg-[#3B0B14]/5 ring-1 ring-[#3B0B14]'
+                    : 'border-stone-200 bg-white hover:border-amber-900/30'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="generalPaymentConditionRadio"
+                  value="avista"
+                  checked={generalPaymentCondition === 'avista'}
+                  onChange={() => setGeneralPaymentCondition('avista')}
+                  className="mt-0.5 text-[#3B0B14] focus:ring-[#3B0B14]"
+                />
+                <div>
+                  <span className="text-xs font-bold text-stone-900 block">À vista (PIX / Boleto)</span>
+                  <span className="text-sm font-extrabold text-[#3B0B14] block mt-0.5">
+                    {formatCentsToReais(selectedGeneralCampaign.payInFullCents)}
+                  </span>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  generalPaymentCondition === 'parcelado'
+                    ? 'border-[#3B0B14] bg-[#3B0B14]/5 ring-1 ring-[#3B0B14]'
+                    : 'border-stone-200 bg-white hover:border-amber-900/30'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="generalPaymentConditionRadio"
+                  value="parcelado"
+                  checked={generalPaymentCondition === 'parcelado'}
+                  onChange={() => setGeneralPaymentCondition('parcelado')}
+                  className="mt-0.5 text-[#3B0B14] focus:ring-[#3B0B14]"
+                />
+                <div>
+                  <span className="text-xs font-bold text-stone-900 block">
+                    Parcelado em até {selectedGeneralCampaign.installmentsMax}x
+                  </span>
+                  <span className="text-sm font-extrabold text-[#3B0B14] block mt-0.5">
+                    {selectedGeneralCampaign.installmentsMax}x de{' '}
+                    {formatCentsToReais(Math.round(selectedGeneralCampaign.installmentTotalCents / selectedGeneralCampaign.installmentsMax))}
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    Total de {formatCentsToReais(selectedGeneralCampaign.installmentTotalCents)}
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <div className="pt-1">
+              <label className="block text-xs font-bold text-stone-800 mb-1">Notas do fechamento (opcional):</label>
+              <input
+                type="text"
+                name="closingNotes"
+                placeholder="Ex: Fechamento em campanha promocional"
+                className="w-full rounded-lg border border-amber-900/20 bg-white px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:border-[#3B0B14] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Card Exclusivo da Promoção de Lançamento (50 Primeiros Anunciantes) */}
         {isPromoPlan && (

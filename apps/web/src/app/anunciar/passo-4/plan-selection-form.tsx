@@ -4,21 +4,36 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, ArrowRight, Loader2 } from 'lucide-react';
 import { saveStepDataAction } from '@/lib/onboarding/onboarding-server-state';
-import { CommercialPlan, CANONICAL_PLANS } from '@/lib/billing/plans-service';
-import { ADVERTISE_PLAN_COOKIE_NAME } from '@/lib/billing/advertise-landing';
+import { CommercialPlan, CANONICAL_PLANS, formatCentsToReais } from '@/lib/billing/plans-service';
+import { ADVERTISE_CAMPAIGN_COOKIE_NAME, ADVERTISE_PLAN_COOKIE_NAME } from '@/lib/billing/advertise-landing';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 
 export interface PlanSelectionFormProps {
   businessId: string;
   plans: CommercialPlan[];
   initialPlanTier?: 'bronze' | 'prata' | 'ouro';
+  publicCampaigns?: PublicCampaignOffer[];
+  initialCampaignId?: string | null;
 }
 
-export default function PlanSelectionForm({ businessId, plans, initialPlanTier = 'ouro' }: PlanSelectionFormProps) {
+export default function PlanSelectionForm({
+  businessId,
+  plans,
+  initialPlanTier = 'ouro',
+  publicCampaigns = [],
+  initialCampaignId = null,
+}: PlanSelectionFormProps) {
   const router = useRouter();
 
   const [selectedPlanTier, setSelectedPlanTier] = useState<string>(initialPlanTier);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(initialCampaignId);
+  const [paymentCondition, setPaymentCondition] = useState<'avista' | 'parcelado'>('avista');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const selectedCampaign = selectedCampaignId
+    ? publicCampaigns.find((c) => c.id === selectedCampaignId) ?? null
+    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,12 +45,15 @@ export default function PlanSelectionForm({ businessId, plans, initialPlanTier =
         step: 4,
         businessId,
         data: {
-          planCode: selectedPlanTier,
+          planCode: selectedCampaign ? selectedCampaign.planCode : selectedPlanTier,
+          campaignId: selectedCampaign ? selectedCampaign.id : null,
+          paymentCondition: selectedCampaign ? paymentCondition : undefined,
         },
       });
 
       if (res.success) {
         document.cookie = `${ADVERTISE_PLAN_COOKIE_NAME}=; Path=/anunciar; Max-Age=0; SameSite=Lax`;
+        document.cookie = `${ADVERTISE_CAMPAIGN_COOKIE_NAME}=; Path=/anunciar; Max-Age=0; SameSite=Lax`;
         router.push('/anunciar/passo-5');
       } else {
         setErrorMsg(res.message || 'Falha ao selecionar plano.');
@@ -57,9 +75,81 @@ export default function PlanSelectionForm({ businessId, plans, initialPlanTier =
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6 text-left">
+      {publicCampaigns.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#C9A227]">
+            Oferta Promocional Disponível
+          </p>
+          <div className="grid grid-cols-1 gap-3">
+            {publicCampaigns.map((camp) => {
+              const isCampSelected = selectedCampaignId === camp.id;
+              return (
+                <div
+                  key={camp.id}
+                  onClick={() => setSelectedCampaignId(isCampSelected ? null : camp.id)}
+                  className={`p-4 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                    isCampSelected
+                      ? 'bg-[#3B0B14] border-[#C9A227] ring-1 ring-[#C9A227]'
+                      : 'bg-stone-900/60 border-stone-800 hover:border-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-sm font-bold text-white block">{camp.name}</span>
+                      <span className="text-xs text-[#C9A227]">
+                        Plano {camp.planCode.toUpperCase()} · Vigência {camp.contractDurationMonths} meses
+                        {camp.remainingSlots !== null ? ` · ${camp.remainingSlots} vaga(s)` : ''}
+                      </span>
+                    </div>
+                    <span
+                      className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                        isCampSelected ? 'border-[#C9A227] bg-[#C9A227] text-[#1f0509]' : 'border-stone-700 bg-stone-800'
+                      }`}
+                    >
+                      {isCampSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-300">
+                    À vista no PIX: <strong>{formatCentsToReais(camp.payInFullCents)}</strong> · Parcelado:{' '}
+                    <strong>
+                      {camp.installmentsMax}x de {formatCentsToReais(Math.round(camp.installmentTotalCents / Math.max(1, camp.installmentsMax)))}
+                    </strong>{' '}
+                    ({formatCentsToReais(camp.installmentTotalCents)})
+                  </p>
+                  {isCampSelected && (
+                    <div className="pt-2 flex flex-wrap gap-3 text-xs" onClick={(e) => e.stopPropagation()}>
+                      <label className="inline-flex items-center gap-1.5 text-stone-200 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="publicCampaignCond"
+                          checked={paymentCondition === 'avista'}
+                          onChange={() => setPaymentCondition('avista')}
+                        />
+                        <span>À vista ({formatCentsToReais(camp.payInFullCents)})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-stone-200 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="publicCampaignCond"
+                          checked={paymentCondition === 'parcelado'}
+                          onChange={() => setPaymentCondition('parcelado')}
+                        />
+                        <span>
+                          Parcelado ({camp.installmentsMax}x de {formatCentsToReais(Math.round(camp.installmentTotalCents / Math.max(1, camp.installmentsMax)))})
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {planList.map((plan) => {
-          const isSelected = selectedPlanTier === plan.tier;
+          const isSelected = !selectedCampaignId && selectedPlanTier === plan.tier;
           const isOuro = plan.tier === 'ouro';
           const priceFormatted = (plan.annualPriceCents / 100).toLocaleString('pt-BR', {
             style: 'currency',
@@ -69,7 +159,10 @@ export default function PlanSelectionForm({ businessId, plans, initialPlanTier =
           return (
             <div
               key={plan.tier}
-              onClick={() => setSelectedPlanTier(plan.tier)}
+              onClick={() => {
+                setSelectedCampaignId(null);
+                setSelectedPlanTier(plan.tier);
+              }}
               className={`p-5 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 relative ${
                 isSelected
                   ? 'bg-[#3B0B14] border-[#C9A227] shadow-xl ring-1 ring-[#C9A227]'

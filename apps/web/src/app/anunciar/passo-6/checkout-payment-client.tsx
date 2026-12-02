@@ -77,12 +77,12 @@ export default function CheckoutPaymentClient({
   // Carrega regras do plano no servidor
   useEffect(() => {
     async function loadRules() {
-      const rules = await getPlanPaymentRulesAction(planCode);
+      const rules = await getPlanPaymentRulesAction(planCode, businessId);
       setPlanRules(rules);
       void generatePix(rules);
     }
     void loadRules();
-  }, [planCode]);
+  }, [planCode, businessId]);
 
   // Função para gerar PIX via Server Action
   const generatePix = async (rules?: PlanPaymentRules) => {

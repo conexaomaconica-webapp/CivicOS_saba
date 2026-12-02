@@ -18,6 +18,33 @@ export interface PublicAdvertisePlan {
 }
 
 export const ADVERTISE_PLAN_COOKIE_NAME = 'cm_advertise_plan';
+export const ADVERTISE_CAMPAIGN_COOKIE_NAME = 'cm_advertise_campaign';
+
+const UUID_RE = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export function normalizeSelectedCampaignId(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const clean = raw.trim();
+  return UUID_RE.test(clean) ? clean : null;
+}
+
+export function encodeScopedCampaignCookie(tenantId: string | null | undefined, campaignId: string): string {
+  const scope = (tenantId ?? 'default').trim() || 'default';
+  return `${scope}:${campaignId}`;
+}
+
+export function decodeScopedCampaignCookie(
+  rawCookie: string | null | undefined,
+  tenantId: string | null | undefined,
+): string | null {
+  if (!rawCookie || typeof rawCookie !== 'string') return null;
+  const expectedScope = (tenantId ?? 'default').trim() || 'default';
+  const parts = rawCookie.trim().split(':');
+  if (parts.length !== 2) return null;
+  const [scope, campaignRaw] = parts;
+  if (scope !== expectedScope) return null;
+  return normalizeSelectedCampaignId(campaignRaw);
+}
 
 export const ALLOWED_ATTRIBUTION_PARAMS = [
   'ref',
@@ -136,10 +163,15 @@ export function toPublicAdvertisePlan(plan: CommercialPlan): PublicAdvertisePlan
 export function buildOnboardingEntryUrl(
   planTier: CanonicalPlanTier | null,
   rawSearchParams?: Record<string, string | string[] | undefined>,
+  campaignId?: string | null,
 ): string {
   const params = new URLSearchParams();
   if (planTier) {
     params.set('plan', toPublicPlanSlug(planTier));
+  }
+  const cleanCampaignId = normalizeSelectedCampaignId(campaignId);
+  if (cleanCampaignId) {
+    params.set('campaign', cleanCampaignId);
   }
 
   const allowed = pickAllowedAttributionParams(rawSearchParams);

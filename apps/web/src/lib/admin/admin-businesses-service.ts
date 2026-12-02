@@ -13,6 +13,7 @@ import { assertPlatformAdminAccess } from './admin-auth-helper';
 import { geocodeBrazilianAddress, geocodeBrazilianAddressWithTrace, isValidBrazilianCoordinate, parseAddressLine, type GeocodePrecision, type GeocodeTraceStep } from '@/lib/geo/geocode';
 import { isAllowedMapsLink, parseCoordinatesText, parseGoogleUrl } from '@/lib/geo/maps-link';
 import { resolveCanonicalAdminTenant } from './admin-tenant-context';
+import { notifyTelegramPreviewApproved } from '@/lib/notifications/telegram-admin-notifier';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { resolveLogoUrl } from '@/lib/business/business-media-helpers';
@@ -588,6 +589,7 @@ export interface AdminBusiness360DTO {
     secondary_category_ids?: string[];
     secondary_categories?: Array<{ id: string; name: string }>;
     description?: string;
+    search_keywords?: string;
     city: string;
     state: string;
     address?: string;
@@ -1882,6 +1884,7 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
         secondary_category_ids: secondaryCategories.map((c) => c.id),
         secondary_categories: secondaryCategories,
         description: b.description || undefined,
+        search_keywords: b.search_keywords || undefined,
         city: locationData.city || b.city || '',
         state: locationData.state || b.state || '',
         address: locationData.address || (b.street ? `${b.street}, ${b.number || ''}` : (b.address || undefined)),
@@ -2249,6 +2252,7 @@ export async function updateAdminBusinessDetailsAction(
     state?: string;
     description?: string;
     short_description?: string;
+    search_keywords?: string;
     logo_background_color?: string;
     category_id?: string;
     category?: string;
@@ -2334,6 +2338,9 @@ export async function updateAdminBusinessDetailsAction(
     }
     if (payload.address !== undefined) updateData.address = payload.address.trim();
     if (payload.description !== undefined) updateData.description = payload.description.trim();
+    if (payload.search_keywords !== undefined) {
+      updateData.search_keywords = payload.search_keywords.replace(/\s+/g, ' ').trim().slice(0, 500) || null;
+    }
     let selectedCategory: { id: string; name: string } | null = null;
     if (payload.category_id) {
       const categoryQuery = (supabase as any)
@@ -5483,7 +5490,7 @@ export async function approveBusinessByClientAction(params: {
   businessId: string;
   approverName?: string;
   notes?: string;
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; published?: boolean; publicationStatus?: string; error?: string }> {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -5496,12 +5503,19 @@ export async function approveBusinessByClientAction(params: {
 
     const { data: biz, error: bizError } = await (adminClient as any)
       .from('businesses')
-      .select('id, name, slug, tenant_id, publication_status')
+      .select('id, name, slug, tenant_id, publication_status, commercial_status, is_active')
       .eq('id', params.businessId)
       .single();
 
     if (bizError || !biz) {
       return { success: false, error: 'Empresa anunciante não localizada para confirmação.' };
+    }
+
+    if (biz.publication_status === 'rejected' || biz.publication_status === 'suspended') {
+      return {
+        success: false,
+        error: 'Este cadastro está suspenso ou rejeitado e não pode ser publicado automaticamente pelo link de prévia.',
+      };
     }
 
     const nowIso = new Date().toISOString();
@@ -5533,22 +5547,72 @@ export async function approveBusinessByClientAction(params: {
         .throwOnError(),
     ]);
 
-    // 2. Registra na trilha de auditoria formal (admin_audit_logs)
-    await (adminClient as any).from('admin_audit_logs').insert({
-      tenant_id: biz.tenant_id,
-      entity_type: 'business',
-      entity_id: biz.id,
-      action: 'CLIENT_PREVIEW_APPROVAL',
-      reason: `Aprovação confirmada via link de pré-visualização por "${approver}". ${notes ? `Obs: ${notes}` : ''}`,
-      before_value: { publication_status: biz.publication_status },
-      after_value: { client_approved: true, client_approved_at: nowIso },
-      actor_id: 'client_preview_link',
-    });
+    // 2. Publica automaticamente no Guia ao autorizar pelo preview (preservando a opção manual no Prontuário 360)
+    const shouldPublish = biz.publication_status !== 'published' || biz.is_active === false;
+    if (shouldPublish) {
+      const { error: publishErr } = await (adminClient as any)
+        .from('businesses')
+        .update({
+          publication_status: 'published',
+          commercial_status: 'publicado',
+          is_active: true,
+          updated_at: nowIso,
+        })
+        .eq('id', biz.id)
+        .eq('tenant_id', biz.tenant_id);
+
+      if (publishErr) {
+        return {
+          success: false,
+          error: `Aprovação registrada, mas não foi possível publicar automaticamente (${publishErr.message}).`,
+        };
+      }
+    }
+
+    // 3. Registra na trilha de auditoria formal (admin_audit_logs)
+    try {
+      await (adminClient as any).from('admin_audit_logs').insert({
+        tenant_id: biz.tenant_id,
+        entity_type: 'business',
+        entity_id: biz.id,
+        action: shouldPublish ? 'CLIENT_PREVIEW_APPROVAL_AND_PUBLISH' : 'CLIENT_PREVIEW_APPROVAL',
+        reason: shouldPublish
+          ? `Aprovação e publicação automática confirmadas via link de pré-visualização por "${approver}". ${notes ? `Obs: ${notes}` : ''}`
+          : `Aprovação confirmada via link de pré-visualização por "${approver}". ${notes ? `Obs: ${notes}` : ''}`,
+        before_value: {
+          publication_status: biz.publication_status,
+          commercial_status: biz.commercial_status,
+          is_active: biz.is_active,
+        },
+        after_value: {
+          client_approved: true,
+          client_approved_at: nowIso,
+          publication_status: 'published',
+          commercial_status: 'publicado',
+          is_active: true,
+        },
+        actor_id: 'client_preview_link',
+      });
+    } catch (_auditErr) {}
 
     revalidatePath(`/admin/empresas/${biz.id}`);
+    revalidatePath('/admin/empresas');
+    revalidatePath('/admin/aprovacoes');
+    revalidatePath('/guia');
+    revalidatePath('/guia/empresas');
+    revalidatePath('/guia/beneficios');
     if (biz.slug) revalidatePath(`/guia/${biz.slug}`);
 
-    return { success: true };
+    await notifyTelegramPreviewApproved({
+      businessId: biz.id,
+      businessName: biz.name || 'Empresa',
+      slug: biz.slug,
+      approverName: approver,
+      notes,
+      autoPublished: true,
+    });
+
+    return { success: true, published: true, publicationStatus: 'published' };
   } catch (err: any) {
     return { success: false, error: err.message || 'Erro ao registrar aprovação do cliente.' };
   }

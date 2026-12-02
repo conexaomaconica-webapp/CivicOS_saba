@@ -16,6 +16,8 @@ import {
 import {
   PEDRA_FUNDAMENTAL_CAMPAIGN_CODE,
   validateCampaignEnrollment,
+  validateGeneralCampaignForChannel,
+  type CampaignVisibility,
 } from '@/lib/commercial/campaign-availability-service';
 
 function validateAdminDocument(document: string): string | null {
@@ -40,7 +42,9 @@ export interface CreateAdminAdvertiserInput {
   phone: string;
   categoryId: string;
   planCode: string;
-  paymentCondition?: 'avista_1200' | 'parcelado_4x325' | string;
+  campaignId?: string | null;
+  expectedCampaignVisibility?: CampaignVisibility;
+  paymentCondition?: 'avista_1200' | 'parcelado_4x325' | 'avista' | 'parcelado' | string;
   closingNotes?: string;
 }
 
@@ -49,6 +53,7 @@ export interface CreateAdminAdvertiserResult {
   businessId?: string;
   temporaryPasswordCreated?: boolean;
   isLaunchPromo?: boolean;
+  campaignId?: string;
   error?: string;
 }
 
@@ -72,9 +77,13 @@ export async function createAdminAdvertiserAction(
     const phone = input.phone.trim();
     const categoryId = input.categoryId.trim();
 
-    // Reconhece a condição especial de lançamento dos 50 primeiros anunciantes
+    // Reconhece a condição especial de lançamento dos 50 primeiros anunciantes ou campanha geral vinculada
     const rawPlanCode = input.planCode.trim().toLowerCase();
     const isLaunchPromo = rawPlanCode === 'acacia_pedra_fundamental';
+    const campaignId = input.campaignId?.trim() || (rawPlanCode.startsWith('campaign:') ? input.planCode.trim().slice('campaign:'.length) : null);
+    if (isLaunchPromo && campaignId) {
+      return { success: false, error: 'Não é possível combinar Pedra Fundamental com outra campanha.' };
+    }
     if (isLaunchPromo && !canWriteCampaignControls()) {
       return { success: false, error: 'Novas adesões à Pedra Fundamental estão indisponíveis. Selecione o Plano Acácia regular.' };
     }
@@ -89,7 +98,7 @@ export async function createAdminAdvertiserAction(
       acacia: 'acacia',
       acacia_pedra_fundamental: 'acacia',
     };
-    const planCode = CANONICAL_PLAN_MAP[rawPlanCode] || rawPlanCode;
+    let planCode = CANONICAL_PLAN_MAP[rawPlanCode] || rawPlanCode;
 
     const validationError = validateName(responsibleName)
       ?? validateEmail(responsibleEmail)
@@ -119,7 +128,8 @@ export async function createAdminAdvertiserAction(
     if (!plan && !['esquadro', 'compasso', 'acacia'].includes(planCode)) {
       return { success: false, error: 'Plano não disponível.' };
     }
-    if (duplicate && (!isLaunchPromo || duplicate.publication_status !== 'draft' || duplicate.commercial_status !== 'pre_cadastro' || duplicate.plan_tier !== 'acacia')) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
+    if (duplicate && (!isLaunchPromo && !campaignId || duplicate.publication_status !== 'draft' || duplicate.commercial_status !== 'pre_cadastro')) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
+    if (duplicate && isLaunchPromo && duplicate.plan_tier !== 'acacia') return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
 
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -134,9 +144,23 @@ export async function createAdminAdvertiserAction(
       return { success: false, error: 'Novas adesões promocionais temporariamente indisponíveis.' };
     }
 
-    const condition = input.paymentCondition ?? 'avista_1200';
+    const condition = input.paymentCondition ?? (campaignId ? 'avista' : 'avista_1200');
     if (isLaunchPromo && !['avista_1200','parcelado_4x325'].includes(condition)) {
       return { success: false, error: 'Condição de campanha inválida.' };
+    }
+    if (campaignId && !['avista', 'parcelado'].includes(condition)) {
+      return { success: false, error: 'Condição de pagamento da campanha inválida.' };
+    }
+    if (campaignId) {
+      const check = await validateGeneralCampaignForChannel(adminClient, {
+        tenantId,
+        campaignId,
+        expectedVisibility: input.expectedCampaignVisibility,
+      });
+      if (!check.allowed || !check.campaign) {
+        return { success: false, error: check.error || 'Campanha promocional indisponível.' };
+      }
+      planCode = CANONICAL_PLAN_MAP[check.campaign.planCode.toLowerCase()] || check.campaign.planCode;
     }
     if (duplicate) {
       const previous = await adminClient.auth.admin.getUserById(duplicate.owner_id);
@@ -257,9 +281,22 @@ export async function createAdminAdvertiserAction(
         // novamente pelo mesmo ID se a resposta transacional for perdida.
         return { success: false, error: 'Adesão não confirmada. O cadastro ficou em rascunho. Confira a disponibilidade e tente novamente com o mesmo documento e e-mail.' };
       }
+    } else if (campaignId) {
+      const { error } = await (adminClient as any).rpc('finalize_general_campaign_signup', {
+        p_tenant_id: tenantId,
+        p_business_id: business.id,
+        p_campaign_id: campaignId,
+        p_actor_id: admin.id,
+        p_condition: condition,
+        p_expected_visibility: input.expectedCampaignVisibility ?? null,
+        p_notes: input.closingNotes?.trim() || null,
+      });
+      if (error) {
+        return { success: false, error: 'Adesão à campanha não confirmada. Confira se a campanha ainda está ativa e com vagas disponíveis.' };
+      }
     }
 
-    if (!isLaunchPromo) await (adminClient as any).from('admin_audit_logs').insert({
+    if (!isLaunchPromo && !campaignId) await (adminClient as any).from('admin_audit_logs').insert({
       tenant_id: tenantId,
       actor_id: admin.id,
       entity_type: 'business',
@@ -284,8 +321,9 @@ export async function createAdminAdvertiserAction(
 
     revalidatePath('/admin/empresas');
     revalidatePath('/admin/aprovacoes');
+    revalidatePath('/admin/campanhas');
     revalidatePath(`/admin/empresas/${business.id}`);
-    return { success: true, businessId: business.id, temporaryPasswordCreated, isLaunchPromo };
+    return { success: true, businessId: business.id, temporaryPasswordCreated, isLaunchPromo, ...(campaignId ? { campaignId } : {}) };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Erro ao cadastrar anunciante.' };
   }

@@ -28,6 +28,8 @@ import {
   type InviteListItem,
 } from '@/lib/onboarding/signup-invite-service';
 import { buildInviteShareMessage } from '@/lib/onboarding/signup-invite-shared';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
+import type { PublicCampaignOffer } from '@/lib/commercial/campaign-availability-service';
 
 const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   sent: { text: 'Aguardando o cliente', cls: 'bg-amber-100 text-amber-900 border border-amber-300' },
@@ -38,9 +40,17 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
 
 const inputClass = 'w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3B0B14] focus:ring-2 focus:ring-[#3B0B14]/10';
 
-export default function InvitesClient({ initialItems, emailConfigured }: { initialItems: InviteListItem[]; emailConfigured: boolean }) {
+export default function InvitesClient({
+  initialItems,
+  emailConfigured,
+  privateCampaigns = [],
+}: {
+  initialItems: InviteListItem[];
+  emailConfigured: boolean;
+  privateCampaigns?: PublicCampaignOffer[];
+}) {
   const router = useRouter();
-  const [form, setForm] = useState({ invitedName: '', invitedEmail: '', note: '', expiresInDays: 15 });
+  const [form, setForm] = useState({ invitedName: '', invitedEmail: '', note: '', expiresInDays: 15, campaignId: '' });
   const [sendByEmail, setSendByEmail] = useState(true);
   const [emailNote, setEmailNote] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -198,7 +208,11 @@ export default function InvitesClient({ initialItems, emailConfigured }: { initi
     setEmailNote(null);
     setLink(null);
     setShareOverride(null);
-    const result = await createSignupInviteAction({ ...form, sendEmail: sendByEmail && Boolean(form.invitedEmail.trim()) });
+    const result = await createSignupInviteAction({
+      ...form,
+      campaignId: form.campaignId || null,
+      sendEmail: sendByEmail && Boolean(form.invitedEmail.trim()),
+    });
     setCreating(false);
     if (!result.success || !result.url) {
       setMessage({ type: 'error', text: result.error || 'Não foi possível criar o convite.' });
@@ -209,7 +223,7 @@ export default function InvitesClient({ initialItems, emailConfigured }: { initi
     if (result.emailStatus === 'sent') setEmailNote({ type: 'success', text: `E-mail enviado para ${form.invitedEmail.trim()}.` });
     else if (result.emailStatus === 'not_configured') setEmailNote({ type: 'error', text: 'O envio de e-mail não está configurado no servidor (RESEND_API_KEY e MAIL_FROM). Copie o link e envie manualmente.' });
     else if (result.emailStatus === 'failed') setEmailNote({ type: 'error', text: 'Não foi possível enviar o e-mail agora. Copie o link e envie manualmente.' });
-    setForm({ invitedName: '', invitedEmail: '', note: '', expiresInDays: form.expiresInDays });
+    setForm({ invitedName: '', invitedEmail: '', note: '', expiresInDays: form.expiresInDays, campaignId: '' });
     router.refresh();
   }
 
@@ -409,6 +423,23 @@ export default function InvitesClient({ initialItems, emailConfigured }: { initi
           <label className="space-y-1 text-xs font-bold text-stone-700 sm:col-span-3">Observação interna (opcional)
             <input className={inputClass} maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </label>
+          {privateCampaigns.length > 0 && (
+            <label className="space-y-1 text-xs font-bold text-stone-700 sm:col-span-3">
+              Campanha privada vinculada (opcional)
+              <select
+                className={inputClass}
+                value={form.campaignId}
+                onChange={(e) => setForm({ ...form, campaignId: e.target.value })}
+              >
+                <option value="">Sem campanha privada vinculada</option>
+                {privateCampaigns.map((camp) => (
+                  <option key={camp.id} value={camp.id}>
+                    {camp.name} · {formatCentsToReais(camp.payInFullCents)} à vista / {camp.installmentsMax}x ({camp.contractDurationMonths} meses)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <label className="flex items-start gap-2 text-xs text-stone-700">
           <input

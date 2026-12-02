@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { CheckCircle2, MessageCircle, Sparkles, Loader2, X, AlertCircle } from 'lucide-react';
 import { DEFAULT_SUPPORT_WHATSAPP } from '@/lib/directory/support-contact';
 import { approveBusinessByClientAction } from '@/lib/admin/admin-businesses-service';
@@ -24,7 +25,9 @@ export function BusinessPreviewApprovalBar({
   clientApprovedBy,
   supportWhatsapp = DEFAULT_SUPPORT_WHATSAPP,
 }: BusinessPreviewApprovalBarProps) {
+  const router = useRouter();
   const [isApproved, setIsApproved] = useState(initialApproved);
+  const [currentPubStatus, setCurrentPubStatus] = useState(publicationStatus);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [approverName, setApproverName] = useState('');
   const [notes, setNotes] = useState('');
@@ -42,7 +45,11 @@ export function BusinessPreviewApprovalBar({
 
       if (res.success) {
         setIsApproved(true);
+        if (res.published || res.publicationStatus === 'published') {
+          setCurrentPubStatus('published');
+        }
         setShowConfirmModal(false);
+        router.refresh();
       } else {
         setErrorMessage(res.error || 'Não foi possível registrar a aprovação. Tente novamente.');
       }
@@ -101,7 +108,8 @@ export function BusinessPreviewApprovalBar({
               <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 font-bold text-xs">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  {clientApprovedBy ? `Aprovado por ${clientApprovedBy}!` : 'Aprovação confirmada!'} Publicação em processo.
+                  {clientApprovedBy ? `Aprovado por ${clientApprovedBy}!` : 'Aprovação confirmada!'}{' '}
+                  {currentPubStatus === 'published' ? 'Página publicada no Guia.' : 'Publicação em processo.'}
                 </span>
                 {clientApprovedAt && (
                   <span className="text-[10px] text-emerald-400/80 font-mono hidden sm:inline">
@@ -133,7 +141,7 @@ export function BusinessPreviewApprovalBar({
             )}
 
             <span className="px-2.5 py-0.5 rounded-full bg-black/40 border border-white/10 text-stone-300 text-[11px] font-mono hidden lg:inline-block">
-              {publicationStatus === 'published' ? 'Publicada' : 'Rascunho'}
+              {currentPubStatus === 'published' ? 'Publicada' : 'Rascunho'}
             </span>
           </div>
         </div>
@@ -173,7 +181,7 @@ export function BusinessPreviewApprovalBar({
             </div>
 
             <p className="text-xs text-stone-300 leading-relaxed">
-              Ao confirmar a aprovação, você atesta que revisou os dados cadastrais, apresentação, serviços e imagens da empresa. A equipe administrativa receberá a notificação imediata para a publicação definitiva no portal.
+              Ao confirmar a aprovação, você atesta que revisou os dados cadastrais, apresentação, serviços e imagens da empresa. Sua página será publicada oficialmente no Guia da Conexão Maçônica imediatamente.
             </p>
 
             <div className="space-y-3 text-xs">

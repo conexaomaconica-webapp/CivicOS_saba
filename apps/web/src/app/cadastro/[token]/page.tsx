@@ -59,6 +59,7 @@ export default async function SignupInvitePage({ params }: PageProps) {
       invitedEmail={invite.invitedEmail}
       categories={invite.categories ?? []}
       pedraFundamentalAvailable={Boolean(invite.pedraFundamentalAvailable)}
+      linkedCampaign={invite.linkedCampaign ?? null}
       brandName={brand.brandName}
       primaryColor={brand.primaryColor}
       logoSrc={brand.logoSrc}

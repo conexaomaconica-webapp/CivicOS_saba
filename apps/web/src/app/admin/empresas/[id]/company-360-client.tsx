@@ -171,6 +171,7 @@ export default function Company360Client({ initialData }: Props) {
   const [slug, setSlug] = useState(data.business.slug || '');
   const [legalName, setLegalName] = useState(data.business.legal_name || '');
   const [shortDescription, setShortDescription] = useState(data.business.short_description || '');
+  const [searchKeywords, setSearchKeywords] = useState((data.business as any).search_keywords || '');
   const [cnpjCpf, setCnpjCpf] = useState(formatCpfCnpj(data.business.cnpj_cpf || ''));
   const [phone, setPhone] = useState(formatPhone(data.business.phone || ''));
   const [whatsapp, setWhatsapp] = useState(formatPhone(data.business.whatsapp || ''));
@@ -1109,6 +1110,7 @@ export default function Company360Client({ initialData }: Props) {
         slug,
         legal_name: legalName,
         short_description: shortDescription,
+        search_keywords: searchKeywords,
         logo_background_color: data.business.logo_background_color,
         cnpj_cpf: cnpjCpf,
         phone,
@@ -2970,6 +2972,23 @@ export default function Company360Client({ initialData }: Props) {
                 />
                 <p className="mt-1 text-[10px] text-stone-500">
                   Exibido na 2ª linha do cabeçalho da página pública logo abaixo do nome, valorizando a especialidade ou ramo da empresa (Ex.: Nome: GB Gomes e Brasil | Complemento: Advocacia e consultoria especializada).
+                </p>
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block font-bold text-stone-800 mb-1">
+                  Palavras-chave para Busca Inteligente (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={searchKeywords}
+                  onChange={(e) => setSearchKeywords(e.target.value)}
+                  placeholder="Ex.: energia solar, placas fotovoltaicas, inversor, manutenção elétrica"
+                  maxLength={500}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
+                />
+                <p className="mt-1 text-[10px] text-stone-500">
+                  Separe termos por vírgula. Não aparece no perfil público, mas ajuda os usuários a encontrarem esta empresa na busca do site e dos aplicativos Android e iOS.
                 </p>
               </div>
 

@@ -135,7 +135,7 @@ export async function processPixCheckoutAction(payload: {
   });
 
   const planCode = (payload.planCode || 'prata').toLowerCase();
-  const rules = await getPlanPaymentRulesAction(planCode);
+  const rules = await getPlanPaymentRulesAction(planCode, payload.businessId);
   const pixAmountCents = rules.pixAmountCents;
 
   const { data: planVersion } = supabase
@@ -354,7 +354,7 @@ export async function processCreditCardCheckoutAction(payload: {
   });
 
   const planCode = (payload.planCode || 'prata').toLowerCase();
-  const rules = await getPlanPaymentRulesAction(planCode);
+  const rules = await getPlanPaymentRulesAction(planCode, payload.businessId);
 
   if (payload.installmentCount > rules.installmentsMax) {
     throw new Error(`INVALID_INSTALLMENT: O plano ${rules.planCode.toUpperCase()} permite no máximo ${rules.installmentsMax}x parcelas.`);
@@ -501,12 +501,42 @@ export async function processCreditCardCheckoutAction(payload: {
 /**
  * 4. OBTER REGRAS DE PAGAMENTO DO BANCO DE DADOS (FONTE CANÔNICA)
  */
-export async function getPlanPaymentRulesAction(planCode: string): Promise<PlanPaymentRules> {
+export async function getPlanPaymentRulesAction(planCode: string, businessId?: string): Promise<PlanPaymentRules> {
   const key = (planCode || 'prata').toLowerCase();
   const defaultRule = CANONICAL_PLAN_PAYMENT_RULES[key] || CANONICAL_PLAN_PAYMENT_RULES['prata']!;
 
   try {
     const supabase = await createServerSideClient();
+
+    if (businessId) {
+      const { data: terms } = await (supabase as any)
+        .from('business_commercial_terms')
+        .select('tenant_id, plan_code, amount_cents, installments_count, campaign_id, is_pedra_fundamental')
+        .eq('business_id', businessId)
+        .maybeSingle();
+
+      if (terms?.campaign_id && !terms.is_pedra_fundamental) {
+        const { data: camp } = await (supabase as any)
+          .from('commercial_campaigns')
+          .select('pay_in_full_cents, installment_total_cents, installments_max')
+          .eq('id', terms.campaign_id)
+          .eq('tenant_id', terms.tenant_id)
+          .maybeSingle();
+
+        if (camp) {
+          const maxInst = Math.max(1, Number(camp.installments_max) || 1);
+          return {
+            planCode: terms.plan_code || key,
+            amountCents: Number(camp.installment_total_cents ?? terms.amount_cents ?? defaultRule.amountCents),
+            pixAmountCents: Number(camp.pay_in_full_cents ?? terms.amount_cents ?? defaultRule.pixAmountCents),
+            paymentMethodsAllowed: ['pix', 'credit_card'],
+            installmentsMax: maxInst,
+            interestFreeInstallments: maxInst,
+          };
+        }
+      }
+    }
+
     const { data } = await (supabase as any)
       .from('plan_payment_rules')
       .select('*')

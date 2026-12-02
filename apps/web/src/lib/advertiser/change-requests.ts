@@ -1,4 +1,5 @@
 import type { ChangeEntity } from '@/lib/advertiser/review-policy';
+import { notifyTelegramChangeRequestPending } from '@/lib/notifications/telegram-admin-notifier';
 
 /**
  * Envia uma alteração para validação da plataforma (função do banco submit_business_change_request).
@@ -28,5 +29,25 @@ export async function submitBusinessChangeRequest(
     const friendly = raw.replace(/^[A-Z_]{3,}:\s*/, '').trim();
     return { ok: false, message: friendly && friendly.length < 200 ? friendly : 'Não foi possível enviar a alteração para análise.' };
   }
+  let businessName: string | null = null;
+  try {
+    const { data: biz } = await supabase
+      .from('businesses')
+      .select('name')
+      .eq('id', args.businessId)
+      .maybeSingle();
+    businessName = (biz as { name?: string } | null)?.name ?? null;
+  } catch {
+    businessName = null;
+  }
+
+  await notifyTelegramChangeRequestPending({
+    requestId: String(data),
+    businessId: args.businessId,
+    businessName,
+    entityType: args.entityType,
+    action: args.action,
+  });
+
   return { ok: true, id: String(data) };
 }
