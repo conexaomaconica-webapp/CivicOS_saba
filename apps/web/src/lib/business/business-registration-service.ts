@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database.types';
 import { validateName } from '@/lib/auth/validation';
-import { sanitizeCnpj, validateCnpj, validatePhone } from '@/lib/onboarding/onboarding-validation';
+import { sanitizeCnpj, validateCpfCnpj, validatePhone } from '@/lib/onboarding/onboarding-validation';
 
 // ---------------------------------------------------------------------------
 // ADV-002 (CRIT-VSC-003) — business draft creation + category lookup.
@@ -19,6 +19,7 @@ export interface BusinessDraftInput {
   tradingName: string;
   phone: string;
   categoryId: string;
+  categoryOther?: string;
 }
 
 export interface CreateBusinessResult {
@@ -40,17 +41,18 @@ export async function createBusinessDraft(
   const tradingName = input.tradingName.trim();
   const phone = input.phone.trim();
   const categoryId = input.categoryId.trim();
+  const categoryOther = (input.categoryOther || '').trim();
   const tenantId = input.tenantId.trim();
 
-  const cnpjError = validateCnpj(cnpj);
+  const cnpjError = !cnpj ? 'Informe o CPF ou CNPJ.' : validateCpfCnpj(cnpj);
   const legalNameError = validateName(legalName);
   const tradingNameError = validateName(tradingName);
   const phoneError = validatePhone(phone);
   if (cnpjError || legalNameError || tradingNameError || phoneError) {
     return { ok: false, error: cnpjError ?? legalNameError ?? tradingNameError ?? phoneError ?? 'Dados inválidos.' };
   }
-  if (!categoryId) {
-    return { ok: false, error: 'Selecione uma categoria.' };
+  if (!categoryId && !categoryOther) {
+    return { ok: false, error: 'Selecione uma categoria ou informe outra.' };
   }
   if (!tenantId) {
     return { ok: false, error: 'Identificador do tenant não resolvido. Entre em contato com o administrador.' };
@@ -63,20 +65,6 @@ export async function createBusinessDraft(
     return { ok: false, error: 'Sessão inválida. Entre novamente.' };
   }
 
-  // Duplicity check: one active CNPJ per tenant (CRIT-VSC-003).
-  const { data: existing, error: duplicateError } = await supabase
-    .from('businesses')
-    .select('id')
-    .eq('tenant_id', tenantId)
-    .eq('cnpj', cnpj)
-    .maybeSingle();
-  if (duplicateError) {
-    return { ok: false, error: duplicateError.message };
-  }
-  if (existing) {
-    return { ok: false, error: 'Este CNPJ já está cadastrado neste tenant.' };
-  }
-
   const { data, error } = await supabase
     .from('businesses')
     .insert({
@@ -85,7 +73,8 @@ export async function createBusinessDraft(
       name: tradingName,
       legal_name: legalName,
       cnpj,
-      category: categoryId,
+      cnpj_cpf: cnpj,
+      category: categoryId || categoryOther,
       phone,
       publication_status: 'draft',
       is_active: true,

@@ -74,6 +74,7 @@ export async function createAdvertiserOnboardingAccountAction(
     email,
     password,
     email_confirm: true,
+    app_metadata: input.tenantId ? { tenant_id: input.tenantId } : undefined,
     user_metadata: {
       name,
       phone,

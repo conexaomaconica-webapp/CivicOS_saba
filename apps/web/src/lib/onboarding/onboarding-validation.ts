@@ -74,6 +74,7 @@ export interface BusinessStepFields {
   tradingName: string;
   phone: string;
   categoryId: string;
+  categoryOther?: string;
 }
 
 export interface BusinessStepErrors {
@@ -203,7 +204,8 @@ export function validatePhone(phone: string): string | null {
 export function validateBusinessStep(fields: BusinessStepFields): BusinessStepErrors {
   const errors: BusinessStepErrors = {};
 
-  const cnpj = validateCnpj(fields.cnpj);
+  const docDigits = sanitizeCnpj(fields.cnpj);
+  const cnpj = !docDigits ? 'Informe o CPF ou CNPJ.' : validateCpfCnpj(docDigits);
   if (cnpj) errors.cnpj = cnpj;
 
   const legalName = validateName(fields.legalName);
@@ -215,8 +217,8 @@ export function validateBusinessStep(fields: BusinessStepFields): BusinessStepEr
   const phone = validatePhone(fields.phone);
   if (phone) errors.phone = phone;
 
-  if (!fields.categoryId) {
-    errors.categoryId = 'Selecione uma categoria.';
+  if (!fields.categoryId && !fields.categoryOther?.trim()) {
+    errors.categoryId = 'Selecione uma categoria ou informe outra.';
   }
 
   return errors;

@@ -75,7 +75,7 @@ describe('validateCnpj · ADV-002 (CRIT-VSC-003)', () => {
 });
 
 describe('createBusinessDraft · ADV-002', () => {
-  it('rejeita CNPJ inválido antes de consultar o banco', async () => {
+  it('rejeita documento inválido antes de consultar o banco', async () => {
     const supabase = makeSupabase({});
     const result = await createBusinessDraft(supabase, {
       tenantId: 'tenant-1',
@@ -86,23 +86,40 @@ describe('createBusinessDraft · ADV-002', () => {
       categoryId: 'cat-1',
     });
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('CNPJ');
+    expect(result.error).toContain('Documento');
   });
 
-  it('rejeita CNPJ duplicado no tenant (CRIT-VSC-003)', async () => {
+  it('permite cadastrar nova empresa mesmo com CPF ou CNPJ já cadastrado em outra empresa', async () => {
+    const insertBusiness = vi.fn(async () => ({ data: { id: 'biz-2' } }));
     const supabase = makeSupabase({
       findExisting: async () => ({ data: { id: 'existing' } }),
+      insertBusiness,
     });
     const result = await createBusinessDraft(supabase, {
       tenantId: 'tenant-1',
       cnpj: VALID_CNPJ,
-      legalName: 'Razão Social Ltda',
-      tradingName: 'Fantasia',
+      legalName: 'Razão Social Filial Ltda',
+      tradingName: 'Fantasia Filial',
       phone: '(11) 99999-0000',
       categoryId: 'cat-1',
     });
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain('já está cadastrado');
+    expect(result).toEqual({ ok: true, businessId: 'biz-2', error: null });
+    expect(insertBusiness).toHaveBeenCalled();
+  });
+
+  it('aceita CPF válido de 11 dígitos no cadastro da empresa', async () => {
+    const insertBusiness = vi.fn(async () => ({ data: { id: 'biz-cpf' } }));
+    const supabase = makeSupabase({ insertBusiness });
+    const result = await createBusinessDraft(supabase, {
+      tenantId: 'tenant-1',
+      cnpj: '529.982.247-25',
+      legalName: 'João da Silva Consultoria',
+      tradingName: 'Silva Consultoria',
+      phone: '(11) 99999-0000',
+      categoryId: 'cat-1',
+    });
+    expect(result).toEqual({ ok: true, businessId: 'biz-cpf', error: null });
+    expect(insertBusiness).toHaveBeenCalled();
   });
 
   it('cria o rascunho vinculando o usuário como titular', async () => {

@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ArrowRight, Loader2, Search } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { recordPasso2LgpdConsentAction } from './actions';
 import {
   validateBusinessStep,
   hasBusinessStepErrors,
-  formatCnpj,
+  formatCpfCnpj,
+  formatPhone,
   type BusinessStepErrors,
 } from '@/lib/onboarding/onboarding-validation';
 import { createBusinessDraft, type BusinessCategoryOption } from '@/lib/business/business-registration-service';
@@ -17,26 +20,9 @@ import { MasonicLinkAuthorizationModal } from '@/components/onboarding/MasonicLi
 import { trackGa } from '@/lib/analytics/ga';
 import { claimCommercialReferralAction } from '@/lib/commercial/referral-claim-service';
 
-const FIELD_ERROR_STYLE = {
-  marginTop: 'var(--space-1)',
-  fontSize: 'var(--text-xs)',
-  color: 'var(--color-error-500)',
-  fontWeight: 'var(--font-weight-medium)',
-} as const;
-
-const INPUT_STYLE = {
-  padding: 'var(--space-3)',
-  borderRadius: 'var(--radius-md)',
-  border: '1px solid var(--border-default)',
-  backgroundColor: 'var(--bg-tertiary)',
-  color: 'var(--text-primary)',
-  fontSize: 'var(--text-sm)',
-  outline: 'none',
-} as const;
-
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span style={FIELD_ERROR_STYLE}>{message}</span>;
+  return <span className="text-[11px] font-bold text-red-400 mt-1 block">{message}</span>;
 }
 
 export interface BusinessFormProps {
@@ -57,6 +43,9 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
   // O telefone informado no passo 1 já vale como contato da empresa (pode ser trocado aqui).
   const [phone, setPhone] = useState(responsibleDraft?.phone || '');
   const [categoryId, setCategoryId] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
+  const [otherCategory, setOtherCategory] = useState(false);
+  const [categoryOther, setCategoryOther] = useState('');
   const [isMasonicConnectionPublic, setIsMasonicConnectionPublic] = useState(true);
   const [errors, setErrors] = useState<BusinessStepErrors>({});
   const [loading, setLoading] = useState(false);
@@ -72,14 +61,45 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
 
   const isRepresentativeRole = responsibleDraft?.relationship === 'representative';
 
+  const filteredCategories = useMemo(() => {
+    const q = categorySearch
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    if (!q) return categories;
+    return categories.filter((c) =>
+      c.name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [categories, categorySearch]);
+
   const updateField = (field: keyof BusinessStepErrors, value: string) => {
-    const next = { cnpj, legalName, tradingName, phone, categoryId };
+    const next = {
+      cnpj,
+      legalName,
+      tradingName,
+      phone,
+      categoryId: otherCategory ? '' : categoryId,
+      categoryOther: otherCategory ? categoryOther : '',
+    };
     next[field] = value;
 
-    if (field === 'cnpj') setCnpj(formatCnpj(value));
+    if (field === 'cnpj') {
+      const formatted = formatCpfCnpj(value);
+      next.cnpj = formatted;
+      setCnpj(formatted);
+    }
     if (field === 'legalName') setLegalName(value);
     if (field === 'tradingName') setTradingName(value);
-    if (field === 'phone') setPhone(value);
+    if (field === 'phone') {
+      const formatted = formatPhone(value);
+      next.phone = formatted;
+      setPhone(formatted);
+    }
     if (field === 'categoryId') setCategoryId(value);
 
     const nextErrors = validateBusinessStep(next);
@@ -90,7 +110,17 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
     setLoading(true);
     setErrorMsg(null);
 
-    const nextErrors = validateBusinessStep({ cnpj, legalName, tradingName, phone, categoryId });
+    const effectiveCategoryId = otherCategory ? '' : categoryId;
+    const effectiveCategoryOther = otherCategory ? categoryOther.trim() : '';
+
+    const nextErrors = validateBusinessStep({
+      cnpj,
+      legalName,
+      tradingName,
+      phone,
+      categoryId: effectiveCategoryId,
+      categoryOther: effectiveCategoryOther,
+    });
     setErrors(nextErrors);
     if (hasBusinessStepErrors(nextErrors)) {
       setLoading(false);
@@ -109,28 +139,14 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
       return;
     }
 
-    // LGPD (CRIT-TRN-012): registra consentimento para dados sensíveis
+    // LGPD (CRIT-TRN-012): registra consentimento para dados sensíveis via Server Action (com fallback de tenant)
     const hasMasonicDeclaration =
       responsibleDraft?.masonic && responsibleDraft.masonic.status !== 'none';
     if (hasMasonicDeclaration) {
-      const { error: consentError } = await supabase.rpc('grant_sensitive_consent', {
-        p_purpose: 'masonic_affiliation_publication',
-        p_version: '1.0',
-      });
-      if (consentError) {
+      const lgpdResult = await recordPasso2LgpdConsentAction();
+      if (!lgpdResult.success) {
         setErrorMsg(
-          `Não foi possível registrar o consentimento LGPD: ${consentError.message}. Nenhum dado foi salvo.`,
-        );
-        setLoading(false);
-        return;
-      }
-      const { error: acceptanceError } = await supabase.rpc('accept_legal_doc', {
-        p_code: 'privacy_policy',
-        p_version: '1.0',
-      });
-      if (acceptanceError) {
-        setErrorMsg(
-          `Não foi possível registrar o aceite da Política de Privacidade: ${acceptanceError.message}.`,
+          lgpdResult.error || 'Não foi possível registrar o consentimento LGPD. Nenhum dado foi salvo.',
         );
         setLoading(false);
         return;
@@ -143,7 +159,8 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
       legalName,
       tradingName,
       phone,
-      categoryId,
+      categoryId: effectiveCategoryId,
+      categoryOther: effectiveCategoryOther,
     });
 
     if (result.ok) {
@@ -183,38 +200,18 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
       onSubmit={(e) => {
         void handleSubmit(e);
       }}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--space-4)',
-        padding: 'var(--space-5)',
-        backgroundColor: 'var(--bg-secondary)',
-        border: '1px solid var(--border-default)',
-        borderRadius: 'var(--radius-lg)',
-      }}
+      className="space-y-4 text-left"
     >
       {responsibleDraft && (
-        <div
-          style={{
-            padding: 'var(--space-3)',
-            backgroundColor: 'var(--bg-tertiary)',
-            border: '1px solid var(--border-default)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: 'var(--text-xs)',
-            color: 'var(--text-secondary)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-1)',
-          }}
-        >
+        <div className="p-3 bg-[#1f0509]/80 border border-[#C9A227]/25 rounded-2xl text-xs text-stone-300 flex flex-col gap-1">
           <span>
-            Responsável: <strong>{responsibleDraft.name}</strong> ·{' '}
+            Responsável: <strong className="text-white">{responsibleDraft.name}</strong> ·{' '}
             {responsibleDraft.relationship === 'owner' ? 'Proprietário / Sócio Diretor' : 'Representante / Procurador'}
           </span>
           {responsibleDraft.masonic && (
             <span>
               Vínculo maçônico:{' '}
-              <strong>
+              <strong className="text-[#C9A227]">
                 {MASONIC_STATUS_LABELS[responsibleDraft.masonic.status]}
                 {responsibleDraft.masonic.status === 'mason' &&
                   ` · ${responsibleDraft.masonic.isActive ? 'Ativo' : 'Inativo / pendente'}`}
@@ -227,22 +224,15 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
       {errorMsg && (
         <div
           role="alert"
-          style={{
-            padding: 'var(--space-3)',
-            backgroundColor: 'oklch(0.95 0.05 25 / 0.1)',
-            border: '1px solid var(--color-error-500)',
-            borderRadius: 'var(--radius-md)',
-            color: 'var(--color-error-500)',
-            fontSize: 'var(--text-sm)',
-          }}
+          className="p-3 bg-red-950/80 border border-red-500/50 rounded-xl text-red-200 text-xs font-semibold"
         >
           {errorMsg}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-        <label htmlFor="cnpj" style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-secondary)' }}>
-          CNPJ
+      <div className="space-y-1">
+        <label htmlFor="cnpj" className="block text-xs font-bold text-stone-200">
+          CNPJ ou CPF
         </label>
         <input
           id="cnpj"
@@ -250,15 +240,15 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
           inputMode="numeric"
           value={cnpj}
           onChange={(e) => updateField('cnpj', e.target.value)}
-          placeholder="00.000.000/0000-00"
-          style={INPUT_STYLE}
+          placeholder="000.000.000-00 ou 00.000.000/0000-00"
+          className="w-full px-3.5 py-2.5 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
         />
         <FieldError message={errors.cnpj} />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-        <label htmlFor="legal-name" style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-secondary)' }}>
-          Razão Social
+      <div className="space-y-1">
+        <label htmlFor="legal-name" className="block text-xs font-bold text-stone-200">
+          Razão Social (ou Nome Completo para CPF)
         </label>
         <input
           id="legal-name"
@@ -266,13 +256,13 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
           value={legalName}
           onChange={(e) => updateField('legalName', e.target.value)}
           placeholder="Razão social da empresa"
-          style={INPUT_STYLE}
+          className="w-full px-3.5 py-2.5 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
         />
         <FieldError message={errors.legalName} />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-        <label htmlFor="trading-name" style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-secondary)' }}>
+      <div className="space-y-1">
+        <label htmlFor="trading-name" className="block text-xs font-bold text-stone-200">
           Nome Fantasia
         </label>
         <input
@@ -281,13 +271,13 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
           value={tradingName}
           onChange={(e) => updateField('tradingName', e.target.value)}
           placeholder="Nome comumente usado pelos clientes"
-          style={INPUT_STYLE}
+          className="w-full px-3.5 py-2.5 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
         />
         <FieldError message={errors.tradingName} />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-        <label htmlFor="phone" style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-secondary)' }}>
+      <div className="space-y-1">
+        <label htmlFor="phone" className="block text-xs font-bold text-stone-200">
           WhatsApp
         </label>
         <input
@@ -296,42 +286,111 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
           value={phone}
           onChange={(e) => updateField('phone', e.target.value)}
           placeholder="(00) 00000-0000"
-          style={INPUT_STYLE}
+          className="w-full px-3.5 py-2.5 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
         />
         <FieldError message={errors.phone} />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-        <label htmlFor="category" style={{ fontSize: 'var(--text-xs)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-secondary)' }}>
+      <div className="space-y-2">
+        <label htmlFor="category" className="block text-xs font-bold text-stone-200">
           Categoria
         </label>
-        <select
-          id="category"
-          value={categoryId}
-          onChange={(e) => updateField('categoryId', e.target.value)}
-          style={INPUT_STYLE}
-        >
-          <option value="">Selecione uma categoria</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        {!otherCategory ? (
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={categorySearch}
+                onChange={(e) => setCategorySearch(e.target.value)}
+                placeholder="Buscar categoria (ex.: Advocacia, Saúde, Construção...)"
+                aria-label="Buscar categoria"
+                className="w-full pl-8 pr-3.5 py-2 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
+              />
+            </div>
+            <select
+              id="category"
+              value={categoryId}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '__NEW_CATEGORY__') {
+                  setOtherCategory(true);
+                  setCategoryId('');
+                  setErrors((prev) => ({ ...prev, categoryId: undefined }));
+                } else {
+                  setOtherCategory(false);
+                  setCategoryOther('');
+                  updateField('categoryId', val);
+                }
+              }}
+              className="w-full px-3.5 py-2.5 bg-[#1f0509] border border-stone-700 rounded-xl text-xs text-white outline-none focus:border-[#C9A227]"
+            >
+              <option value="">
+                {categorySearch.trim()
+                  ? `Selecione (${filteredCategories.length} encontrada${filteredCategories.length === 1 ? '' : 's'})`
+                  : 'Selecione uma categoria'}
+              </option>
+              <option value="__NEW_CATEGORY__">✨ Não encontrei minha categoria (informar outra)</option>
+              {filteredCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="p-3.5 bg-stone-950/70 border border-[#C9A227]/40 rounded-2xl space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#C9A227]">Informar categoria personalizada</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtherCategory(false);
+                  setCategoryOther('');
+                  setErrors((prev) => ({ ...prev, categoryId: undefined }));
+                }}
+                className="text-[11px] text-stone-300 hover:text-white underline cursor-pointer"
+              >
+                Voltar para a lista
+              </button>
+            </div>
+            <input
+              id="category-other"
+              type="text"
+              maxLength={80}
+              value={categoryOther}
+              onChange={(e) => {
+                const val = e.target.value;
+                setCategoryOther(val);
+                const nextErrors = validateBusinessStep({
+                  cnpj,
+                  legalName,
+                  tradingName,
+                  phone,
+                  categoryId: '',
+                  categoryOther: val,
+                });
+                setErrors((prev) => ({ ...prev, categoryId: nextErrors.categoryId }));
+              }}
+              placeholder="Ex.: Advocacia Tributária, Clínica Veterinária, Mecânica..."
+              className="w-full px-3.5 py-2.5 bg-[#1f0509] border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
+            />
+          </div>
+        )}
         <FieldError message={errors.categoryId} />
       </div>
 
       {responsibleDraft?.masonic && responsibleDraft.masonic.status !== 'none' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+        <div className="flex items-start gap-2.5 pt-1">
           <input
             id="masonic-public-consent"
             type="checkbox"
             checked={isMasonicConnectionPublic}
             onChange={(e) => setIsMasonicConnectionPublic(e.target.checked)}
-            style={{ cursor: 'pointer', width: 16, height: 16 }}
+            className="mt-0.5 rounded border-stone-600 bg-[#1f0509] text-[#C9A227] focus:ring-[#C9A227] cursor-pointer"
           />
-          <label htmlFor="masonic-public-consent" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            Autorizo exibir publicamente o vínculo fraterno no perfil do Guia (ex: "Empresa de Irmão/Cunhada").
+          <label htmlFor="masonic-public-consent" className="text-[11px] text-stone-300 leading-relaxed cursor-pointer">
+            Autorizo exibir publicamente o vínculo fraterno no perfil do Guia (ex: &quot;Empresa de Irmão/Cunhada&quot;).
           </label>
         </div>
       )}
@@ -339,19 +398,19 @@ export default function BusinessForm({ categories, tenantId, referralClaimEnable
       <button
         type="submit"
         disabled={loading}
-        style={{
-          marginTop: 'var(--space-2)',
-          padding: 'var(--space-3)',
-          borderRadius: 'var(--radius-md)',
-          backgroundColor: loading ? 'var(--accent-subtle)' : 'var(--accent)',
-          color: 'var(--text-inverse)',
-          fontWeight: 'var(--font-weight-semibold)',
-          fontSize: 'var(--text-sm)',
-          border: 'none',
-          cursor: loading ? 'not-allowed' : 'pointer',
-        }}
+        className="w-full py-3 bg-gradient-to-r from-[#3B0B14] to-[#4B161B] hover:from-[#4B161B] text-[#C9A227] font-bold text-xs rounded-xl border border-[#C9A227]/60 shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
       >
-        {loading ? 'Salvando...' : isRepresentativeRole ? 'Autorizar & Continuar · Seleção do Plano' : 'Continuar · Seleção do Plano'}
+        {loading ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin text-[#C9A227]" />
+            <span>Salvando...</span>
+          </>
+        ) : (
+          <>
+            <span>{isRepresentativeRole ? 'Autorizar & Continuar · Seleção do Plano' : 'Continuar · Seleção do Plano'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </>
+        )}
       </button>
 
       <MasonicLinkAuthorizationModal
