@@ -1281,7 +1281,7 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
               masonic_link_detail.eligibility_type =
                 aff.status === 'mason_wife'
                   ? 'mason_spouse'
-                  : aff.status === 'demolay' || aff.status === 'job_daughter'
+                  : aff.status === 'demolay' || aff.status === 'job_daughter' || aff.status === 'apj' || aff.status === 'paramasonic_other'
                     ? 'mason_family'
                     : 'mason';
             }
@@ -1299,7 +1299,7 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
               eligibility_type:
                 aff.status === 'mason_wife'
                   ? 'mason_spouse'
-                  : aff.status === 'demolay' || aff.status === 'job_daughter'
+                  : aff.status === 'demolay' || aff.status === 'job_daughter' || aff.status === 'apj' || aff.status === 'paramasonic_other'
                     ? 'mason_family'
                     : 'mason',
               reference_mason_name: aff.spouse_mason_name || null,

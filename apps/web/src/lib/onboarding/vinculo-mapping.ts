@@ -18,6 +18,8 @@ export function bondStatusFromAffiliation(status: MasonicStatus | '' | undefined
       return 'sister';
     case 'demolay':
     case 'job_daughter':
+    case 'apj':
+    case 'paramasonic_other':
       return 'nephew';
     case 'none':
       return 'none';

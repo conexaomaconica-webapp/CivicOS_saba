@@ -120,18 +120,18 @@ describe('validateMasonicStep · ADV-001b (DOMÍNIO MAÇÔNICO)', () => {
     expect(hasMasonicStepErrors(ok)).toBe(false);
   });
 
-  it('valida DeMolay / Filha de Jó: exige Capítulo / Beth-El', () => {
-    for (const status of ['demolay', 'job_daughter'] as const) {
+  it('valida DeMolay / Filha de Jó / APJ / Outras Paramaçônicas: exige Capítulo / Núcleo / Ordem', () => {
+    for (const status of ['demolay', 'job_daughter', 'apj', 'paramasonic_other'] as const) {
       const errors = validateMasonicStep({
         ...emptyMasonicAffiliation(),
         status,
         chapterName: '',
       });
-      expect(errors.chapterName).toContain('Capítulo');
+      expect(errors.chapterName).toBeTruthy();
       const ok = validateMasonicStep({
         ...emptyMasonicAffiliation(),
         status,
-        chapterName: 'Capítulo Estrela do Norte',
+        chapterName: 'Núcleo / Capítulo Estrela do Norte',
         masonicConsent: true,
       });
       expect(hasMasonicStepErrors(ok)).toBe(false);

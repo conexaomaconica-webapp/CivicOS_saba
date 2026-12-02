@@ -56,6 +56,7 @@ export default async function OnboardingStep1Page({ searchParams }: Step1Props) 
         <div className="bg-[#2b060d]/90 border border-[#C9A227]/30 rounded-3xl p-6 shadow-2xl backdrop-blur-md">
           <ResponsibleForm
             authenticated={Boolean(user)}
+            tenantId={tenantId}
             initial={{
               name: profile?.name ?? metadataName ?? '',
               email: profile?.email ?? user?.email ?? '',

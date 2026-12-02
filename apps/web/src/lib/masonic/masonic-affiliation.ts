@@ -4,13 +4,22 @@
 // ou ausência de vínculo. Usado como base do "Selo de Membro Maçônico".
 // ---------------------------------------------------------------------------
 
-export type MasonicStatus = 'mason' | 'mason_wife' | 'demolay' | 'job_daughter' | 'none';
+export type MasonicStatus =
+  | 'mason'
+  | 'mason_wife'
+  | 'demolay'
+  | 'job_daughter'
+  | 'apj'
+  | 'paramasonic_other'
+  | 'none';
 
 export const MASONIC_STATUS_OPTIONS: MasonicStatus[] = [
   'mason',
   'mason_wife',
   'demolay',
   'job_daughter',
+  'apj',
+  'paramasonic_other',
   'none',
 ];
 
@@ -19,6 +28,8 @@ export const MASONIC_STATUS_LABELS: Record<MasonicStatus, string> = {
   mason_wife: 'Sou Cunhada (esposa de maçom)',
   demolay: 'Sou DeMolay',
   job_daughter: 'Sou Filha de Jó',
+  apj: 'Sou Apejotista (APJ)',
+  paramasonic_other: 'Outra Ordem Paramaçônica (Arco-Íris, Estrela do Oriente, Lowton, etc.)',
   none: 'Não possuo vínculo maçônico',
 };
 
@@ -100,8 +111,15 @@ export function validateMasonicStep(
       break;
     case 'demolay':
     case 'job_daughter':
+    case 'apj':
+    case 'paramasonic_other':
       if (!input.chapterName.trim()) {
-        errors.chapterName = 'Informe o nome do Capítulo / Beth-El.';
+        errors.chapterName =
+          input.status === 'apj'
+            ? 'Informe o nome do Núcleo APJ.'
+            : input.status === 'paramasonic_other'
+              ? 'Informe o nome da Ordem / Capítulo / Núcleo paramaçônico.'
+              : 'Informe o nome do Capítulo / Beth-El.';
       }
       break;
     case 'none':

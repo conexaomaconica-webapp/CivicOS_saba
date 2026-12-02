@@ -14,6 +14,8 @@ describe('vínculo do onboarding -> modelo oficial do admin', () => {
     expect(bondStatusFromAffiliation('mason_wife')).toBe('sister');
     expect(bondStatusFromAffiliation('demolay')).toBe('nephew');
     expect(bondStatusFromAffiliation('job_daughter')).toBe('nephew');
+    expect(bondStatusFromAffiliation('apj')).toBe('nephew');
+    expect(bondStatusFromAffiliation('paramasonic_other')).toBe('nephew');
     expect(bondStatusFromAffiliation('none')).toBe('none');
     expect(bondStatusFromAffiliation('')).toBe('brother');
   });

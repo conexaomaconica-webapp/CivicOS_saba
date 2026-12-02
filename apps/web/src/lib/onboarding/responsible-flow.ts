@@ -56,7 +56,7 @@ function parseMasonic(raw: unknown): MasonicDraft | null {
   const m = raw as Record<string, unknown>;
   const isStatus = (v: unknown): v is MasonicStatus =>
     typeof v === 'string' &&
-    ['mason', 'mason_wife', 'demolay', 'job_daughter', 'none'].includes(v);
+    ['mason', 'mason_wife', 'demolay', 'job_daughter', 'apj', 'paramasonic_other', 'none'].includes(v);
   if (!isStatus(m.status)) return null;
   return {
     status: m.status,

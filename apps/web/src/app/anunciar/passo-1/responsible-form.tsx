@@ -1,9 +1,15 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { LodgeAutocomplete } from '@/components/onboarding/LodgeAutocomplete';
+import {
+  validateConfirmPassword,
+  validatePassword,
+} from '@/lib/auth/validation';
+import { createAdvertiserOnboardingAccountAction } from './actions';
 import {
   formatPhone,
   validateResponsibleStep,
@@ -34,6 +40,7 @@ function FieldError({ message }: { message?: string }) {
 
 export interface ResponsibleFormProps {
   authenticated: boolean;
+  tenantId?: string | null;
   initial: {
     name: string;
     email: string;
@@ -41,7 +48,7 @@ export interface ResponsibleFormProps {
   };
 }
 
-export default function ResponsibleForm({ authenticated, initial }: ResponsibleFormProps) {
+export default function ResponsibleForm({ authenticated, tenantId = null, initial }: ResponsibleFormProps) {
   const router = useRouter();
 
   const [name, setName] = useState(initial.name);
@@ -52,6 +59,15 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
   const [masonic, setMasonic] = useState<MasonicAffiliationInput>(emptyMasonicAffiliation);
   const [errors, setErrors] = useState<ResponsibleStepErrors>({});
   const [masonicErrors, setMasonicErrors] = useState<MasonicStepErrors>({});
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [accountErrors, setAccountErrors] = useState<{
+    password?: string;
+    confirmPassword?: string;
+    acceptedTerms?: string;
+  }>({});
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -117,7 +133,7 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg(null);
@@ -127,7 +143,23 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
     setErrors(nextErrors);
     setMasonicErrors(nextMasonicErrors);
 
-    if (hasResponsibleStepErrors(nextErrors) || hasMasonicStepErrors(nextMasonicErrors)) {
+    const nextAccountErrors: { password?: string; confirmPassword?: string; acceptedTerms?: string } = {};
+    if (!authenticated) {
+      const pwErr = validatePassword(password);
+      if (pwErr) nextAccountErrors.password = pwErr;
+      const cpwErr = validateConfirmPassword(password, confirmPassword);
+      if (cpwErr) nextAccountErrors.confirmPassword = cpwErr;
+      if (!acceptedTerms) {
+        nextAccountErrors.acceptedTerms = 'Aceite os Termos de Uso e a Política de Privacidade.';
+      }
+    }
+    setAccountErrors(nextAccountErrors);
+
+    if (
+      hasResponsibleStepErrors(nextErrors) ||
+      hasMasonicStepErrors(nextMasonicErrors) ||
+      Object.keys(nextAccountErrors).length > 0
+    ) {
       setLoading(false);
       return;
     }
@@ -148,9 +180,27 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
 
     if (authenticated) {
       router.push('/anunciar/passo-2');
-    } else {
-      router.push('/register?redirect=%2Fanunciar%2Fpasso-2');
+      return;
     }
+
+    const created = await createAdvertiserOnboardingAccountAction({
+      name: name.trim().replace(/\s+/g, ' '),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+      password,
+      confirmPassword,
+      acceptedTerms,
+      tenantId,
+    });
+
+    if (!created.success) {
+      setErrorMsg(created.error || 'Não foi possível criar sua conta agora.');
+      setLoading(false);
+      return;
+    }
+
+    router.push('/anunciar/passo-2');
+    router.refresh();
   };
 
   return (
@@ -396,24 +446,138 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
           </div>
         )}
 
-        {/* Detalhes para DeMolay / Filha de Jó */}
-        {(masonic.status === 'demolay' || masonic.status === 'job_daughter') && (
+        {/* Detalhes para DeMolay / Filha de Jó / APJ / Outras Paramaçônicas */}
+        {(masonic.status === 'demolay' ||
+          masonic.status === 'job_daughter' ||
+          masonic.status === 'apj' ||
+          masonic.status === 'paramasonic_other') && (
           <div className="space-y-1 p-3.5 bg-stone-950/80 border border-stone-800 rounded-2xl">
             <label htmlFor="chapter" className="block text-xs font-bold text-stone-300">
-              {masonic.status === 'demolay' ? 'Capítulo DeMolay' : 'Capítulo / Beth-El (Filha de Jó)'}
+              {masonic.status === 'demolay'
+                ? 'Capítulo DeMolay'
+                : masonic.status === 'job_daughter'
+                  ? 'Capítulo / Beth-El (Filha de Jó)'
+                  : masonic.status === 'apj'
+                    ? 'Núcleo APJ (Ação Paramaçônica Juvenil)'
+                    : 'Ordem / Capítulo / Núcleo Paramaçônico'}
             </label>
             <input
               id="chapter"
               type="text"
               value={masonic.chapterName}
               onChange={(e) => updateMasonic({ chapterName: e.target.value })}
-              placeholder="Nome do Capítulo"
+              placeholder={
+                masonic.status === 'apj'
+                  ? 'Nome do Núcleo APJ'
+                  : masonic.status === 'paramasonic_other'
+                    ? 'Ex.: Assembleia Arco-Íris, Estrela do Oriente, Lowton...'
+                    : 'Nome do Capítulo'
+              }
               className="w-full px-3 py-2.5 bg-[#1f0509] border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
             />
             <FieldError message={masonicErrors.chapterName} />
           </div>
         )}
       </fieldset>
+
+      {!authenticated && (
+        <fieldset className="space-y-4 pt-4 border-t border-[#C9A227]/20">
+          <legend className="text-xs font-black uppercase tracking-widest text-[#C9A227]">
+            Crie sua senha de acesso
+          </legend>
+          <p className="text-[11px] text-stone-300 leading-relaxed">
+            Use o e-mail informado acima para acessar o painel da sua empresa. Sem precisar preencher nada de novo.
+          </p>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="onboarding-password" className="block text-xs font-bold text-stone-200">
+                Senha (mínimo 8 caracteres)
+              </label>
+              <div className="relative">
+                <input
+                  id="onboarding-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPassword(val);
+                    setAccountErrors((prev) => ({
+                      ...prev,
+                      password: validatePassword(val) ?? undefined,
+                      confirmPassword: confirmPassword
+                        ? (validateConfirmPassword(val, confirmPassword) ?? undefined)
+                        : prev.confirmPassword,
+                    }));
+                  }}
+                  placeholder="Crie uma senha"
+                  className="w-full px-3.5 py-2.5 pr-9 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#C9A227]"
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <FieldError message={accountErrors.password} />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="onboarding-confirm-password" className="block text-xs font-bold text-stone-200">
+                Confirmar senha
+              </label>
+              <input
+                id="onboarding-confirm-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setConfirmPassword(val);
+                  setAccountErrors((prev) => ({
+                    ...prev,
+                    confirmPassword: validateConfirmPassword(password, val) ?? undefined,
+                  }));
+                }}
+                placeholder="Repita a senha"
+                className="w-full px-3.5 py-2.5 bg-[#1f0509]/80 border border-stone-700 rounded-xl text-xs text-white placeholder-stone-500 outline-none focus:border-[#C9A227]"
+              />
+              <FieldError message={accountErrors.confirmPassword} />
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2.5 cursor-pointer text-[11px] text-stone-300 leading-relaxed">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setAcceptedTerms(checked);
+                setAccountErrors((prev) => ({
+                  ...prev,
+                  acceptedTerms: checked ? undefined : 'Aceite os Termos de Uso e a Política de Privacidade.',
+                }));
+              }}
+              className="mt-0.5 rounded border-stone-600 bg-[#1f0509] text-[#C9A227] focus:ring-[#C9A227]"
+            />
+            <span>
+              Li e aceito os{' '}
+              <Link href="/termos" target="_blank" className="text-[#C9A227] underline hover:text-amber-300">
+                Termos de Uso
+              </Link>{' '}
+              e a{' '}
+              <Link href="/privacidade" target="_blank" className="text-[#C9A227] underline hover:text-amber-300">
+                Política de Privacidade
+              </Link>.
+            </span>
+          </label>
+          <FieldError message={accountErrors.acceptedTerms} />
+        </fieldset>
+      )}
 
       {/* Botão de Continuar */}
       <button
@@ -424,21 +588,34 @@ export default function ResponsibleForm({ authenticated, initial }: ResponsibleF
         {loading ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin text-[#C9A227]" />
-            <span>Salvando dados...</span>
+            <span>{authenticated ? 'Salvando dados...' : 'Criando conta e avançando...'}</span>
           </>
         ) : (
           <>
-            <span>{authenticated ? 'Continuar · Dados da Empresa' : 'Continuar · Criar minha conta'}</span>
+            <span>Continuar · Dados da Empresa (Passo 2 de 6)</span>
             <ArrowRight className="w-4 h-4" />
           </>
         )}
       </button>
 
-      <p className="text-[11px] text-stone-400 text-center">
-        {authenticated
-          ? 'Seus dados serão vinculados como responsável legal pelo anúncio da empresa.'
-          : 'Ao continuar você criará sua conta e retornará para esta etapa automaticamente.'}
-      </p>
+      <div className="text-[11px] text-stone-400 text-center space-y-1.5">
+        <p>
+          {authenticated
+            ? 'Seus dados serão vinculados como responsável legal pelo anúncio da empresa.'
+            : 'Sua conta é criada aqui mesmo e você avança direto para a etapa 2.'}
+        </p>
+        {!authenticated && (
+          <p>
+            Já tem conta na Conexão Maçônica?{' '}
+            <Link
+              href="/login?redirect=%2Fanunciar%2Fpasso-2"
+              className="text-[#C9A227] font-semibold underline hover:text-amber-300"
+            >
+              Entrar para continuar
+            </Link>
+          </p>
+        )}
+      </div>
     </form>
   );
 }
