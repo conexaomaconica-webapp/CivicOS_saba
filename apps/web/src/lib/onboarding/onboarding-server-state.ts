@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { pickResponsibleName } from '@/lib/contracts/responsible-name';
 import { eligibilityFromBond, familyRelationshipFor, linkTypeFor } from '@/lib/onboarding/vinculo-mapping';
 import { validateGeneralCampaignForChannel } from '@/lib/commercial/campaign-availability-service';
+import { notifyTelegramOnboardingCompleted } from '@/lib/notifications/telegram-admin-notifier';
 
 export interface OnboardingStateDTO {
   currentStep: number;
@@ -349,39 +350,69 @@ export async function saveStepDataAction(payload: {
       return { success: true, message: 'Vínculo registrado com sucesso.', businessId: bizId, nextStep: 4 };
     }
 
-    // PASSO 4: SELECIONAR PLANO (E ADERIR A CAMPANHA PÚBLICA SE SELECIONADA)
+    // PASSO 4: SELECIONAR PLANO + FORMA DE PAGAMENTO PREFERIDA (E CONCLUIR PRÉ-CADASTRO PARA ANÁLISE)
     if (payload.step === 4) {
       if (!payload.businessId) {
         return { success: false, message: 'Empresa não identificada para selecionar o plano.' };
       }
       const bizId = payload.businessId;
-      const { planCode, campaignId, paymentCondition } = payload.data;
+      const { planCode, campaignId, paymentCondition, paymentMethod } = payload.data;
+      const preferredPaymentMethod: 'pix' | 'credit_card' =
+        paymentMethod === 'credit_card' || paymentCondition === 'parcelado' ? 'credit_card' : 'pix';
+
+      if (!userId) {
+        return { success: false, message: 'Sessão expirada. Faça login para continuar.' };
+      }
+      const adminClient = createServiceRoleClient();
+      if (!adminClient) {
+        return { success: false, message: 'Serviço de validação indisponível no momento.' };
+      }
+
+      const { data: bizRow } = await (adminClient as any)
+        .from('businesses')
+        .select('id, name, tenant_id, owner_id')
+        .eq('id', bizId)
+        .maybeSingle();
+
+      if (!bizRow || bizRow.owner_id !== userId) {
+        return { success: false, message: 'Empresa não autorizada para esta operação.' };
+      }
+
+      const savePaymentPreference = async () => {
+        try {
+          await (adminClient as any)
+            .from('business_attributes')
+            .upsert(
+              {
+                tenant_id: bizRow.tenant_id,
+                business_id: bizId,
+                attribute_key: 'preferred_payment_method',
+                attribute_value: preferredPaymentMethod,
+              },
+              { onConflict: 'business_id,attribute_key' },
+            );
+        } catch {
+          // Não bloqueia o pré-cadastro se o atributo auxiliar falhar
+        }
+      };
+
+      const planLabelMap: Record<string, string> = {
+        bronze: 'Plano Esquadro',
+        esquadro: 'Plano Esquadro',
+        prata: 'Plano Compasso',
+        compasso: 'Plano Compasso',
+        ouro: 'Plano Acácia',
+        acacia: 'Plano Acácia',
+      };
 
       if (campaignId && typeof campaignId === 'string' && campaignId.trim()) {
-        if (!userId) {
-          return { success: false, message: 'Sessão expirada. Faça login para continuar.' };
-        }
-        const adminClient = createServiceRoleClient();
-        if (!adminClient) {
-          return { success: false, message: 'Serviço de validação de campanha indisponível.' };
-        }
-
-        const { data: bizRow } = await (adminClient as any)
-          .from('businesses')
-          .select('id, tenant_id, owner_id')
-          .eq('id', bizId)
-          .maybeSingle();
-
-        if (!bizRow || bizRow.owner_id !== userId) {
-          return { success: false, message: 'Empresa não autorizada para esta operação.' };
-        }
-
         const { data: existingTerms } = await (adminClient as any)
           .from('business_commercial_terms')
           .select('campaign_id')
           .eq('business_id', bizId)
           .maybeSingle();
 
+        let campaignName: string | null = null;
         if (!existingTerms || existingTerms.campaign_id !== campaignId.trim()) {
           const check = await validateGeneralCampaignForChannel(adminClient, {
             tenantId: bizRow.tenant_id,
@@ -391,9 +422,13 @@ export async function saveStepDataAction(payload: {
           if (!check.allowed) {
             return { success: false, message: check.error || 'Campanha promocional indisponível no momento.' };
           }
+          campaignName = check.campaign?.name ?? null;
         }
 
-        const cond = paymentCondition === 'parcelado' ? 'parcelado' : 'avista';
+        const cond =
+          paymentCondition === 'parcelado' || preferredPaymentMethod === 'credit_card'
+            ? 'parcelado'
+            : 'avista';
         const { error: rpcError } = await (adminClient as any).rpc('finalize_general_campaign_signup', {
           p_tenant_id: bizRow.tenant_id,
           p_business_id: bizId,
@@ -411,24 +446,55 @@ export async function saveStepDataAction(payload: {
           };
         }
 
+        await savePaymentPreference();
+        await notifyTelegramOnboardingCompleted({
+          businessId: bizId,
+          businessName: bizRow.name || 'Empresa',
+          planLabel: planLabelMap[String(planCode || '').toLowerCase()] || String(planCode || 'Plano'),
+          paymentMethod: preferredPaymentMethod,
+          campaignName,
+        });
+
         try {
           revalidatePath('/anunciar/passo-4');
-          revalidatePath('/anunciar/passo-5');
-          revalidatePath('/anunciar/passo-6');
+          revalidatePath('/anunciar/concluido');
           revalidatePath('/anunciar');
         } catch {}
-        return { success: true, message: 'Promoção aplicada ao cadastro com sucesso.', businessId: bizId, nextStep: 5 };
+        return { success: true, message: 'Pré-cadastro concluído com sucesso.', businessId: bizId, nextStep: 5 };
       }
 
+      const tierMap: Record<string, 'esquadro' | 'compasso' | 'acacia'> = {
+        bronze: 'esquadro',
+        esquadro: 'esquadro',
+        prata: 'compasso',
+        compasso: 'compasso',
+        ouro: 'acacia',
+        acacia: 'acacia',
+      };
+      const canonicalTier = tierMap[String(planCode || '').toLowerCase()] || 'esquadro';
+
       try {
-        await (supabase as any)
+        await (adminClient as any)
           .from('businesses')
-          .update({ plan_tier: planCode, updated_at: new Date().toISOString() })
-          .eq('id', bizId).throwOnError();
+          .update({ plan_tier: canonicalTier, updated_at: new Date().toISOString() })
+          .eq('id', bizId)
+          .eq('tenant_id', bizRow.tenant_id)
+          .throwOnError();
       } catch {}
 
-      try { revalidatePath('/anunciar/passo-4'); } catch {}
-      return { success: true, message: 'Plano selecionado com sucesso.', businessId: bizId, nextStep: 5 };
+      await savePaymentPreference();
+      await notifyTelegramOnboardingCompleted({
+        businessId: bizId,
+        businessName: bizRow.name || 'Empresa',
+        planLabel: planLabelMap[canonicalTier] || canonicalTier,
+        paymentMethod: preferredPaymentMethod,
+      });
+
+      try {
+        revalidatePath('/anunciar/passo-4');
+        revalidatePath('/anunciar/concluido');
+      } catch {}
+      return { success: true, message: 'Plano selecionado e pré-cadastro enviado para análise.', businessId: bizId, nextStep: 5 };
     }
 
     return { success: true, message: 'Etapa salva.', nextStep: payload.step + 1 };

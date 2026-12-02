@@ -140,3 +140,27 @@ export async function notifyTelegramPreviewApproved(params: {
   return sendTelegramAdminMessage(lines.join('\n'));
 }
 
+export async function notifyTelegramOnboardingCompleted(params: {
+  businessId: string;
+  businessName: string;
+  planLabel: string;
+  paymentMethod: 'pix' | 'credit_card';
+  campaignName?: string | null;
+}): Promise<TelegramSendResult> {
+  const baseUrl = resolveAdminBaseUrl();
+  const companyUrl = `${baseUrl}/admin/empresas/${encodeURIComponent(params.businessId)}`;
+  const paymentLabel = params.paymentMethod === 'pix' ? 'PIX (à vista)' : 'Cartão de Crédito';
+
+  const lines = [
+    '🆕 <b>Pré-cadastro de anunciante concluído (aguardando verificação)</b>',
+    `<b>Empresa:</b> ${escapeTelegramHtml(params.businessName)}`,
+    `<b>Plano escolhido:</b> ${escapeTelegramHtml(params.planLabel)}`,
+    params.campaignName ? `<b>Campanha:</b> ${escapeTelegramHtml(params.campaignName)}` : null,
+    `<b>Forma de pagamento:</b> ${escapeTelegramHtml(paymentLabel)}`,
+    '<i>Verifique o vínculo maçônico para gerar o contrato e liberar o pagamento.</i>',
+    `<a href="${escapeTelegramHtml(companyUrl)}">Abrir Prontuário 360</a>`,
+  ].filter(Boolean);
+
+  return sendTelegramAdminMessage(lines.join('\n'));
+}
+

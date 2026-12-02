@@ -25,8 +25,6 @@ export default function OnboardingHeader({
     { num: 2, label: 'Empresa', path: '/anunciar/passo-2' },
     { num: 3, label: 'Vínculo', path: '/anunciar/passo-3' },
     { num: 4, label: 'Plano', path: '/anunciar/passo-4' },
-    { num: 5, label: 'Contrato', path: '/anunciar/passo-5' },
-    { num: 6, label: 'Pagamento', path: '/anunciar/passo-6' },
   ];
 
   // Logomarca do tenant (ou a oficial da Conexão): sem caixa, grande e centralizada no topo.
@@ -48,7 +46,7 @@ export default function OnboardingHeader({
       <div className="bg-[#2b060d]/90 border border-[#C9A227]/30 rounded-3xl p-5 shadow-2xl backdrop-blur-md text-center">
         <div className="flex items-center justify-center gap-2 flex-wrap">
           <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#C9A227]/20 text-[#C9A227] border border-[#C9A227]/40 uppercase tracking-wider">
-            Onboarding Anunciante • Etapa {currentStep} de 6
+            Onboarding Anunciante • Etapa {currentStep} de 4
           </span>
           {businessName && (
             <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 border border-stone-700 truncate max-w-[200px]">

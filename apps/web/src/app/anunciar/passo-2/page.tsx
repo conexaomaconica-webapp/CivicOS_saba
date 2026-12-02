@@ -8,7 +8,7 @@ import { isCommercialModuleEnvEnabled } from '@/lib/commercial/feature-flag';
 import BusinessForm from './business-form';
 
 export const metadata = {
-  title: 'Onboarding Anunciante · Passo 2 de 6 — Sua Empresa',
+  title: 'Onboarding Anunciante · Passo 2 de 4 — Sua Empresa',
   robots: { index: false, follow: true },
 };
 

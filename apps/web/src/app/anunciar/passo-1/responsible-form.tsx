@@ -592,7 +592,7 @@ export default function ResponsibleForm({ authenticated, tenantId = null, initia
           </>
         ) : (
           <>
-            <span>Continuar · Dados da Empresa (Passo 2 de 6)</span>
+            <span>Continuar · Dados da Empresa (Passo 2 de 4)</span>
             <ArrowRight className="w-4 h-4" />
           </>
         )}

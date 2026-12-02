@@ -9,7 +9,7 @@ import { isAdvertiseLandingEnabled } from '@/lib/billing/advertise-landing';
 import { getOwnProfileDTO } from '@/lib/member/profile-access-service';
 
 export const metadata = {
-  title: 'Onboarding Anunciante · Passo 1 de 6 — Sua Conta',
+  title: 'Onboarding Anunciante · Passo 1 de 4 — Sua Conta',
   robots: { index: false, follow: true },
 };
 

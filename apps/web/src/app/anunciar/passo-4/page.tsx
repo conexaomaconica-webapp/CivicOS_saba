@@ -22,7 +22,7 @@ import OnboardingHeader from '@/components/onboarding/OnboardingHeader';
 import PlanSelectionForm from './plan-selection-form';
 
 export const metadata = {
-  title: 'Onboarding Anunciante · Passo 4 de 6 — Escolha do Plano',
+  title: 'Onboarding Anunciante · Passo 4 de 4 — Escolha do Plano',
   robots: { index: false, follow: true },
 };
 

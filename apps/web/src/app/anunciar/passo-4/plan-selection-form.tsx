@@ -35,6 +35,7 @@ export default function PlanSelectionForm({
   const [selectedPlanTier, setSelectedPlanTier] = useState<string>(initialPlanTier);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(initialCampaignId);
   const [paymentCondition, setPaymentCondition] = useState<'avista' | 'parcelado'>('avista');
+  const [paymentMethod, setPaymentMethod] = useState<'pix' | 'credit_card'>('pix');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -48,20 +49,22 @@ export default function PlanSelectionForm({
     setErrorMsg(null);
 
     try {
+      const effectiveCondition = paymentMethod === 'credit_card' ? 'parcelado' : 'avista';
       const res = await saveStepDataAction({
         step: 4,
         businessId,
         data: {
           planCode: selectedCampaign ? selectedCampaign.planCode : selectedPlanTier,
           campaignId: selectedCampaign ? selectedCampaign.id : null,
-          paymentCondition: selectedCampaign ? paymentCondition : undefined,
+          paymentCondition: selectedCampaign ? effectiveCondition : undefined,
+          paymentMethod,
         },
       });
 
       if (res.success) {
         document.cookie = `${ADVERTISE_PLAN_COOKIE_NAME}=; Path=/anunciar; Max-Age=0; SameSite=Lax`;
         document.cookie = `${ADVERTISE_CAMPAIGN_COOKIE_NAME}=; Path=/anunciar; Max-Age=0; SameSite=Lax`;
-        router.push('/anunciar/passo-5');
+        router.push(`/anunciar/concluido?businessId=${encodeURIComponent(businessId)}&payment=${paymentMethod}`);
       } else {
         setErrorMsg(res.message || 'Falha ao selecionar plano.');
       }
@@ -254,6 +257,70 @@ export default function PlanSelectionForm({
         })}
       </div>
 
+      {/* FORMA DE PAGAMENTO PREFERIDA */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-[#1f0509]/80 border border-[#C9A227]/30 space-y-3">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#C9A227] block">
+            Forma de pagamento preferida
+          </span>
+          <p className="text-[11px] text-stone-300 mt-0.5">
+            Após confirmarmos seu vínculo maçônico, geraremos o contrato e o link de pagamento na modalidade escolhida.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setPaymentMethod('pix');
+              setPaymentCondition('avista');
+            }}
+            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              paymentMethod === 'pix'
+                ? 'bg-[#3B0B14] border-[#C9A227] ring-1 ring-[#C9A227]'
+                : 'bg-stone-900/60 border-stone-800 hover:border-stone-700'
+            }`}
+          >
+            <div>
+              <span className="text-xs font-bold text-white block">PIX (à vista)</span>
+              <span className="text-[11px] text-emerald-300">Com desconto à vista no lançamento</span>
+            </div>
+            <span
+              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                paymentMethod === 'pix' ? 'border-[#C9A227] bg-[#C9A227] text-[#1f0509]' : 'border-stone-600'
+              }`}
+            >
+              {paymentMethod === 'pix' && <Check className="w-3 h-3 stroke-[3]" />}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPaymentMethod('credit_card');
+              setPaymentCondition('parcelado');
+            }}
+            className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              paymentMethod === 'credit_card'
+                ? 'bg-[#3B0B14] border-[#C9A227] ring-1 ring-[#C9A227]'
+                : 'bg-stone-900/60 border-stone-800 hover:border-stone-700'
+            }`}
+          >
+            <div>
+              <span className="text-xs font-bold text-white block">Cartão de Crédito</span>
+              <span className="text-[11px] text-stone-300">Parcelamento conforme regras do plano</span>
+            </div>
+            <span
+              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                paymentMethod === 'credit_card' ? 'border-[#C9A227] bg-[#C9A227] text-[#1f0509]' : 'border-stone-600'
+              }`}
+            >
+              {paymentMethod === 'credit_card' && <Check className="w-3 h-3 stroke-[3]" />}
+            </span>
+          </button>
+        </div>
+      </div>
+
       {errorMsg && (
         <div className="p-3 bg-red-950/60 border border-red-800 rounded-xl text-red-300 text-xs">
           {errorMsg}
@@ -269,11 +336,11 @@ export default function PlanSelectionForm({
         {loading ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Salvando escolha...</span>
+            <span>Enviando pré-cadastro...</span>
           </>
         ) : (
           <>
-            <span>Revisar e Assinar Contrato</span>
+            <span>Concluir Pré-cadastro e Enviar para Análise</span>
             <ArrowRight className="w-4 h-4" />
           </>
         )}
