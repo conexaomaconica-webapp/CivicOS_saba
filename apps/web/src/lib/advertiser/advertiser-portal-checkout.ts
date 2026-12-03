@@ -154,3 +154,82 @@ export async function createOrReusePortalCheckoutAction(params: {
   }
 }
 
+/**
+ * PORTAL-9: Rotina automática pós-assinatura (usada pelo Portal e pelo Link Externo).
+ * Garante que cobrança pendente válida seja reutilizada ou gerada automaticamente sem
+ * depender de visita posterior a /anunciante/pagamentos, sem nunca reverter a assinatura em caso de falha temporária.
+ */
+export async function ensurePostSignatureCheckoutAction(params: {
+  businessId: string;
+  tenantId: string;
+  contractId: string;
+  preferredMethod?: string | null;
+  paymentToken?: string | null;
+}): Promise<{ ok: boolean; invoiceId?: string; reused?: boolean; deferred?: boolean }> {
+  try {
+    const db: any = createServiceRoleClient();
+    if (!db) return { ok: false, deferred: true };
+
+    // 1. Reutiliza cobrança pendente válida já existente (idempotência)
+    const { data: existing } = await db
+      .from('invoices')
+      .select('id, status, payment_url, pix_copia_e_cola')
+      .eq('business_id', params.businessId)
+      .in('status', ['pending', 'open', 'paid'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existing?.id) {
+      return { ok: true, invoiceId: existing.id, reused: true };
+    }
+
+    // 2. Gera cobrança automática para PIX (cartão exige dados do titular no momento do pagamento)
+    const methodNorm = (params.preferredMethod || 'pix').toLowerCase().includes('card')
+      ? 'credit_card'
+      : 'pix';
+
+    if (methodNorm === 'pix') {
+      let tokenToUse = params.paymentToken || null;
+      if (!tokenToUse) {
+        tokenToUse = generatePublicLinkToken();
+        const tokenHash = crypto.createHash('sha256').update(tokenToUse, 'utf8').digest('hex');
+        await db.from('business_onboarding_tokens').insert({
+          business_id: params.businessId,
+          tenant_id: params.tenantId,
+          contract_id: params.contractId,
+          token_hash: tokenHash,
+          token_type: 'onboarding_payment',
+          expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          is_revoked: false,
+        });
+      }
+
+      const chargeRes = await createCommercialOnboardingChargeAction({
+        token: tokenToUse,
+        payment_method: 'pix',
+      });
+
+      if (chargeRes.success && chargeRes.data) {
+        try {
+          await db.from('advertiser_notifications').insert({
+            tenant_id: params.tenantId,
+            business_id: params.businessId,
+            type: 'checkout_available',
+            title: 'Checkout disponível para pagamento',
+            message: 'Sua cobrança PIX foi gerada. Conclua o pagamento pelo portal para liberar todos os recursos.',
+            is_read: false,
+          });
+        } catch {
+          // não bloqueia fluxo
+        }
+        return { ok: true, invoiceId: chargeRes.data.invoice_id, reused: false };
+      }
+    }
+
+    return { ok: true, deferred: true };
+  } catch {
+    return { ok: false, deferred: true };
+  }
+}
+

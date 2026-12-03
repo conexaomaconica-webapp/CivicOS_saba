@@ -7,6 +7,7 @@ import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { anonymizeIpForAudit } from '@/lib/contracts/contract-constants';
 import { COMMERCIAL_STATUS } from '@/lib/commercial-onboarding-status';
+import { ensurePostSignatureCheckoutAction } from '@/lib/advertiser/advertiser-portal-checkout';
 
 export interface AdvertiserContractDTO {
   business: { id: string; name: string; legal_name: string | null; document: string | null } | null;
@@ -259,6 +260,14 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
     } catch {
       // não bloqueia assinatura se tabela de notificações estiver indisponível
     }
+
+    // PORTAL-9: Geração/reutilização automática de cobrança após assinatura
+    await ensurePostSignatureCheckoutAction({
+      businessId: business.id,
+      tenantId: business.tenant_id,
+      contractId,
+      preferredMethod: business.preferred_payment_method ?? null,
+    });
 
     try {
       revalidatePath('/anunciante');

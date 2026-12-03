@@ -2534,11 +2534,28 @@ export async function signPublicContractAction(
         }).throwOnError();
     } catch (_tokErr) {}
 
+    // 13B. PORTAL-9: Geração automática de cobrança pós-assinatura externa + revalidação do Portal
+    try {
+      const { ensurePostSignatureCheckoutAction } = await import(
+        '@/lib/advertiser/advertiser-portal-checkout'
+      );
+      await ensurePostSignatureCheckoutAction({
+        businessId: biz.id,
+        tenantId: biz.tenant_id,
+        contractId: contract.id,
+        preferredMethod: terms?.payment_method ?? null,
+        paymentToken: rawPaymentToken,
+      });
+    } catch (_autoChargeErr) {}
+
     // 14. Revalidação de rotas
     try {
       revalidatePath(`/contratacao/${cleanToken}`);
       revalidatePath(`/admin/empresas/${biz.id}`);
       revalidatePath(`/admin/empresas/${biz.id}/contratacao`);
+      revalidatePath('/anunciante');
+      revalidatePath('/anunciante/contrato');
+      revalidatePath('/anunciante/pagamentos');
     } catch (_revalidateErr) {}
 
     return {
