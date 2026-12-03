@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,11 +12,34 @@ import {
   FileSignature,
   HelpCircle,
   Lock,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import type { AdvertiserContractingState } from '@/lib/advertiser/advertiser-contracting-state';
 
 export function ContractingOverviewClient({ state }: { state: AdvertiserContractingState }) {
+  const router = useRouter();
+  const [isRefreshing, startRefresh] = useTransition();
+
+  useEffect(() => {
+    if (state.isPortalActive) return;
+
+    const triggerRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        startRefresh(() => {
+          router.refresh();
+        });
+      }
+    };
+
+    const interval = setInterval(triggerRefresh, 20000);
+    document.addEventListener('visibilitychange', triggerRefresh);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', triggerRefresh);
+    };
+  }, [router, state.isPortalActive]);
+
   const isBlockedTerminal =
     state.status === 'rejected' || state.status === 'cancelled' || state.status === 'suspended';
 
@@ -36,13 +60,22 @@ export function ContractingOverviewClient({ state }: { state: AdvertiserContract
             <p className="text-sm text-[#625B55] leading-relaxed">{state.description}</p>
           </div>
 
-          <div className="shrink-0 rounded-2xl border border-[#DED5C7] bg-[#FDFBF7] px-4 py-3 text-right">
+          <div className="shrink-0 rounded-2xl border border-[#DED5C7] bg-[#FDFBF7] px-4 py-3 text-right space-y-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#96751E] block">
               Progresso
             </span>
-            <span className="font-serif text-lg font-bold text-[#4B161B]">
+            <span className="font-serif text-lg font-bold text-[#4B161B] block">
               Etapa {state.currentStepIndex} de 4
             </span>
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={() => startRefresh(() => router.refresh())}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5D1523] hover:underline disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>{isRefreshing ? 'Atualizando...' : 'Atualizar status'}</span>
+            </button>
           </div>
         </div>
 

@@ -2,6 +2,7 @@
 
 import { splitErrorCode } from '@/lib/errors/split-error-code';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { guardActivePortalMutation } from '@/lib/advertiser/advertiser-contracting-state';
 
 function splitCatch(err: unknown, fallback: string): { code?: string; error: string } {
   const { code, message } = splitErrorCode(err, fallback);
@@ -50,6 +51,11 @@ export async function lookupRedemptionByCodeAction(
       return { success: false, code: 'UNAUTHORIZED', error: 'Usuário não autenticado.' };
     }
 
+    const portalGuard = await guardActivePortalMutation();
+    if (!portalGuard.ok) {
+      return { success: false, code: 'FORBIDDEN', error: portalGuard.message };
+    }
+
     if (!publicCode || !publicCode.trim()) {
       return { success: false, code: 'INVALID_CODE', error: 'Código público é obrigatório.' };
     }
@@ -89,6 +95,11 @@ export async function confirmRedemptionUseAction(
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       return { success: false, code: 'UNAUTHORIZED', error: 'Usuário não autenticado.' };
+    }
+
+    const portalGuard = await guardActivePortalMutation();
+    if (!portalGuard.ok) {
+      return { success: false, code: 'FORBIDDEN', error: portalGuard.message };
     }
 
     if (!publicCode || !publicCode.trim()) {

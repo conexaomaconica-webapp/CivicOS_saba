@@ -50,12 +50,11 @@ export function ContractingPortalShell({
   return (
     <div
       className="min-h-screen flex flex-col bg-[#F8F5EF] text-[#301015] font-sans"
-      style={theme.vars as React.CSSProperties}
+      style={theme.vars}
     >
       <header className="sticky top-0 z-30 border-b border-[#DED5C7] bg-white/95 backdrop-blur-md">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={theme.logo || '/logoconexao_red.png'}
               alt={brand.name}

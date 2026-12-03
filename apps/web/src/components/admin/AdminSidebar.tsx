@@ -72,6 +72,12 @@ export const adminNavSections: NavSection[] = [
     sectionTitle: '2. OPERAÇÃO COMERCIAL',
     items: [
       {
+        id: 'contratacoes',
+        label: 'Contratações do Portal',
+        path: '/admin/contratacoes',
+        icon: CheckSquare,
+      },
+      {
         id: 'aprovacoes',
         label: 'Aprovações (Pré-Publicação)',
         path: '/admin/aprovacoes',

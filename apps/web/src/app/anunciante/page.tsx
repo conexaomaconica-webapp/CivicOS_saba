@@ -22,7 +22,7 @@ export default async function AdvertiserDashboardPage() {
     const { data } = await supabase.auth.getUser();
     isUserAuthenticated = Boolean(data?.user);
     userId = data?.user?.id;
-  } catch (_e) {
+  } catch {
     isUserAuthenticated = false;
   }
 

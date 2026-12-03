@@ -125,6 +125,83 @@ describe('PORTAL-1 — Estados derivados de contratação e bloqueio de rotas', 
     ).toBe('correction_required');
   });
 
+  it('PORTAL-8A: bloqueia combinações inconsistentes (publicada mas suspensa/estornada/inativa, pago sem contrato, status pago sem pagamento)', () => {
+    // Empresa publicada, mas suspensa
+    expect(
+      deriveAdvertiserContractingState({
+        ...BASE,
+        publicationStatus: 'published',
+        isActive: false,
+      }).isPortalActive,
+    ).toBe(false);
+
+    // Empresa publicada, mas pagamento estornado
+    const refunded = deriveAdvertiserContractingState({
+      ...BASE,
+      publicationStatus: 'published',
+      isActive: true,
+      billingStatus: 'refunded',
+    });
+    expect(refunded.status).toBe('cancelled');
+    expect(refunded.isPortalActive).toBe(false);
+
+    // Pagamento confirmado sem contrato assinado (novo anunciante)
+    const paidWithoutContract = deriveAdvertiserContractingState({
+      ...BASE,
+      masonicStatus: 'verified',
+      hasContractDraft: true,
+      hasSignedContract: false,
+      billingStatus: 'paid',
+    });
+    expect(paidWithoutContract.status).toBe('pending_signature');
+    expect(paidWithoutContract.isPortalActive).toBe(false);
+
+    // Contrato assinado sem vínculo aprovado
+    const signedWithoutMasonic = deriveAdvertiserContractingState({
+      ...BASE,
+      masonicStatus: 'pending',
+      hasContractDraft: true,
+      hasSignedContract: true,
+      billingStatus: 'paid',
+    });
+    expect(signedWithoutMasonic.status).toBe('pending_review');
+    expect(signedWithoutMasonic.isPortalActive).toBe(false);
+
+    // Status comercial marcado como pagamento_confirmado, mas sem pagamento canônico nem exceção
+    const fakePaidStatus = deriveAdvertiserContractingState({
+      ...BASE,
+      commercialStatus: 'pagamento_confirmado',
+      masonicStatus: 'verified',
+      hasContractDraft: true,
+      hasSignedContract: true,
+      billingStatus: 'not_started',
+      hasAdministrativeException: false,
+    });
+    expect(fakePaidStatus.isPortalActive).toBe(false);
+
+    // Vínculo rejeitado mesmo com pagamento existente
+    const rejectedWithPayment = deriveAdvertiserContractingState({
+      ...BASE,
+      masonicStatus: 'rejected',
+      hasSignedContract: true,
+      billingStatus: 'paid',
+    });
+    expect(rejectedWithPayment.status).toBe('rejected');
+    expect(rejectedWithPayment.isPortalActive).toBe(false);
+
+    // Parceiro Pedra Fundamental com todos os requisitos satisfeitos
+    const pedraActive = deriveAdvertiserContractingState({
+      ...BASE,
+      masonicStatus: 'verified',
+      hasContractDraft: true,
+      hasSignedContract: true,
+      billingStatus: 'paid',
+      isPedraFundamental: true,
+    });
+    expect(pedraActive.isPortalActive).toBe(true);
+    expect(pedraActive.isPedraFundamental).toBe(true);
+  });
+
   it('permite apenas rotas de acompanhamento durante a contratação e bloqueia rotas restritas', () => {
     expect(isRouteAllowedDuringContracting('/anunciante')).toBe(true);
     expect(isRouteAllowedDuringContracting('/anunciante/contrato')).toBe(true);

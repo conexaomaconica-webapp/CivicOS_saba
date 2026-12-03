@@ -56,6 +56,8 @@ import { updateAdvertiserProfileFieldsAction } from '../src/lib/advertiser/adver
 import { saveAdvertiserServiceAction } from '../src/lib/advertiser/advertiser-content-service';
 import { signAdvertiserContractFromPortalAction } from '../src/lib/advertiser/advertiser-contract-service';
 import { getAdminContractingFunnel } from '../src/lib/admin/admin-contracting-funnel-service';
+import { lookupRedemptionByCodeAction } from '../src/lib/advertiser/benefit-validation-service';
+import { createOrReusePortalCheckoutAction } from '../src/lib/advertiser/advertiser-portal-checkout';
 
 describe('PORTAL-6 — Bloqueios Server-Side, Assinatura e Funil Admin', () => {
   beforeEach(() => {
@@ -79,6 +81,19 @@ describe('PORTAL-6 — Bloqueios Server-Side, Assinatura e Funil Admin', () => {
     });
     expect(serviceRes.success).toBe(false);
     expect(serviceRes.message).toContain('CONTRACTING_PORTAL_RESTRICTED');
+
+    const benefitLookupRes = await lookupRedemptionByCodeAction('CM-123456');
+    expect(benefitLookupRes.success).toBe(false);
+    expect(benefitLookupRes.code).toBe('FORBIDDEN');
+  });
+
+  it('PORTAL-8C: bloqueia geração de checkout enquanto vínculo ou contrato não estiverem concluídos', async () => {
+    const checkoutRes = await createOrReusePortalCheckoutAction({
+      businessId: 'biz-pending',
+      paymentMethod: 'pix',
+    });
+    expect(checkoutRes.success).toBe(false);
+    expect(checkoutRes.message).toMatch(/vínculo maçônico/i);
   });
 
   it('bloqueia assinatura pelo portal se o vínculo maçônico não estiver aprovado', async () => {

@@ -151,16 +151,16 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
       };
     }
 
-    // 2. Localizar o contrato pertencente à empresa
+    // 2. Localizar o contrato pertencente à empresa e ao mesmo tenant
     const { data: contractRow } = await db
       .from('contracts')
-      .select('id, business_id, status')
+      .select('id, business_id, tenant_id, status')
       .eq('id', contractId)
       .eq('business_id', business.id)
       .maybeSingle();
 
-    if (!contractRow) {
-      return { success: false, message: 'Contrato não localizado para esta empresa.' };
+    if (!contractRow || (contractRow.tenant_id && contractRow.tenant_id !== business.tenant_id)) {
+      return { success: false, message: 'Contrato não localizado ou não pertence a esta empresa.' };
     }
 
     // 3. Idempotência: se já assinado, retorna sucesso sem duplicar
@@ -244,6 +244,20 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
         .from('businesses')
         .update({ commercial_status: COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO, updated_at: nowIso })
         .eq('id', business.id);
+    }
+
+    // Notificação idempotente no histórico do anunciante
+    try {
+      await db.from('advertiser_notifications').insert({
+        tenant_id: business.tenant_id,
+        business_id: business.id,
+        type: 'contract_signed',
+        title: 'Contrato assinado com sucesso',
+        message: 'Seu contrato digital foi confirmado. O pagamento já está liberado no Portal do Anunciante.',
+        is_read: false,
+      });
+    } catch {
+      // não bloqueia assinatura se tabela de notificações estiver indisponível
     }
 
     try {

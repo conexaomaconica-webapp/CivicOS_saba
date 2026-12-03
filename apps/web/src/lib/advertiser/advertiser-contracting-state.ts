@@ -75,13 +75,6 @@ export function isRouteAllowedDuringContracting(pathname: string): boolean {
   );
 }
 
-const ACTIVE_COMMERCIAL_STATUSES = new Set<string>([
-  COMMERCIAL_STATUS.PAGAMENTO_CONFIRMADO,
-  COMMERCIAL_STATUS.PRONTUARIO_EM_CONFIGURACAO,
-  COMMERCIAL_STATUS.PRONTO_PARA_PUBLICAR,
-  COMMERCIAL_STATUS.PUBLICADO,
-]);
-
 export interface DeriveContractingStateInput {
   businessId: string;
   tenantId: string;
@@ -124,25 +117,42 @@ export function deriveAdvertiserContractingState(
 
   let status: ContractingStatus = 'pending_review';
 
-  // 1. Estados terminais / restritivos precedem qualquer liberação
+  // 1. Estados terminais / restritivos precedem qualquer liberação (inclusive legados publicados)
   if (pubStatus === 'rejected' || masonicStatus === 'rejected') {
     status = 'rejected';
-  } else if (pubStatus === 'suspended' || (input.isActive === false && pubStatus === 'published')) {
+  } else if (
+    pubStatus === 'suspended' ||
+    (input.isActive === false &&
+      (pubStatus === 'published' ||
+        commStatus === COMMERCIAL_STATUS.PUBLICADO ||
+        isPaid))
+  ) {
     status = 'suspended';
-  } else if (billingStatus === 'canceled') {
+  } else if (
+    billingStatus === 'canceled' ||
+    (billingStatus === 'refunded' && !input.hasAdministrativeException)
+  ) {
     status = 'cancelled';
   } else if (billingStatus === 'overdue' && !isPaid) {
     status = 'expired';
   } else if (
-    // 2. Liberação completa: empresa já publicada/legada ativa OU todos os requisitos satisfeitos
-    pubStatus === 'published' ||
-    (commStatus && ACTIVE_COMMERCIAL_STATUSES.has(commStatus)) ||
-    (masonicStatus === 'verified' && hasSignedContract && isPaid)
+    // 2. Liberação completa:
+    //    - Novos anunciantes: exige simultaneamente vínculo aprovado + contrato assinado + pagamento/exceção válida
+    //    - Anunciantes legados já publicados sem bloqueios acima: preservados
+    (masonicStatus === 'verified' && hasSignedContract && isPaid) ||
+    (pubStatus === 'published' && input.isActive !== false)
   ) {
     status = 'active';
   } else if (pubStatus === 'correction_requested') {
     status = 'correction_required';
-  } else if (masonicStatus !== 'verified' && commStatus !== COMMERCIAL_STATUS.VINCULO_VERIFICADO && commStatus !== COMMERCIAL_STATUS.CONTRATO_GERADO && commStatus !== COMMERCIAL_STATUS.CONTRATO_ENVIADO && commStatus !== COMMERCIAL_STATUS.CONTRATO_ASSINADO && commStatus !== COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO) {
+  } else if (
+    masonicStatus !== 'verified' &&
+    commStatus !== COMMERCIAL_STATUS.VINCULO_VERIFICADO &&
+    commStatus !== COMMERCIAL_STATUS.CONTRATO_GERADO &&
+    commStatus !== COMMERCIAL_STATUS.CONTRATO_ENVIADO &&
+    commStatus !== COMMERCIAL_STATUS.CONTRATO_ASSINADO &&
+    commStatus !== COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO
+  ) {
     status = 'pending_review';
   } else if (!hasContractDraft) {
     status = 'pending_contract';
@@ -318,7 +328,7 @@ export async function resolveAdvertiserContractingState(
 
   const reader = (createServiceRoleClient() ?? supabase) as any;
 
-  const [masonicRes, contractRes, invoiceRes, pedraRes] = await Promise.all([
+  const [masonicRes, contractRes, invoiceRes, paymentRes, termsRes, pedraRes] = await Promise.all([
     reader
       .from('business_masonic_links')
       .select('status')
@@ -330,6 +340,20 @@ export async function resolveAdvertiserContractingState(
     reader
       .from('invoices')
       .select('id, status, payment_url, paid_at, created_at')
+      .eq('business_id', business.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    reader
+      .from('payments')
+      .select('id, status, created_at')
+      .eq('business_id', business.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    reader
+      .from('business_commercial_terms')
+      .select('is_courtesy, discount_percent')
       .eq('business_id', business.id)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -364,13 +388,19 @@ export async function resolveAdvertiserContractingState(
   }
 
   const latestInvoice = invoiceRes?.data ?? null;
+  const latestPayment = paymentRes?.data ?? null;
   const billing = deriveCanonicalBillingStatus({
     invoiceStatus: latestInvoice?.status ?? null,
+    paymentStatus: latestPayment?.status ?? null,
     hasInvoices: Boolean(latestInvoice),
   });
 
   const hasSignedContract = Boolean(
     contractRes.acceptance || contractRes.contract?.status === 'signed',
+  );
+
+  const hasAdministrativeException = Boolean(
+    termsRes?.data?.is_courtesy === true || termsRes?.data?.discount_percent === 100,
   );
 
   return deriveAdvertiserContractingState({
@@ -391,6 +421,7 @@ export async function resolveAdvertiserContractingState(
     contractPublicToken: pendingContract?.public_token ?? null,
     billingStatus: billing.status,
     paymentUrl: latestInvoice?.payment_url ?? null,
+    hasAdministrativeException,
     isPedraFundamental: Boolean(pedraRes?.data?.id),
     submittedAt: business.created_at ?? null,
   });
