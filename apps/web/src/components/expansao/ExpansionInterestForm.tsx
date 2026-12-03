@@ -28,12 +28,14 @@ export interface ExpansionInterestFormProps {
   config: ExpansionRegionConfig;
   selectedInterest?: ExpansionInterestType;
   onChangeInterest?: (value: ExpansionInterestType) => void;
+  persistenceEnabled?: boolean;
 }
 
 export function ExpansionInterestForm({
   config,
   selectedInterest: controlledInterest,
   onChangeInterest,
+  persistenceEnabled = false,
 }: ExpansionInterestFormProps) {
   const [internalInterest, setInternalInterest] = useState<ExpansionInterestType>('manager');
   const selectedInterest = controlledInterest ?? internalInterest;
@@ -78,6 +80,12 @@ export function ExpansionInterestForm({
   const [notes, setNotes] = useState('');
 
   const [consent, setConsent] = useState(false);
+  const [websiteHp, setWebsiteHp] = useState('');
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  );
   const [started, setStarted] = useState(false);
   const [status, setStatus] = useState<'idle' | 'submitting' | 'error' | 'preview_success'>('idle');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -127,7 +135,7 @@ export function ExpansionInterestForm({
     return errs;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setGeneralError(null);
     const errs = validate();
@@ -138,11 +146,66 @@ export function ExpansionInterestForm({
       return;
     }
 
-    // EXP-1: Não persiste dados pessoais nem envia ao backend/Supabase/WhatsApp nesta etapa.
+    if (!persistenceEnabled) {
+      // Homologação visual sem persistência remota
+      setStatus('submitting');
+      setTimeout(() => {
+        setStatus('preview_success');
+      }, 350);
+      return;
+    }
+
     setStatus('submitting');
-    setTimeout(() => {
+    try {
+      const sp =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const res = await fetch('/api/expansion/interest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          regionSlug: config.slug,
+          interestType: selectedInterest,
+          fullName,
+          whatsapp,
+          email,
+          state,
+          city,
+          lodgeName,
+          potency,
+          targetRegion,
+          commercialExperience,
+          leadershipExperience,
+          motivation,
+          roleInLodge,
+          presentationFormat: formatPref,
+          companyName,
+          segment,
+          notes,
+          consentAccepted: consent,
+          idempotencyKey,
+          sourceLodgeCode: sp?.get('loja') || sp?.get('lodge') || undefined,
+          utmSource: sp?.get('utm_source') || undefined,
+          utmMedium: sp?.get('utm_medium') || undefined,
+          utmCampaign: sp?.get('utm_campaign') || undefined,
+          websiteHp,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        errors?: Record<string, string>;
+        message?: string;
+      };
+      if (!res.ok || !json.ok) {
+        if (json.errors) setFieldErrors(json.errors);
+        setStatus('error');
+        setGeneralError(json.message || 'Não foi possível enviar sua manifestação.');
+        return;
+      }
       setStatus('preview_success');
-    }, 350);
+    } catch {
+      setStatus('error');
+      setGeneralError('Erro de conexão ao registrar seu interesse. Tente novamente.');
+    }
   };
 
   const inputCls =
@@ -194,11 +257,23 @@ export function ExpansionInterestForm({
           </div>
         ) : (
           <form
-            onSubmit={handleSubmit}
+            onSubmit={(e) => void handleSubmit(e)}
             onFocus={markStarted}
             noValidate
             className="rounded-3xl border border-[#DED5C7] bg-white p-6 sm:p-8 shadow-sm space-y-6"
           >
+            {/* Campo honeypot anti-bot invisível */}
+            <div className="hidden" aria-hidden="true">
+              <label htmlFor="exp-website-hp">Website</label>
+              <input
+                id="exp-website-hp"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={websiteHp}
+                onChange={(e) => setWebsiteHp(e.target.value)}
+              />
+            </div>
             {generalError && status === 'error' && (
               <div
                 role="alert"
