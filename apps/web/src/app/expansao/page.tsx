@@ -5,7 +5,9 @@ import {
   EXPANSION_BAHIA_CONFIG,
   isExpansionDemoEnvironment,
   isExpansionLandingEnabled,
+  resolveExpansionRuntimeConfig,
 } from '@/lib/expansion/expansion-config';
+import { loadExpansionPublicData } from '@/lib/expansion/expansion-data-server';
 import { isAdvertiseLandingEnabled } from '@/lib/billing/advertise-landing';
 import { appUrl } from '@/lib/seo/app-url';
 import { StructuredData } from '@/components/seo/StructuredData';
@@ -40,15 +42,19 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function ExpansaoPage() {
+export default async function ExpansaoPage() {
   if (!isExpansionLandingEnabled()) {
     notFound();
   }
 
+  const isDemoEnv = isExpansionDemoEnvironment();
+  const runtimeConfig = resolveExpansionRuntimeConfig(EXPANSION_BAHIA_CONFIG);
+  const { plans, partners } = await loadExpansionPublicData(isDemoEnv);
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    name: EXPANSION_BAHIA_CONFIG.initiativeName,
+    name: runtimeConfig.initiativeName,
     description:
       'Apresentação institucional do projeto Conexão Maçônica — Expansão Bahia.',
     url: appUrl('/expansao'),
@@ -63,9 +69,11 @@ export default function ExpansaoPage() {
     <>
       <StructuredData schema={jsonLd} />
       <ExpansionPageView
-        config={EXPANSION_BAHIA_CONFIG}
-        isDemoEnvironment={isExpansionDemoEnvironment()}
+        config={runtimeConfig}
+        isDemoEnvironment={isDemoEnv}
         advertiseEnabled={isAdvertiseLandingEnabled()}
+        plans={plans}
+        partners={partners}
       />
     </>
   );

@@ -30,6 +30,7 @@ export interface ExpansionPartnerFixture {
   city: string;
   category: string;
   slug: string;
+  logoUrl?: string | null;
   isDemoFixture: boolean;
 }
 
@@ -93,7 +94,43 @@ export function isExpansionLandingEnabled(): boolean {
 }
 
 export function isExpansionDemoEnvironment(): boolean {
+  if (process.env.VERCEL_ENV === 'production') {
+    return false;
+  }
   return process.env.NODE_ENV !== 'production' || process.env.VERCEL_ENV === 'preview';
+}
+
+export function resolveExpansionRuntimeConfig(
+  baseConfig: ExpansionRegionConfig = EXPANSION_BAHIA_CONFIG,
+): ExpansionRegionConfig {
+  const androidUrl = process.env.EXPANSION_ANDROID_APP_URL?.trim() || baseConfig.apps.android.url;
+  const iosUrl = process.env.EXPANSION_IOS_APP_URL?.trim() || baseConfig.apps.ios.url;
+  const officialPdfUrl = process.env.EXPANSION_OFFICIAL_PDF_URL?.trim() || baseConfig.officialPdfUrl;
+  const heroVideoUrl = process.env.EXPANSION_HERO_VIDEO_URL?.trim() || baseConfig.heroVideoUrl;
+  const officialWhatsappUrl =
+    process.env.EXPANSION_WHATSAPP_URL?.trim() || baseConfig.officialWhatsappUrl;
+
+  return {
+    ...baseConfig,
+    officialPdfUrl,
+    heroVideoUrl,
+    officialWhatsappUrl,
+    apps: {
+      ...baseConfig.apps,
+      android: {
+        ...baseConfig.apps.android,
+        url: androidUrl,
+        qrTarget: androidUrl || baseConfig.apps.android.qrTarget,
+        status: androidUrl ? 'available' : baseConfig.apps.android.status,
+      },
+      ios: {
+        ...baseConfig.apps.ios,
+        url: iosUrl,
+        qrTarget: iosUrl || baseConfig.apps.ios.qrTarget,
+        status: iosUrl ? 'available' : baseConfig.apps.ios.status,
+      },
+    },
+  };
 }
 
 export const EXPANSION_BAHIA_CONFIG: ExpansionRegionConfig = {

@@ -69,11 +69,21 @@ export function ExpansionPartners({
             {visiblePartners.map((partner) => (
               <Link
                 key={partner.id}
-                href={`/${partner.slug}`}
+                href={partner.slug === 'guia' ? '/guia' : `/guia/${partner.slug}`}
                 className="group rounded-2xl border border-[#DED5C7] bg-white p-5 flex flex-col justify-between space-y-4 hover:border-[#C9A227] motion-safe:transition-colors"
               >
-                <div className="h-24 rounded-xl bg-[#F8F5EF] border border-[#DED5C7] flex items-center justify-center p-4">
-                  <Building2 className="w-8 h-8 text-[#4B161B]/60 group-hover:text-[#4B161B] transition-colors" aria-hidden="true" />
+                <div className="h-24 rounded-xl bg-[#F8F5EF] border border-[#DED5C7] flex items-center justify-center p-4 overflow-hidden">
+                  {partner.logoUrl ? (
+                    <Image
+                      src={partner.logoUrl}
+                      alt={`Logo de ${partner.name}`}
+                      width={120}
+                      height={72}
+                      className="max-h-16 w-auto object-contain"
+                    />
+                  ) : (
+                    <Building2 className="w-8 h-8 text-[#4B161B]/60 group-hover:text-[#4B161B] transition-colors" aria-hidden="true" />
+                  )}
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-serif text-base font-bold text-[#4B161B] group-hover:text-[#96751E] transition-colors">

@@ -1,5 +1,9 @@
 import React from 'react';
-import type { ExpansionRegionConfig } from '@/lib/expansion/expansion-config';
+import type {
+  ExpansionPartnerFixture,
+  ExpansionPlanPreview,
+  ExpansionRegionConfig,
+} from '@/lib/expansion/expansion-config';
 import { ExpansionHeader } from './ExpansionHeader';
 import { ExpansionHero } from './ExpansionHero';
 import { ExpansionPurpose } from './ExpansionPurpose';
@@ -19,6 +23,8 @@ export interface ExpansionPageViewProps {
   config: ExpansionRegionConfig;
   isDemoEnvironment: boolean;
   advertiseEnabled: boolean;
+  plans?: ExpansionPlanPreview[];
+  partners?: ExpansionPartnerFixture[];
 }
 
 /**
@@ -30,6 +36,8 @@ export function ExpansionPageView({
   config,
   isDemoEnvironment,
   advertiseEnabled,
+  plans,
+  partners,
 }: ExpansionPageViewProps) {
   const v = config.sectionsVisibility;
 
@@ -44,8 +52,10 @@ export function ExpansionPageView({
         {v.platform && <ExpansionFeatures />}
         {v.launch && <ExpansionLaunch config={config} isDemoEnvironment={isDemoEnvironment} />}
         {v.apps && <ExpansionApps config={config} isDemoEnvironment={isDemoEnvironment} />}
-        {v.partners && <ExpansionPartners isDemoEnvironment={isDemoEnvironment} />}
-        {v.plans && <ExpansionPlans advertiseEnabled={advertiseEnabled} />}
+        {v.partners && (
+          <ExpansionPartners isDemoEnvironment={isDemoEnvironment} partners={partners} />
+        )}
+        {v.plans && <ExpansionPlans advertiseEnabled={advertiseEnabled} plans={plans} />}
         {v.lodgeInvitation && <ExpansionLodgeInvitation config={config} />}
         {v.regionalMap && <ExpansionRegionalMap config={config} />}
         {v.interestForm && <ExpansionInterestForm config={config} />}
