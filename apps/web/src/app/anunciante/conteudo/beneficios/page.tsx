@@ -3,6 +3,7 @@ import { listMyChangeRequestsAction } from '@/lib/advertiser/change-requests-ser
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserContentDataAction } from '@/lib/advertiser/advertiser-content-service';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
 import { FeatureLockedNotice } from '@/components/advertiser/FeatureLockedNotice';
 import AdvertiserBenefitsClient from './benefits-client';
@@ -25,6 +26,7 @@ export default async function AdvertiserBenefitsPage() {
   if (!isUserAuthenticated) {
     redirect('/login?redirect=%2Fanunciante%2Fconteudo%2Fbeneficios');
   }
+  await requireActiveAdvertiserPortal();
 
   const features = await getAdvertiserFeaturesAction();
   if (features && !features.allows.benefits) return <FeatureLockedNotice feature="Benefícios e Ofertas" planName={features.planName} />;

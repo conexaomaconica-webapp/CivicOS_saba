@@ -40,16 +40,16 @@ export default async function OnboardingConcluidoPage({ searchParams }: Concluid
             </div>
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#C9A227] block">
-                Pré-cadastro concluído
+                Proposta registrada
               </span>
               <h1 className="text-xl font-serif font-bold text-white">
-                Recebemos seus dados com sucesso!
+                Proposta enviada com sucesso!
               </h1>
             </div>
           </div>
 
           <p className="text-xs text-stone-200 leading-relaxed">
-            Seu cadastro entrou na fila de conferência da nossa equipe. Para manter a segurança e credibilidade da rede, seguimos as seguintes etapas antes da publicação:
+            Você deu o primeiro passo para conectar sua empresa à família maçônica. Nossa equipe realizará a análise dos seus dados e do vínculo informado. Você poderá acompanhar todas as etapas da contratação, assinar seu contrato e realizar o pagamento pelo portal.
           </p>
 
           <div className="space-y-2.5 text-xs">
@@ -81,7 +81,7 @@ export default async function OnboardingConcluidoPage({ searchParams }: Concluid
               href="/anunciante"
               className="flex-1 py-3 px-4 rounded-2xl bg-[#C9A227] hover:bg-[#D9B237] text-[#1f0509] font-extrabold text-xs text-center transition-all shadow-lg"
             >
-              Acessar Portal do Anunciante
+              Acompanhar minha contratação
             </Link>
             <Link
               href="/"

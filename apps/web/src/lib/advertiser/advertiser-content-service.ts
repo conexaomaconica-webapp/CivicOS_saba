@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database.types';
 import { cleanRichTextHtml } from '@/lib/text/rich-text-clean';
 import { checkAdvertiserQuotaAction, getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
+import { guardActivePortalMutation } from '@/lib/advertiser/advertiser-contracting-state';
 
 export type ContentStatus = 'published' | 'under_review' | 'draft' | 'inactive' | 'expired';
 
@@ -336,6 +337,10 @@ export async function saveAdvertiserServiceAction(
     if (!biz) {
       return { success: false, message: 'Empresa não encontrada.' };
     }
+    const portalGuard = await guardActivePortalMutation(service.business_id);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message };
+    }
     const writer = createServiceRoleClient() ?? supabase;
 
     // Plano: o recurso precisa estar incluído e a cota não pode estar esgotada (vale também fora da interface).
@@ -443,6 +448,8 @@ export async function moveServiceAction(
     const { data: userRes } = await supabase.auth.getUser();
     const own = userRes?.user ? await findAdvertiserBusiness(supabase, userRes.user.id) : null;
     if (!own) return { success: false, message: 'Empresa do anunciante não localizada.' };
+    const portalGuard = await guardActivePortalMutation(own.id);
+    if (!portalGuard.ok) return { success: false, message: portalGuard.message };
     const writer: any = createServiceRoleClient() ?? supabase;
 
     const res = await moveBusinessService(writer, own.id, serviceId, direction);
@@ -462,6 +469,8 @@ export async function toggleServiceActiveAction(
     const { data: userRes } = await supabase.auth.getUser();
     const own = userRes?.user ? await findAdvertiserBusiness(supabase, userRes.user.id) : null;
     if (!own) return { success: false, message: 'Empresa do anunciante não localizada.' };
+    const portalGuard = await guardActivePortalMutation(own.id);
+    if (!portalGuard.ok) return { success: false, message: portalGuard.message };
     const writer: any = createServiceRoleClient() ?? supabase;
 
     // Só serviços da própria empresa; reativar também respeita a cota do plano.
@@ -513,6 +522,10 @@ export async function saveAdvertiserBenefitAction(
 
     if (bizErr || !biz) {
       return { success: false, message: 'Empresa não encontrada.' };
+    }
+    const portalGuard = await guardActivePortalMutation(benefit.business_id);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message };
     }
 
     // Plano: o recurso precisa estar incluído e a cota não pode estar esgotada (vale também fora da interface).
@@ -592,6 +605,10 @@ export async function saveAdvertiserEventAction(
     if (bizErr || !biz) {
       return { success: false, message: 'Empresa não encontrada.' };
     }
+    const portalGuard = await guardActivePortalMutation(event.business_id);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message };
+    }
 
 
     const res = await createBusinessEventAction({
@@ -635,6 +652,10 @@ export async function saveAdvertiserPostAction(
 
     if (bizErr || !biz) {
       return { success: false, message: 'Empresa não encontrada.' };
+    }
+    const portalGuard = await guardActivePortalMutation(post.business_id);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message };
     }
 
 

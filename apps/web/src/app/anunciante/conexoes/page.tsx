@@ -1,4 +1,5 @@
 import { listMyBusinessConnectionsAction } from '@/app/actions/connections';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { ConnectionsClient } from './connections-client';
 
 export const dynamic = 'force-dynamic';
@@ -9,6 +10,7 @@ export const metadata = {
 };
 
 export default async function AdvertiserConnectionsPage() {
+  await requireActiveAdvertiserPortal();
   const result = await listMyBusinessConnectionsAction();
   return (
     <ConnectionsClient

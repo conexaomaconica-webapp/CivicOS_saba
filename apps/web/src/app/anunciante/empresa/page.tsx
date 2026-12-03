@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserProfileDataAction } from '@/lib/advertiser/advertiser-profile-service';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { listMyChangeRequestsAction } from '@/lib/advertiser/change-requests-service';
 import AdvertiserProfileFormClient from './profile-form-client';
 
@@ -17,6 +18,7 @@ export default async function AdvertiserProfilePage() {
   if (!authData?.user) {
     redirect('/login?redirect=%2Fanunciante%2Fempresa');
   }
+  await requireActiveAdvertiserPortal();
 
   const [dto, requests, categoryRows] = await Promise.all([
     getAdvertiserProfileDataAction(),

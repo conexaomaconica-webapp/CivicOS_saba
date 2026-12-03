@@ -5,6 +5,8 @@ import { getAdvertiserDashboardDTOAction } from '@/lib/advertiser/advertiser-por
 import { resolveNoBusinessRedirectPath } from '@/lib/advertiser/advertiser-access';
 import { getAdvertiserSeoProfile } from '@/lib/advertiser/advertiser-seo-service';
 import { AdvertiserSeoCard } from '@/components/advertiser/AdvertiserSeoCard';
+import { resolveAdvertiserContractingState } from '@/lib/advertiser/advertiser-contracting-state';
+import { ContractingOverviewClient } from '@/components/advertiser/ContractingOverviewClient';
 import AdvertiserHomeClient from './advertiser-home-client';
 
 export const metadata = {
@@ -28,8 +30,15 @@ export default async function AdvertiserDashboardPage() {
     redirect('/login?redirect=%2Fanunciante');
   }
 
-  const dto = await getAdvertiserDashboardDTOAction(userId);
+  const [dto, contractingState] = await Promise.all([
+    getAdvertiserDashboardDTOAction(userId),
+    resolveAdvertiserContractingState(),
+  ]);
   if (!dto.business.id) redirect(await resolveNoBusinessRedirectPath());
+
+  if (contractingState && !contractingState.isPortalActive) {
+    return <ContractingOverviewClient state={contractingState} />;
+  }
 
   const seoProfile = await getAdvertiserSeoProfile(dto.business.id);
 

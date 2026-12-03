@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { CompanyQrClient } from './company-qr-client';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,7 @@ export default async function AdvertiserQrPage() {
   const supabase = await createServerSideClient();
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user) redirect('/login');
+  await requireActiveAdvertiserPortal();
 
   const business = await findAdvertiserBusiness(supabase, userRes.user.id);
 

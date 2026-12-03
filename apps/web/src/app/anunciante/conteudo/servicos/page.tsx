@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserContentDataAction } from '@/lib/advertiser/advertiser-content-service';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import AdvertiserServicesClient from './services-client';
 
 export const metadata = {
@@ -22,6 +23,7 @@ export default async function AdvertiserServicesPage() {
   if (!isUserAuthenticated) {
     redirect('/login?redirect=%2Fanunciante%2Fconteudo%2Fservicos');
   }
+  await requireActiveAdvertiserPortal();
 
   const dto = await getAdvertiserContentDataAction();
 
