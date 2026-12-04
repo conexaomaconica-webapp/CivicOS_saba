@@ -35,6 +35,7 @@ export function buildStaticSitemapEntries(
   return [
     ...homeEntries,
     { url: appUrl('/guia/empresas'), ...withDate(lastBusinessUpdate), changeFrequency: 'daily', priority: 0.8 },
+    { url: appUrl('/app'), changeFrequency: 'weekly', priority: 0.8 },
     { url: appUrl('/guia/lojas'), changeFrequency: 'weekly', priority: 0.6 },
     { url: appUrl('/guia/eventos'), ...withDate(lastEventUpdate), changeFrequency: 'weekly', priority: 0.6 },
     { url: appUrl('/guia/beneficios'), changeFrequency: 'weekly', priority: 0.6 },

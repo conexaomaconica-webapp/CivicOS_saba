@@ -21,6 +21,7 @@ import {
   buildLocalBusinessSchema,
   businessCanonicalUrl,
   isBusinessIndexable,
+  resolveBusinessShareImage,
   type BusinessSeoOverrides,
 } from '@/lib/seo/business-seo';
 import { createClient } from '@supabase/supabase-js';
@@ -676,15 +677,40 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const business = await getPublicBusiness(slug, isPreview);
   if (!business) return { title: 'Empresa não encontrada', robots: { index: false, follow: false } };
 
+  const overrides = await getBusinessSeoOverrides(slug);
+  const image = resolveBusinessShareImage({
+    seoOgImageUrl: overrides?.seo_og_image_url,
+    logoUrl: business.identity.logo?.url,
+    coverUrl: business.media.cover?.url,
+  });
+  const imageAlt = business.identity.logo?.alt || business.identity.name;
+
   if (isPreview || business.publicationStatus !== 'published') {
+    const previewTitle = `[Pré-visualização] ${business.identity.name} | Conexão Maçônica`;
+    const previewDescription = `Pré-visualização da empresa ${business.identity.name} para aprovação antes da publicação.`;
+    const previewUrl = `${businessCanonicalUrl(business.identity.slug)}?preview=true`;
     return {
-      title: `[Pré-visualização] ${business.identity.name} | Conexão Maçônica`,
-      description: `Pré-visualização da empresa ${business.identity.name} para aprovação antes da publicação.`,
+      title: previewTitle,
+      description: previewDescription,
       robots: { index: false, follow: false },
+      openGraph: {
+        title: previewTitle,
+        description: previewDescription,
+        type: 'website',
+        url: previewUrl,
+        siteName: 'Conexão Maçônica',
+        locale: 'pt_BR',
+        images: image ? [{ url: image, alt: imageAlt }] : [],
+      },
+      twitter: {
+        card: image ? 'summary_large_image' : 'summary',
+        title: previewTitle,
+        description: previewDescription,
+        images: image ? [image] : [],
+      },
     };
   }
 
-  const overrides = await getBusinessSeoOverrides(slug);
   const seoInput = {
     slug: business.identity.slug,
     name: business.identity.name,
@@ -696,8 +722,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const title = buildBusinessTitle(seoInput, overrides);
   const description = buildBusinessDescription(seoInput, overrides);
   const canonical = businessCanonicalUrl(business.identity.slug);
-  const image = overrides?.seo_og_image_url || business.media.cover?.url || business.identity.logo?.url;
-  const imageAlt = business.media.cover?.alt || business.identity.logo?.alt || business.identity.name;
   return {
     title: { absolute: title },
     description,

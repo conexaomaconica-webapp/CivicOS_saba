@@ -2120,6 +2120,12 @@ button, input { font: inherit; }
   filter: drop-shadow(0 6px 14px rgb(0 0 0 / .24)) !important;
   margin-bottom: 12px !important;
 }
+.seal-dialog-img--maroon {
+  background: #3b0b14 !important;
+  border: 1px solid rgba(201, 162, 39, 0.45) !important;
+  border-radius: 16px !important;
+  padding: 14px !important;
+}
 .seal-dialog-badge {
   display: inline-block;
   padding: 3px 10px;

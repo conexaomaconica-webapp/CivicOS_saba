@@ -343,10 +343,42 @@ export async function GET(request: Request) {
       homeCategories = [];
     }
 
+    const rawBanners = Array.isArray(payload.banners) ? payload.banners : [];
+    let enrichedBanners = rawBanners;
+    if (rawBanners.length > 0) {
+      try {
+        const bannerIds = rawBanners
+          .map((b: any) => b?.id)
+          .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+        if (bannerIds.length > 0) {
+          const { data: extraRows } = await adminDb
+            .from('directory_banners')
+            .select('id, action_type, target_image_url, target_pdf_url')
+            .in('id', bannerIds);
+          if (Array.isArray(extraRows) && extraRows.length > 0) {
+            const extraMap = new Map<string, any>(extraRows.map((r: any) => [r.id, r]));
+            enrichedBanners = rawBanners.map((b: any) => {
+              const extra = extraMap.get(b?.id);
+              return extra
+                ? {
+                    ...b,
+                    action_type: extra.action_type ?? null,
+                    target_image_url: extra.target_image_url ?? null,
+                    target_pdf_url: extra.target_pdf_url ?? null,
+                  }
+                : b;
+            });
+          }
+        }
+      } catch {
+        // Retrocompatível se colunas ainda não existirem
+      }
+    }
+
     const rpcSettings = (payload.settings && typeof payload.settings === 'object' ? payload.settings : {}) as Record<string, unknown>;
     return NextResponse.json({
       settings: settings ?? rpcSettings,
-      banners: Array.isArray(payload.banners) ? payload.banners : [],
+      banners: enrichedBanners,
       categories: mergedCats,
       home_categories: homeCategories,
       sponsored: rawSponsored.map(enrichBiz),

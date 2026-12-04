@@ -11,6 +11,8 @@ type Props = {
   onChange: (url: string) => void;
   required?: boolean;
   hint?: string;
+  /** Tipo de upload: banner padrão ou imagem informativa de destino (dimensões livres). */
+  uploadKind?: 'banner' | 'informative_image';
   /** Maior lado da imagem enviada (px). */
   maxDimension?: number;
   /** Peso máximo do arquivo enviado, em bytes (a imagem é reduzida até caber). */
@@ -24,7 +26,16 @@ const formatSize = (bytes: number) =>
  * Imagem de banner: envio de arquivo (com pré-visualização) ou, se preferir, colar uma URL já hospedada.
  * O arquivo é reduzido no navegador (WebP) para ficar leve antes de subir.
  */
-export function BannerImageField({ label, value, onChange, required, hint, maxDimension = 1920, maxBytes = 450 * 1024 }: Props) {
+export function BannerImageField({
+  label,
+  value,
+  onChange,
+  required,
+  hint,
+  uploadKind = 'banner',
+  maxDimension = 1920,
+  maxBytes = 450 * 1024,
+}: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +51,7 @@ export function BannerImageField({ label, value, onChange, required, hint, maxDi
       const optimized = await optimizeImageForUpload(file, { maxBytes, maxDimension, initialQuality: 0.82 });
       const body = new FormData();
       body.set('file', optimized);
+      body.set('kind', uploadKind);
       const result = await uploadDirectoryBannerImageAction(body);
       if (!result.success) {
         setError(result.error);

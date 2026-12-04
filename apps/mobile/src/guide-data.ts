@@ -11,7 +11,25 @@ export type MobileGuideSettings = {
   sections_config: MobileGuideSection[];
 };
 
-export type MobileGuideBanner = { id: string; title: string | null; subtitle: string | null; cta_text: string | null; cta_url: string | null; image_mobile_url: string | null; image_desktop_url: string | null };
+export type MobileGuideBannerActionType =
+  | 'none'
+  | 'internal_link'
+  | 'external_link'
+  | 'image_modal'
+  | 'pdf_document';
+
+export type MobileGuideBanner = {
+  id: string;
+  title: string | null;
+  subtitle: string | null;
+  cta_text: string | null;
+  cta_url: string | null;
+  action_type?: MobileGuideBannerActionType | null;
+  target_image_url?: string | null;
+  target_pdf_url?: string | null;
+  image_mobile_url: string | null;
+  image_desktop_url: string | null;
+};
 export type MobileGuideCategory = { id: string; name: string; slug: string; icon_name: string | null; business_count?: number };
 export type MobileGuideSponsoredBusiness = {
   id: string;

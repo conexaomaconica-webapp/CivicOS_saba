@@ -376,6 +376,35 @@ export default async function GuiaHomePage({ searchParams }: Props) {
     } catch (_banErr) { }
   }
 
+  // Enriquecimento retrocompatível dos destinos de banner (image_modal / pdf_document / action_type)
+  if (banners.length > 0) {
+    try {
+      const { data: extraRows } = await (dbReader as any)
+        .from('directory_banners')
+        .select('id, action_type, target_image_url, target_pdf_url')
+        .in(
+          'id',
+          banners.map((b) => b.id).filter(Boolean),
+        );
+      if (Array.isArray(extraRows) && extraRows.length > 0) {
+        const extraMap = new Map<string, any>(extraRows.map((r: any) => [r.id, r]));
+        banners = banners.map((b) => {
+          const extra = extraMap.get(b.id);
+          return extra
+            ? {
+                ...b,
+                action_type: extra.action_type ?? null,
+                target_image_url: extra.target_image_url ?? null,
+                target_pdf_url: extra.target_pdf_url ?? null,
+              }
+            : b;
+        });
+      }
+    } catch {
+      // Silencioso caso migration 268 ainda não tenha sido aplicada
+    }
+  }
+
   // Fallback para Categorias se não houver destaques nem retorno da RPC
   if (!categories || categories.length === 0) {
     try {

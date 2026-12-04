@@ -3,9 +3,17 @@
 import { systemConfirm, systemNotify } from '@/components/system/SystemFeedback';
 import React, { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { Plus, Trash2, Edit2, Loader2, CheckCircle2, X } from 'lucide-react';
+import { Plus, Trash2, Edit2, Loader2, CheckCircle2, X, FileText } from 'lucide-react';
 import { BannerImageField } from '@/components/admin/BannerImageField';
 import { getCanonicalAdminTenantAction } from '@/app/actions/admin-tenant-context';
+import { uploadDirectoryBannerImageAction } from '@/app/actions/admin-directory-banner-upload';
+
+export type BannerActionType =
+  | 'none'
+  | 'internal_link'
+  | 'external_link'
+  | 'image_modal'
+  | 'pdf_document';
 
 type Banner = {
   id: string;
@@ -14,6 +22,9 @@ type Banner = {
   subtitle?: string | null;
   cta_text?: string | null;
   cta_url?: string | null;
+  action_type?: BannerActionType | null;
+  target_image_url?: string | null;
+  target_pdf_url?: string | null;
   image_desktop_url: string;
   image_mobile_url?: string | null;
   city?: string | null;
@@ -47,6 +58,10 @@ export default function AdminGuiaBannersPage() {
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
   const [contentMode, setContentMode] = useState<BannerContentMode>('image_text');
+  const [actionType, setActionType] = useState<BannerActionType>('internal_link');
+  const [targetImageUrl, setTargetImageUrl] = useState('');
+  const [targetPdfUrl, setTargetPdfUrl] = useState('');
+  const [uploadingPdf, setUploadingPdf] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const fetchBanners = async () => {
@@ -93,6 +108,20 @@ export default function AdminGuiaBannersPage() {
       setStartAt(banner.start_at ? banner.start_at.slice(0, 16) : '');
       setEndAt(banner.end_at ? banner.end_at.slice(0, 16) : '');
       setContentMode(!banner.subtitle?.trim() && !banner.cta_text?.trim() ? 'image_only' : 'image_text');
+      const inferredAction: BannerActionType = banner.action_type
+        ? banner.action_type
+        : banner.target_image_url
+          ? 'image_modal'
+          : banner.target_pdf_url
+            ? 'pdf_document'
+            : banner.cta_url?.trim().match(/^https?:\/\//i)
+              ? 'external_link'
+              : banner.cta_url?.trim()
+                ? 'internal_link'
+                : 'none';
+      setActionType(inferredAction);
+      setTargetImageUrl(banner.target_image_url || '');
+      setTargetPdfUrl(banner.target_pdf_url || '');
     } else {
       setEditingBanner(null);
       setTitle('');
@@ -107,6 +136,9 @@ export default function AdminGuiaBannersPage() {
       setStartAt('');
       setEndAt('');
       setContentMode('image_only');
+      setActionType('none');
+      setTargetImageUrl('');
+      setTargetPdfUrl('');
     }
     setModalOpen(true);
   };
@@ -152,13 +184,30 @@ export default function AdminGuiaBannersPage() {
 
     setSaving(true);
     try {
+      if (actionType === 'image_modal' && !targetImageUrl.trim()) {
+        systemNotify({ type: 'warning', message: 'Envie ou informe a imagem informativa de destino.' });
+        setSaving(false);
+        return;
+      }
+      if (actionType === 'pdf_document' && !targetPdfUrl.trim()) {
+        systemNotify({ type: 'warning', message: 'Envie ou informe o PDF de destino.' });
+        setSaving(false);
+        return;
+      }
+
       const supabase = createClient();
       const payload = {
         tenant_id: tenantId,
         title: title.trim(),
         subtitle: contentMode === 'image_only' ? null : subtitle.trim() || null,
         cta_text: contentMode === 'image_only' ? null : ctaText.trim() || null,
-        cta_url: ctaUrl.trim() || null,
+        cta_url:
+          actionType === 'internal_link' || actionType === 'external_link'
+            ? ctaUrl.trim() || null
+            : null,
+        action_type: actionType,
+        target_image_url: actionType === 'image_modal' ? targetImageUrl.trim() || null : null,
+        target_pdf_url: actionType === 'pdf_document' ? targetPdfUrl.trim() || null : null,
         image_desktop_url: imageDesktopUrl,
         image_mobile_url: imageMobileUrl || null,
         city: city || null,
@@ -447,37 +496,117 @@ export default function AdminGuiaBannersPage() {
                     </div>
                   </div>
                 </div>
-              ) : (
+              ) : null}
+
+              {/* Tipo de destino ao clicar */}
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Link de Destino ao Clicar no Banner (URL) (Opcional)</label>
-                  <input
-                    type="text"
-                    value={ctaUrl}
-                    onChange={(e) => setCtaUrl(e.target.value)}
-                    placeholder="Ex: /guia/empresa-slug ou /eventos/meu-evento ou https://..."
-                    className="w-full px-3 py-1.5 border rounded-md text-sm"
-                  />
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Ao tocar ou clicar no banner, o usuário será direcionado para este endereço.
-                  </p>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Tipo de destino ao clicar no banner
+                  </label>
+                  <select
+                    value={actionType}
+                    onChange={(e) => setActionType(e.target.value as BannerActionType)}
+                    className="w-full px-3 py-1.5 border rounded-md text-sm bg-white"
+                  >
+                    <option value="none">Sem ação (somente exibição)</option>
+                    <option value="internal_link">Link interno (rota da plataforma)</option>
+                    <option value="external_link">Link externo (URL completa)</option>
+                    <option value="image_modal">Abrir imagem completa (material informativo)</option>
+                    <option value="pdf_document">Abrir documento PDF (opcional)</option>
+                  </select>
                 </div>
-              )}
+
+                {(actionType === 'internal_link' || actionType === 'external_link') && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      {actionType === 'internal_link' ? 'Caminho interno *' : 'URL externa *'}
+                    </label>
+                    <input
+                      type="text"
+                      value={ctaUrl}
+                      onChange={(e) => setCtaUrl(e.target.value)}
+                      placeholder={
+                        actionType === 'internal_link'
+                          ? 'Ex: /guia/empresa-slug ou /guia/eventos'
+                          : 'Ex: https://...'
+                      }
+                      className="w-full px-3 py-1.5 border rounded-md text-sm bg-white"
+                    />
+                  </div>
+                )}
+
+                {actionType === 'image_modal' && (
+                  <BannerImageField
+                    label="Imagem informativa de destino (dimensões livres) *"
+                    value={targetImageUrl}
+                    onChange={setTargetImageUrl}
+                    uploadKind="informative_image"
+                    maxDimension={3200}
+                    maxBytes={3 * 1024 * 1024}
+                    required
+                    hint="Ex.: tabela completa de Calendário Maçônico, comunicado ou informativo. Aberta em visualizador integral com zoom no desktop, web mobile e apps."
+                  />
+                )}
+
+                {actionType === 'pdf_document' && (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-gray-700">
+                      Documento PDF de destino *
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-white text-xs font-semibold cursor-pointer hover:bg-gray-50">
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{uploadingPdf ? 'Enviando PDF...' : 'Enviar PDF'}</span>
+                        <input
+                          type="file"
+                          accept="application/pdf"
+                          className="hidden"
+                          disabled={uploadingPdf}
+                          onChange={async (ev) => {
+                            const file = ev.target.files?.[0];
+                            if (!file) return;
+                            setUploadingPdf(true);
+                            try {
+                              const fd = new FormData();
+                              fd.set('file', file);
+                              fd.set('kind', 'pdf');
+                              const res = await uploadDirectoryBannerImageAction(fd);
+                              if (res.success) setTargetPdfUrl(res.url);
+                              else systemNotify({ type: 'danger', message: res.error });
+                            } finally {
+                              setUploadingPdf(false);
+                            }
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="url"
+                        value={targetPdfUrl}
+                        onChange={(e) => setTargetPdfUrl(e.target.value)}
+                        placeholder="Ou cole a URL do PDF (https://...)"
+                        className="flex-1 min-w-[200px] px-3 py-1.5 border rounded-md text-xs bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <BannerImageField
-                label="Imagem Desktop (Horizontal / Panorâmica) *"
+                label="Imagem Desktop (1600 × 410 px) *"
                 value={imageDesktopUrl}
                 onChange={setImageDesktopUrl}
                 required
-                hint="Imagem horizontal larga (ex.: 851×207 ou 1200×400). Reduzida e otimizada automaticamente."
+                hint="Dimensão de referência: 1600 × 410 px. Otimizada automaticamente para carregamento rápido."
               />
 
               <BannerImageField
-                label="Imagem Mobile (Específica para Celular - Opcional)"
+                label="Imagem Mobile (800 × 450 px - Opcional)"
                 value={imageMobileUrl}
                 onChange={setImageMobileUrl}
                 maxDimension={960}
                 maxBytes={220 * 1024}
-                hint="Recomendado: Proporção 16:9 ou 4:3 (ex.: 800×450). Se não enviar, a imagem desktop será adaptada automaticamente sem cortes no celular."
+                hint="Dimensão de referência: 800 × 450 px. Se não enviar, a imagem desktop será adaptada automaticamente no celular."
               />
 
               <div className="grid grid-cols-2 gap-3">

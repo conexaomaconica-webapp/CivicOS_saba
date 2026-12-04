@@ -100,6 +100,7 @@ export function CertificationBadges({ certifications, businessName, variant = 'i
         title="Certificação"
         badge="Certificação de mercado"
         imageOnly
+        backgroundColor="#3B0B14"
       />
     </>
   );

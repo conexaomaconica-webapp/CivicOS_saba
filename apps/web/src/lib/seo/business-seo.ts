@@ -92,6 +92,33 @@ export function businessCanonicalUrl(slug: string): string {
   return appUrl(`/guia/${slug}`);
 }
 
+const GENERIC_MEDIA_FALLBACKS = new Set(['/logofallback.png', '/capafallback.png']);
+
+function toAbsoluteShareImage(url: string | null | undefined): string | null {
+  const trimmed = clean(url);
+  if (!trimmed || GENERIC_MEDIA_FALLBACKS.has(trimmed)) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return appUrl(trimmed.startsWith('/') ? trimmed : `/${trimmed}`);
+}
+
+/**
+ * Resolve a imagem de compartilhamento (Open Graph / WhatsApp / Twitter) da empresa.
+ * Prioriza override explícito de SEO, depois a logo real da empresa e, por último, a capa real.
+ * Ignora placeholders genéricos (/logofallback.png, /capafallback.png).
+ */
+export function resolveBusinessShareImage(params: {
+  seoOgImageUrl?: string | null;
+  logoUrl?: string | null;
+  coverUrl?: string | null;
+}): string | null {
+  return (
+    toAbsoluteShareImage(params.seoOgImageUrl) ||
+    toAbsoluteShareImage(params.logoUrl) ||
+    toAbsoluteShareImage(params.coverUrl) ||
+    null
+  );
+}
+
 /** Subtipo Schema.org mais específico para a categoria; sem correspondência clara, LocalBusiness. */
 const SCHEMA_TYPE_BY_KEYWORD: Array<[RegExp, string]> = [
   [/restaurante|pizzaria|churrascaria|lanchonete|hamburgueria/i, 'Restaurant'],

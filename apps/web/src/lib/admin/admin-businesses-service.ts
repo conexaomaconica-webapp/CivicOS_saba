@@ -1,5 +1,6 @@
 'use server';
 
+import { createHash } from 'node:crypto';
 import { revalidatePublicSeo } from '@/lib/seo/revalidate-public-seo';
 import {
   deduplicateCategoriesByName,
@@ -434,6 +435,7 @@ export async function uploadAdminBusinessAssetAction(formData: FormData): Promis
 export async function uploadAdminBusinessCertificationAction(formData: FormData): Promise<{
   success: boolean;
   item?: { id: string; url: string; display_order: number; zoom_percent: number };
+  deduplicated?: boolean;
   error?: string;
 }> {
   try {
@@ -444,6 +446,7 @@ export async function uploadAdminBusinessCertificationAction(formData: FormData)
     if (file.size <= 0 || file.size > 2 * 1024 * 1024) return { success: false, error: 'A logo deve possuir no máximo 2 MB.' };
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!isSupportedImage(bytes)) return { success: false, error: 'Envie uma imagem JPG, PNG ou WebP válida.' };
+    const contentHash = createHash('sha256').update(bytes).digest('hex');
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -465,12 +468,37 @@ export async function uploadAdminBusinessCertificationAction(formData: FormData)
       return { success: false, error: 'Certificações de mercado estão disponíveis apenas no Plano Acácia.' };
     }
 
-    const { count } = await adminClient.from('business_certifications')
-      .select('*', { count: 'exact', head: true }).eq('business_id', businessId);
-    if ((count || 0) >= MAX_BUSINESS_CERTIFICATIONS) {
+    // Deduplicação idempotente por hash antes de qualquer upload no Storage
+    const existingByHash = await adminClient.from('business_certifications')
+      .select('id, image_url, display_order, zoom_percent')
+      .eq('tenant_id', business.tenant_id)
+      .eq('business_id', businessId)
+      .eq('content_hash', contentHash)
+      .maybeSingle();
+    if (!existingByHash.error && existingByHash.data) {
+      return {
+        success: true,
+        deduplicated: true,
+        item: {
+          id: existingByHash.data.id,
+          url: existingByHash.data.image_url,
+          display_order: existingByHash.data.display_order ?? 1,
+          zoom_percent: existingByHash.data.zoom_percent ?? 100,
+        },
+      };
+    }
+
+    const { data: existingRows, error: listError } = await adminClient.from('business_certifications')
+      .select('id, display_order')
+      .eq('tenant_id', business.tenant_id)
+      .eq('business_id', businessId);
+    if (listError) return { success: false, error: `Falha ao verificar certificações: ${listError.message}` };
+    const currentRows = (existingRows || []) as Array<{ id: string; display_order?: number }>;
+    if (currentRows.length >= MAX_BUSINESS_CERTIFICATIONS) {
       return { success: false, error: `Limite de ${MAX_BUSINESS_CERTIFICATIONS} certificações atingido.` };
     }
 
+    const nextDisplayOrder = currentRows.reduce((max, row) => Math.max(max, Number(row.display_order || 0)), 0) + 1;
     const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
     const storagePath = `${business.tenant_id}/${businessId}/certification/${crypto.randomUUID()}.${extension}`;
     const { error: uploadError } = await adminClient.storage.from('business-assets')
@@ -478,24 +506,164 @@ export async function uploadAdminBusinessCertificationAction(formData: FormData)
     if (uploadError) return { success: false, error: `Falha no upload: ${uploadError.message}` };
     const url = adminClient.storage.from('business-assets').getPublicUrl(storagePath).data.publicUrl;
 
-    const { data: inserted, error: insertError } = await adminClient.from('business_certifications').insert({
+    const basePayload = {
       tenant_id: business.tenant_id,
       business_id: businessId,
       image_url: url,
       storage_path: storagePath,
       zoom_percent: normalizeCertificationZoom(formData.get('zoom')),
-      display_order: (count || 0) + 1,
-    }).select('id, image_url, display_order, zoom_percent').single();
-    if (insertError) {
+      display_order: nextDisplayOrder,
+    };
+
+    let insertRes = await adminClient.from('business_certifications')
+      .insert({ ...basePayload, content_hash: contentHash })
+      .select('id, image_url, display_order, zoom_percent')
+      .single();
+
+    // Compatibilidade caso a coluna content_hash ainda não exista no ambiente remoto
+    if (insertRes.error?.code === '42703') {
+      insertRes = await adminClient.from('business_certifications')
+        .insert(basePayload)
+        .select('id, image_url, display_order, zoom_percent')
+        .single();
+    }
+
+    // Tratamento idempotente para requisições simultâneas (conflito de índice único)
+    if (insertRes.error?.code === '23505') {
       await adminClient.storage.from('business-assets').remove([storagePath]);
-      return { success: false, error: `Falha ao salvar certificação: ${insertError.message}` };
+      const { data: concurrentRow } = await adminClient.from('business_certifications')
+        .select('id, image_url, display_order, zoom_percent')
+        .eq('tenant_id', business.tenant_id)
+        .eq('business_id', businessId)
+        .eq('content_hash', contentHash)
+        .maybeSingle();
+      if (concurrentRow) {
+        return {
+          success: true,
+          deduplicated: true,
+          item: {
+            id: concurrentRow.id,
+            url: concurrentRow.image_url,
+            display_order: concurrentRow.display_order ?? 1,
+            zoom_percent: concurrentRow.zoom_percent ?? 100,
+          },
+        };
+      }
+    }
+
+    if (insertRes.error || !insertRes.data) {
+      await adminClient.storage.from('business-assets').remove([storagePath]);
+      return { success: false, error: `Falha ao salvar certificação: ${insertRes.error?.message || 'Registro não retornado.'}` };
     }
 
     revalidatePath(`/admin/empresas/${businessId}`);
     revalidatePath('/guia', 'layout');
-    return { success: true, item: { id: inserted.id, url: inserted.image_url, display_order: inserted.display_order, zoom_percent: inserted.zoom_percent ?? 100 } };
+    return {
+      success: true,
+      item: {
+        id: insertRes.data.id,
+        url: insertRes.data.image_url,
+        display_order: insertRes.data.display_order ?? nextDisplayOrder,
+        zoom_percent: insertRes.data.zoom_percent ?? 100,
+      },
+    };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Erro inesperado no upload.' };
+  }
+}
+
+export async function replaceAdminBusinessCertificationAction(formData: FormData): Promise<{
+  success: boolean;
+  item?: { id: string; url: string; display_order: number; zoom_percent: number };
+  error?: string;
+}> {
+  try {
+    await assertPlatformAdminAccess();
+    const businessId = String(formData.get('businessId') ?? '').trim();
+    const certificationId = String(formData.get('certificationId') ?? '').trim();
+    const file = formData.get('file');
+    if (!businessId || !certificationId || !(file instanceof File)) {
+      return { success: false, error: 'Empresa, certificação e nova imagem são obrigatórios.' };
+    }
+    if (file.size <= 0 || file.size > 2 * 1024 * 1024) return { success: false, error: 'A logo deve possuir no máximo 2 MB.' };
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isSupportedImage(bytes)) return { success: false, error: 'Envie uma imagem JPG, PNG ou WebP válida.' };
+    const contentHash = createHash('sha256').update(bytes).digest('hex');
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceRoleKey) return { success: false, error: 'Configuração segura do Storage indisponível.' };
+    const adminClient: any = createSupabaseAdminClient<Database>(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+
+    const { data: currentRow } = await adminClient.from('business_certifications')
+      .select('id, tenant_id, storage_path, display_order, zoom_percent')
+      .eq('id', certificationId)
+      .eq('business_id', businessId)
+      .maybeSingle();
+    if (!currentRow) return { success: false, error: 'Certificação não encontrada.' };
+
+    const duplicateCheck = await adminClient.from('business_certifications')
+      .select('id')
+      .eq('tenant_id', currentRow.tenant_id)
+      .eq('business_id', businessId)
+      .eq('content_hash', contentHash)
+      .neq('id', certificationId)
+      .maybeSingle();
+    if (!duplicateCheck.error && duplicateCheck.data) {
+      return { success: false, error: 'Esta logo já está cadastrada em outra certificação da empresa.' };
+    }
+
+    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const storagePath = `${currentRow.tenant_id}/${businessId}/certification/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await adminClient.storage.from('business-assets')
+      .upload(storagePath, bytes, { contentType: file.type || `image/${extension}`, upsert: false });
+    if (uploadError) return { success: false, error: `Falha no upload: ${uploadError.message}` };
+    const url = adminClient.storage.from('business-assets').getPublicUrl(storagePath).data.publicUrl;
+
+    const zoomValue = formData.has('zoom')
+      ? normalizeCertificationZoom(formData.get('zoom'))
+      : normalizeCertificationZoom(currentRow.zoom_percent);
+
+    let updateRes = await adminClient.from('business_certifications')
+      .update({ image_url: url, storage_path: storagePath, zoom_percent: zoomValue, content_hash: contentHash })
+      .eq('id', certificationId)
+      .eq('business_id', businessId)
+      .eq('tenant_id', currentRow.tenant_id)
+      .select('id, image_url, display_order, zoom_percent')
+      .single();
+
+    if (updateRes.error?.code === '42703') {
+      updateRes = await adminClient.from('business_certifications')
+        .update({ image_url: url, storage_path: storagePath, zoom_percent: zoomValue })
+        .eq('id', certificationId)
+        .eq('business_id', businessId)
+        .eq('tenant_id', currentRow.tenant_id)
+        .select('id, image_url, display_order, zoom_percent')
+        .single();
+    }
+
+    if (updateRes.error || !updateRes.data) {
+      await adminClient.storage.from('business-assets').remove([storagePath]);
+      return { success: false, error: `Falha ao atualizar certificação: ${updateRes.error?.message || 'Erro desconhecido.'}` };
+    }
+
+    if (currentRow.storage_path && currentRow.storage_path !== storagePath) {
+      await adminClient.storage.from('business-assets').remove([currentRow.storage_path]);
+    }
+
+    revalidatePath(`/admin/empresas/${businessId}`);
+    revalidatePath('/guia', 'layout');
+    return {
+      success: true,
+      item: {
+        id: updateRes.data.id,
+        url: updateRes.data.image_url,
+        display_order: updateRes.data.display_order ?? currentRow.display_order ?? 1,
+        zoom_percent: updateRes.data.zoom_percent ?? zoomValue,
+      },
+    };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Erro ao atualizar certificação.' };
   }
 }
 
@@ -1352,12 +1520,22 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
 
     let certifications_items: Array<{ id: string; url: string; display_order: number; zoom_percent: number }> = [];
     try {
-      const certRes = await (supabase as any)
+      let certReader: any = supabase;
+      try {
+        certReader = createServiceRoleClient();
+      } catch (_serviceRoleErr) {
+        certReader = supabase;
+      }
+      const certRes = await certReader
         .from('business_certifications')
         .select('id, image_url, display_order, zoom_percent')
         .eq('business_id', businessId)
+        .eq('tenant_id', b.tenant_id)
         .order('display_order', { ascending: true })
         .order('created_at', { ascending: true });
+      if (certRes?.error) {
+        console.error('[getAdminBusiness360Action] Falha ao carregar certificações:', certRes.error);
+      }
       certifications_items = ((certRes?.data || []) as any[]).map((c) => ({
         id: c.id,
         url: c.image_url,

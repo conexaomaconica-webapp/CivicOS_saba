@@ -3,6 +3,14 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { BannerDestinationModal } from './BannerDestinationModal';
+
+export type DirectoryBannerActionType =
+  | 'none'
+  | 'internal_link'
+  | 'external_link'
+  | 'image_modal'
+  | 'pdf_document';
 
 export type DirectoryBannerItem = {
   id: string;
@@ -10,9 +18,21 @@ export type DirectoryBannerItem = {
   subtitle?: string | null;
   cta_text?: string | null;
   cta_url?: string | null;
+  action_type?: DirectoryBannerActionType | null;
+  target_image_url?: string | null;
+  target_pdf_url?: string | null;
   image_desktop_url: string;
   image_mobile_url?: string | null;
 };
+
+export function resolveDirectoryBannerAction(banner: DirectoryBannerItem): DirectoryBannerActionType {
+  if (banner.action_type) return banner.action_type;
+  if (banner.target_image_url) return 'image_modal';
+  if (banner.target_pdf_url) return 'pdf_document';
+  const url = banner.cta_url?.trim() || '';
+  if (!url) return 'none';
+  return /^https?:\/\//i.test(url) ? 'external_link' : 'internal_link';
+}
 
 type DirectoryCarouselProps = {
   banners?: DirectoryBannerItem[];
@@ -21,6 +41,7 @@ type DirectoryCarouselProps = {
 export function DirectoryCarousel({ banners = [] }: DirectoryCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [modalBanner, setModalBanner] = useState<{ title: string; imageUrl: string } | null>(null);
 
   useEffect(() => {
     if (activeIndex >= banners.length) setActiveIndex(0);
@@ -70,7 +91,72 @@ export function DirectoryCarousel({ banners = [] }: DirectoryCarouselProps) {
     </picture>
   );
 
+  const resolvedAction = resolveDirectoryBannerAction(current);
+
+  const renderInteractiveBannerWrapper = () => {
+    if (resolvedAction === 'image_modal' && current.target_image_url) {
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            setModalBanner({
+              title: current.title || 'Material informativo',
+              imageUrl: current.target_image_url as string,
+            })
+          }
+          className="block w-full h-full cursor-pointer text-left"
+          aria-label={`Abrir material completo: ${current.title}`}
+        >
+          {renderBannerMedia()}
+        </button>
+      );
+    }
+
+    if (resolvedAction === 'pdf_document' && current.target_pdf_url) {
+      return (
+        <a
+          href={current.target_pdf_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block w-full h-full cursor-pointer"
+        >
+          {renderBannerMedia()}
+        </a>
+      );
+    }
+
+    if (resolvedAction === 'external_link' && current.cta_url) {
+      return (
+        <a
+          href={current.cta_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block w-full h-full cursor-pointer"
+        >
+          {renderBannerMedia()}
+        </a>
+      );
+    }
+
+    if (resolvedAction === 'internal_link' && current.cta_url) {
+      return (
+        <Link href={current.cta_url} className="block w-full h-full cursor-pointer">
+          {renderBannerMedia()}
+        </Link>
+      );
+    }
+
+    return renderBannerMedia();
+  };
+
   return (
+    <>
+    <BannerDestinationModal
+      open={Boolean(modalBanner)}
+      title={modalBanner?.title || ''}
+      imageUrl={modalBanner?.imageUrl || ''}
+      onClose={() => setModalBanner(null)}
+    />
     <section
       className="dh-container dh-mobile-visible-section py-2 md:py-4"
       aria-roledescription="carrossel"
@@ -88,13 +174,7 @@ export function DirectoryCarousel({ banners = [] }: DirectoryCarouselProps) {
               : 'aspect-[2.35/1] sm:aspect-[801/240] md:aspect-[801/207] min-h-[120px]'
           }`}
         >
-          {current.cta_url ? (
-            <Link href={current.cta_url} className="block w-full h-full cursor-pointer">
-              {renderBannerMedia()}
-            </Link>
-          ) : (
-            renderBannerMedia()
-          )}
+          {renderInteractiveBannerWrapper()}
 
           {banners.length > 1 && (
             <>
@@ -205,5 +285,6 @@ export function DirectoryCarousel({ banners = [] }: DirectoryCarouselProps) {
         </div>
       )}
     </section>
+    </>
   );
 }

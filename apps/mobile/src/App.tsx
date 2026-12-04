@@ -826,6 +826,9 @@ function HomeBannerCarousel({
   onNavigate: () => void;
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [viewerBanner, setViewerBanner] = useState<{ title: string; imageUrl: string } | null>(null);
+  const [viewerZoom, setViewerZoom] = useState(1);
+  const [viewerCopied, setViewerCopied] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -869,6 +872,36 @@ function HomeBannerCarousel({
   };
 
   const handleBannerClick = () => {
+    const actionType =
+      currentBanner.action_type ||
+      (currentBanner.target_image_url
+        ? 'image_modal'
+        : currentBanner.target_pdf_url
+          ? 'pdf_document'
+          : currentBanner.cta_url?.trim()
+            ? /^https?:\/\//i.test(currentBanner.cta_url.trim())
+              ? 'external_link'
+              : 'internal_link'
+            : 'none');
+
+    if (actionType === 'none') {
+      return;
+    }
+
+    if (actionType === 'image_modal' && currentBanner.target_image_url) {
+      setViewerZoom(1);
+      setViewerBanner({
+        title: currentBanner.title || 'Material informativo',
+        imageUrl: currentBanner.target_image_url,
+      });
+      return;
+    }
+
+    if (actionType === 'pdf_document' && currentBanner.target_pdf_url) {
+      window.open(currentBanner.target_pdf_url, '_blank');
+      return;
+    }
+
     if (currentBanner.cta_url) {
       const url = currentBanner.cta_url.trim();
       if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -881,6 +914,23 @@ function HomeBannerCarousel({
       }
     }
     onNavigate();
+  };
+
+  const handleShareViewer = async () => {
+    if (!viewerBanner) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: viewerBanner.title, url: viewerBanner.imageUrl });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(viewerBanner.imageUrl);
+        setViewerCopied(true);
+        setTimeout(() => setViewerCopied(false), 2000);
+      }
+    } catch {
+      // cancelado pelo usuário
+    }
   };
 
   const isImageOnly =
@@ -939,6 +989,104 @@ function HomeBannerCarousel({
               aria-label={`Ir para banner ${idx + 1}`}
             />
           ))}
+        </div>
+      )}
+
+      {viewerBanner && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={viewerBanner.title}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(12, 4, 6, 0.94)',
+            display: 'flex',
+            flexDirection: 'column',
+            paddingTop: 'env(safe-area-inset-top, 12px)',
+            paddingBottom: 'env(safe-area-inset-bottom, 12px)',
+          }}
+          onClick={() => setViewerBanner(null)}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '10px 14px',
+              background: '#301015',
+              color: '#F8F5EF',
+              borderBottom: '1px solid rgba(201,162,39,0.35)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {viewerBanner.title}
+            </strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              <button
+                type="button"
+                aria-label="Diminuir zoom"
+                onClick={() => setViewerZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                style={{ padding: '4px 8px', borderRadius: '6px', background: 'rgba(255,255,255,0.14)', color: '#fff', border: 0 }}
+              >
+                -
+              </button>
+              <span style={{ fontSize: '11px', minWidth: '36px', textAlign: 'center' }}>
+                {Math.round(viewerZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Aumentar zoom"
+                onClick={() => setViewerZoom((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
+                style={{ padding: '4px 8px', borderRadius: '6px', background: 'rgba(255,255,255,0.14)', color: '#fff', border: 0 }}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                aria-label="Compartilhar"
+                onClick={() => void handleShareViewer()}
+                style={{ padding: '4px 8px', borderRadius: '6px', background: 'rgba(255,255,255,0.14)', color: '#fff', border: 0, fontSize: '11px' }}
+              >
+                {viewerCopied ? 'Copiado' : 'Compartilhar'}
+              </button>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setViewerBanner(null)}
+                style={{ padding: '4px 10px', borderRadius: '6px', background: '#C9A227', color: '#301015', fontWeight: 700, border: 0, fontSize: '12px' }}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+          <div
+            style={{
+              flex: 1,
+              overflow: 'auto',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '12px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={viewerBanner.imageUrl}
+              alt={viewerBanner.title}
+              style={{
+                maxWidth: '100%',
+                maxHeight: '85vh',
+                objectFit: 'contain',
+                transform: `scale(${viewerZoom})`,
+                transformOrigin: 'center center',
+                transition: 'transform 150ms ease',
+              }}
+            />
+          </div>
         </div>
       )}
     </div>
@@ -5458,7 +5606,7 @@ function BusinessDetailModal({
             <img
               src={zoomedSeal.imageUrl}
               alt={zoomedSeal.title}
-              className="seal-dialog-img"
+              className={`seal-dialog-img${zoomedSeal.badgeLabel === 'Certificação de mercado' ? ' seal-dialog-img--maroon' : ''}`}
               onError={(e) => {
                 const img = e.currentTarget;
                 if (zoomedSeal.fallbackUrl && img.getAttribute('data-fb') !== '1') {

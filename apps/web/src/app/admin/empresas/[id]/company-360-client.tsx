@@ -74,6 +74,7 @@ import {
   uploadAdminServiceImageAction,
   uploadAdminBusinessAssetAction,
   uploadAdminBusinessCertificationAction,
+  replaceAdminBusinessCertificationAction,
   updateAdminBusinessCertificationZoomAction,
   deleteAdminBusinessCertificationAction,
   listAdminBusinessCategoriesAction,
@@ -1414,6 +1415,7 @@ export default function Company360Client({ initialData }: Props) {
   const [certDraftFile, setCertDraftFile] = useState<File | null>(null);
   const [certDraftPreview, setCertDraftPreview] = useState<string | null>(null);
   const [certDraftZoom, setCertDraftZoom] = useState(100);
+  const certSavingRef = useRef(false);
 
   useEffect(() => {
     if (!certDraftFile) {
@@ -1442,25 +1444,70 @@ export default function Company360Client({ initialData }: Props) {
   };
 
   const handleUploadCertification = async (file: File | null | undefined, zoom = 100) => {
-    if (!file) return;
+    if (!file || certSavingRef.current) return;
+    certSavingRef.current = true;
     setLoading(true);
     setMessage(null);
-    const formData = new FormData();
-    formData.append('businessId', data.business.id);
-    formData.append('file', file);
-    formData.append('zoom', String(zoom));
-    const res = await uploadAdminBusinessCertificationAction(formData);
-    if (res.success && res.item) {
-      setData((prev) => ({ ...prev, certifications_items: [...(prev.certifications_items || []), res.item!] }));
-      setCertDraftFile(null);
-      setCertDraftZoom(100);
-      setCertDraftFile(null);
-      setCertDraftZoom(100);
-      setMessage({ type: 'success', text: 'Certificação adicionada ao cabeçalho e ao card de selos da empresa.' });
-    } else {
-      setMessage({ type: 'error', text: res.error || 'Erro ao enviar certificação.' });
+    try {
+      const formData = new FormData();
+      formData.append('businessId', data.business.id);
+      formData.append('file', file);
+      formData.append('zoom', String(zoom));
+      const res = await uploadAdminBusinessCertificationAction(formData);
+      if (res.success && res.item) {
+        setData((prev) => {
+          const existing = prev.certifications_items || [];
+          const alreadyInList = existing.some((c) => c.id === res.item!.id);
+          return {
+            ...prev,
+            certifications_items: alreadyInList
+              ? existing.map((c) => (c.id === res.item!.id ? res.item! : c))
+              : [...existing, res.item!],
+          };
+        });
+        setCertDraftFile(null);
+        setCertDraftZoom(100);
+        setMessage({
+          type: 'success',
+          text: res.deduplicated
+            ? 'Esta certificação já estava cadastrada e foi mantida sem duplicidade.'
+            : 'Certificação adicionada ao cabeçalho e ao card de selos da empresa.',
+        });
+      } else {
+        setMessage({ type: 'error', text: res.error || 'Erro ao enviar certificação.' });
+      }
+    } finally {
+      certSavingRef.current = false;
+      setLoading(false);
     }
-    setLoading(false);
+  };
+
+  const handleReplaceCertification = async (certificationId: string, file: File | null | undefined) => {
+    if (!file || certSavingRef.current) return;
+    certSavingRef.current = true;
+    setLoading(true);
+    setMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append('businessId', data.business.id);
+      formData.append('certificationId', certificationId);
+      formData.append('file', file);
+      const res = await replaceAdminBusinessCertificationAction(formData);
+      if (res.success && res.item) {
+        setData((prev) => ({
+          ...prev,
+          certifications_items: (prev.certifications_items || []).map((c) =>
+            c.id === certificationId ? res.item! : c
+          ),
+        }));
+        setMessage({ type: 'success', text: 'Logo da certificação atualizada com sucesso.' });
+      } else {
+        setMessage({ type: 'error', text: res.error || 'Erro ao substituir certificação.' });
+      }
+    } finally {
+      certSavingRef.current = false;
+      setLoading(false);
+    }
   };
 
   const handleDeleteCertification = async (certificationId: string) => {
@@ -4304,7 +4351,7 @@ export default function Company360Client({ initialData }: Props) {
                           min={100}
                           max={300}
                           step={5}
-                          defaultValue={cert.zoom_percent ?? 100}
+                          value={cert.zoom_percent ?? 100}
                           onChange={(e) => {
                             const zoom = Number(e.target.value);
                             setData((prev) => ({
@@ -4318,6 +4365,23 @@ export default function Company360Client({ initialData }: Props) {
                           onKeyUp={(e) => void handleSaveCertificationZoom(cert.id, Number((e.target as HTMLInputElement).value))}
                           className="w-full"
                           aria-label="Zoom da certificação"
+                        />
+                      </label>
+                      <label
+                        className={`block w-full text-center px-2.5 py-1 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold text-stone-700 cursor-pointer ${
+                          loading ? 'opacity-50 pointer-events-none' : ''
+                        }`}
+                      >
+                        Trocar logo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const nextFile = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            void handleReplaceCertification(cert.id, nextFile);
+                          }}
                         />
                       </label>
                     </div>
