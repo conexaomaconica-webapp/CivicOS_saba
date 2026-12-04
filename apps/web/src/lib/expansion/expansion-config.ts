@@ -70,6 +70,7 @@ export interface ExpansionRegionConfig {
   officialWhatsappUrl: string | null;
   officialPdfUrl: string | null;
   heroVideoUrl: string | null;
+  conceptualMapImageUrl?: string | null;
   apps: {
     web: AppChannelConfig;
     android: AppChannelConfig;
@@ -104,13 +105,30 @@ export function isExpansionDemoEnvironment(): boolean {
   return process.env.NODE_ENV !== 'production' || process.env.VERCEL_ENV === 'preview';
 }
 
+export interface ExpansionEditorialOverrides {
+  heroVideoUrl?: string | null;
+  conceptualMapImageUrl?: string | null;
+  officialPdfUrl?: string | null;
+}
+
 export function resolveExpansionRuntimeConfig(
   baseConfig: ExpansionRegionConfig = EXPANSION_BAHIA_CONFIG,
+  overrides?: ExpansionEditorialOverrides | null,
 ): ExpansionRegionConfig {
   const androidUrl = process.env.EXPANSION_ANDROID_APP_URL?.trim() || baseConfig.apps.android.url;
   const iosUrl = process.env.EXPANSION_IOS_APP_URL?.trim() || baseConfig.apps.ios.url;
-  const officialPdfUrl = process.env.EXPANSION_OFFICIAL_PDF_URL?.trim() || baseConfig.officialPdfUrl;
-  const heroVideoUrl = process.env.EXPANSION_HERO_VIDEO_URL?.trim() || baseConfig.heroVideoUrl;
+  const officialPdfUrl =
+    overrides?.officialPdfUrl !== undefined
+      ? overrides.officialPdfUrl
+      : process.env.EXPANSION_OFFICIAL_PDF_URL?.trim() || baseConfig.officialPdfUrl;
+  const heroVideoUrl =
+    overrides?.heroVideoUrl !== undefined
+      ? overrides.heroVideoUrl
+      : process.env.EXPANSION_HERO_VIDEO_URL?.trim() || baseConfig.heroVideoUrl;
+  const conceptualMapImageUrl =
+    overrides?.conceptualMapImageUrl !== undefined
+      ? overrides.conceptualMapImageUrl
+      : baseConfig.conceptualMapImageUrl ?? null;
   const officialWhatsappUrl =
     process.env.EXPANSION_WHATSAPP_URL?.trim() || baseConfig.officialWhatsappUrl;
 
@@ -118,6 +136,7 @@ export function resolveExpansionRuntimeConfig(
     ...baseConfig,
     officialPdfUrl,
     heroVideoUrl,
+    conceptualMapImageUrl,
     officialWhatsappUrl,
     apps: {
       ...baseConfig.apps,
@@ -163,6 +182,7 @@ export const EXPANSION_BAHIA_CONFIG: ExpansionRegionConfig = {
   officialWhatsappUrl: process.env.NEXT_PUBLIC_EXPANSION_WHATSAPP_URL || null,
   officialPdfUrl: process.env.NEXT_PUBLIC_EXPANSION_PDF_URL || null,
   heroVideoUrl: process.env.NEXT_PUBLIC_EXPANSION_LAUNCH_VIDEO_URL || null,
+  conceptualMapImageUrl: null,
   apps: {
     web: {
       platform: 'web',

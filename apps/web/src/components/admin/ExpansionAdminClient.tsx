@@ -9,12 +9,18 @@ import {
   Copy,
   Filter,
   History,
+  Image as ImageIcon,
   MapPin,
   QrCode,
   ShieldCheck,
+  Trash2,
+  Upload,
   Users,
+  Video,
 } from 'lucide-react';
 import {
+  createExpansionMediaSignedUploadAction,
+  saveExpansionEditorialMediaAction,
   updateExpansionLeadStageAction,
   upsertExpansionLodgeAction,
 } from '@/app/actions/expansion-admin';
@@ -29,7 +35,7 @@ interface ExpansionAdminClientProps {
   publicBaseUrl: string;
 }
 
-type AdminTab = 'pipeline' | 'lodges' | 'regions' | 'audit';
+type AdminTab = 'pipeline' | 'lodges' | 'regions' | 'media' | 'audit';
 
 const STAGE_LABELS: Record<ExpansionPipelineStage, string> = {
   new: 'Novo',
@@ -84,6 +90,103 @@ export function ExpansionAdminClient({
   const [lodgeCity, setLodgeCity] = useState('');
   const [lodgeStatus, setLodgeStatus] =
     useState<ExpansionLodgeRecord['contact_status']>('identified');
+
+  // Mídia e Mapa editorial (expansao-bahia)
+  const bahiaRegion = overview.regions.find((r) => r.slug === 'expansao-bahia') ?? overview.regions[0];
+  const initialEditorial = (bahiaRegion?.editorial_config || {}) as Record<string, unknown>;
+  const [heroVideoUrl, setHeroVideoUrl] = useState(
+    typeof initialEditorial.heroVideoUrl === 'string' ? initialEditorial.heroVideoUrl : '',
+  );
+  const [conceptualMapImageUrl, setConceptualMapImageUrl] = useState(
+    typeof initialEditorial.conceptualMapImageUrl === 'string' ? initialEditorial.conceptualMapImageUrl : '',
+  );
+  const [officialPdfUrl, setOfficialPdfUrl] = useState(
+    typeof initialEditorial.officialPdfUrl === 'string' ? initialEditorial.officialPdfUrl : '',
+  );
+  const [uploadingKind, setUploadingKind] = useState<'video' | 'map' | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+
+  const uploadMediaDirect = async (kind: 'video' | 'map', file: File | null | undefined) => {
+    if (!file) return;
+    const maxBytes = kind === 'video' ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setFeedback(
+        kind === 'video'
+          ? 'O vídeo excede 50 MB. Recomenda-se comprimir para MP4 (H.264, 720p) antes do envio.'
+          : 'A imagem do mapa deve ter no máximo 5 MB.',
+      );
+      return;
+    }
+
+    setFeedback(null);
+    setUploadingKind(kind);
+    setUploadProgress(0);
+    try {
+      const { signedUrl, publicUrl } = await createExpansionMediaSignedUploadAction({
+        kind,
+        contentType: file.type,
+        regionSlug: 'expansao-bahia',
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', signedUrl, true);
+        xhr.setRequestHeader('Content-Type', file.type);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) {
+            setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else reject(new Error(`Falha no upload (HTTP ${xhr.status}).`));
+        };
+        xhr.onerror = () => reject(new Error('Erro de rede ao enviar arquivo para o Storage.'));
+        xhr.send(file);
+      });
+
+      const nextVideo = kind === 'video' ? publicUrl : heroVideoUrl;
+      const nextMap = kind === 'map' ? publicUrl : conceptualMapImageUrl;
+      if (kind === 'video') setHeroVideoUrl(publicUrl);
+      else setConceptualMapImageUrl(publicUrl);
+
+      await saveExpansionEditorialMediaAction({
+        regionSlug: 'expansao-bahia',
+        heroVideoUrl: nextVideo || null,
+        conceptualMapImageUrl: nextMap || null,
+        officialPdfUrl: officialPdfUrl || null,
+      });
+
+      setFeedback(
+        kind === 'video'
+          ? 'Vídeo do lançamento enviado e publicado em /expansao.'
+          : 'Mapa conceitual enviado e publicado em /expansao.',
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Erro ao enviar mídia.');
+    } finally {
+      setUploadingKind(null);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleSaveEditorialMedia = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    startTransition(async () => {
+      try {
+        await saveExpansionEditorialMediaAction({
+          regionSlug: 'expansao-bahia',
+          heroVideoUrl: heroVideoUrl || null,
+          conceptualMapImageUrl: conceptualMapImageUrl || null,
+          officialPdfUrl: officialPdfUrl || null,
+        });
+        setFeedback('Configurações de mídia e mapa salvas e aplicadas em /expansao.');
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : 'Erro ao salvar configurações.');
+      }
+    });
+  };
 
   const filteredLeads = overview.leads.filter((l) => {
     if (stageFilter !== 'all' && l.pipeline_stage !== stageFilter) return false;
@@ -175,6 +278,7 @@ export function ExpansionAdminClient({
               ['pipeline', 'Interessados & Pipeline', Users],
               ['lodges', 'Lojas & QR Codes', QrCode],
               ['regions', 'Regiões & Cidades', MapPin],
+              ['media', 'Mídia & Mapa', Video],
               ['audit', 'Auditoria', History],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -492,6 +596,178 @@ export function ExpansionAdminClient({
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {tab === 'media' && (
+        <section className="space-y-6">
+          <form
+            onSubmit={handleSaveEditorialMedia}
+            className="rounded-2xl border border-stone-200 bg-white p-6 space-y-6"
+          >
+            <div className="space-y-1">
+              <h2 className="font-serif text-lg font-bold text-[#4B161B]">
+                Vídeo do Lançamento e Mapa Conceitual (/expansao)
+              </h2>
+              <p className="text-xs text-stone-600">
+                Os arquivos são enviados diretamente para o Supabase Storage (sem limite de 4 MB) e publicados imediatamente em <code className="font-mono">/expansao</code>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Bloco Vídeo do Lançamento */}
+              <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#4B161B]">
+                    <Video className="w-4 h-4 text-[#96751E]" />
+                    <h3 className="font-serif text-base font-bold">Vídeo do Lançamento</h3>
+                  </div>
+                  <label
+                    className={`inline-flex items-center gap-1.5 rounded-xl bg-[#4B161B] hover:bg-[#301015] px-3.5 py-2 text-xs font-bold text-white cursor-pointer ${
+                      uploadingKind ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#C9A227]" />
+                    <span>{uploadingKind === 'video' ? `Enviando ${uploadProgress}%` : 'Enviar vídeo MP4'}</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        void uploadMediaDirect('video', f);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-xl border border-[#C9A227]/35 bg-[#F8F5EF] p-3 text-[11px] text-stone-700 space-y-1">
+                  <p className="font-bold text-[#4B161B]">Como otimizar antes do upload:</p>
+                  <p>Use MP4 (H.264 + AAC), resolução <strong>720p</strong> (ou 1080p leve), opção <strong>Web Optimized / Fast Start</strong> ativada e meta de <strong>5 a 20 MB</strong> (máx. 50 MB).</p>
+                </div>
+
+                <label className="block text-xs font-semibold text-stone-700 space-y-1">
+                  <span>URL do vídeo (preenchida no upload ou link externo MP4)</span>
+                  <input
+                    type="url"
+                    value={heroVideoUrl}
+                    onChange={(e) => setHeroVideoUrl(e.target.value)}
+                    placeholder="https://.../lancamento-bahia.mp4"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  />
+                </label>
+
+                {heroVideoUrl && (
+                  <div className="space-y-2">
+                    <video
+                      src={heroVideoUrl}
+                      controls
+                      preload="metadata"
+                      className="w-full aspect-video rounded-xl bg-black object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setHeroVideoUrl('')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remover vídeo (clique em Salvar para confirmar)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Bloco Mapa Conceitual */}
+              <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#4B161B]">
+                    <ImageIcon className="w-4 h-4 text-[#96751E]" />
+                    <h3 className="font-serif text-base font-bold">Mapa Conceitual</h3>
+                  </div>
+                  <label
+                    className={`inline-flex items-center gap-1.5 rounded-xl bg-[#4B161B] hover:bg-[#301015] px-3.5 py-2 text-xs font-bold text-white cursor-pointer ${
+                      uploadingKind ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#C9A227]" />
+                    <span>{uploadingKind === 'map' ? `Enviando ${uploadProgress}%` : 'Enviar mapa'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        void uploadMediaDirect('map', f);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <p className="text-[11px] text-stone-600">
+                  Substitui o mapa vetorial padrão (IBGE Bahia) na seção de Expansão. Formatos: PNG, WebP, JPG ou SVG (até 5 MB, fundo transparente ou escuro recomendado).
+                </p>
+
+                <label className="block text-xs font-semibold text-stone-700 space-y-1">
+                  <span>URL da imagem do mapa (opcional)</span>
+                  <input
+                    type="url"
+                    value={conceptualMapImageUrl}
+                    onChange={(e) => setConceptualMapImageUrl(e.target.value)}
+                    placeholder="Deixe vazio para usar o mapa vetorial padrão IBGE"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                  />
+                </label>
+
+                {conceptualMapImageUrl ? (
+                  <div className="space-y-2">
+                    <div className="rounded-xl bg-[#24090D] p-4 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={conceptualMapImageUrl}
+                        alt="Prévia do mapa conceitual"
+                        className="max-h-52 w-auto object-contain rounded-lg"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConceptualMapImageUrl('')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Restaurar mapa vetorial padrão (clique em Salvar)</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-stone-300 bg-white p-4 text-xs text-stone-500 text-center">
+                    Usando atualmente o mapa vetorial oficial IBGE da Bahia.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2 border-t border-stone-200">
+              <label className="flex-1 text-xs font-semibold text-stone-700 space-y-1">
+                <span>URL do PDF oficial de apresentação (opcional)</span>
+                <input
+                  type="url"
+                  value={officialPdfUrl}
+                  onChange={(e) => setOfficialPdfUrl(e.target.value)}
+                  placeholder="https://.../apresentacao-expansao.pdf"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={isPending || Boolean(uploadingKind)}
+                className="rounded-xl bg-[#4B161B] hover:bg-[#301015] px-5 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                Salvar configurações de mídia
+              </button>
+            </div>
+          </form>
         </section>
       )}
 

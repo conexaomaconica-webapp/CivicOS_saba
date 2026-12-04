@@ -1,8 +1,10 @@
 import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { fetchTenantPlans } from '@/lib/billing/plans-service';
 import {
   EXPANSION_DEMO_PARTNERS,
   EXPANSION_PLANS_PREVIEW,
+  type ExpansionEditorialOverrides,
   type ExpansionPartnerFixture,
   type ExpansionPlanPreview,
 } from './expansion-config';
@@ -140,10 +142,43 @@ export async function loadExpansionEligiblePartners(
   return isDemoEnvironment ? EXPANSION_DEMO_PARTNERS : [];
 }
 
-export async function loadExpansionPublicData(isDemoEnvironment: boolean) {
-  const [plans, partners] = await Promise.all([
+export async function loadExpansionEditorialOverrides(
+  regionSlug = 'expansao-bahia',
+): Promise<ExpansionEditorialOverrides | null> {
+  try {
+    const db = createServiceRoleClient() as any;
+    const { data, error } = await db
+      .from('expansion_regions')
+      .select('editorial_config')
+      .eq('slug', regionSlug)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error || !data?.editorial_config || typeof data.editorial_config !== 'object') {
+      return null;
+    }
+
+    const cfg = data.editorial_config as Record<string, unknown>;
+    return {
+      heroVideoUrl: typeof cfg.heroVideoUrl === 'string' && cfg.heroVideoUrl.trim() ? cfg.heroVideoUrl.trim() : undefined,
+      conceptualMapImageUrl:
+        typeof cfg.conceptualMapImageUrl === 'string' && cfg.conceptualMapImageUrl.trim()
+          ? cfg.conceptualMapImageUrl.trim()
+          : undefined,
+      officialPdfUrl:
+        typeof cfg.officialPdfUrl === 'string' && cfg.officialPdfUrl.trim() ? cfg.officialPdfUrl.trim() : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadExpansionPublicData(isDemoEnvironment: boolean, regionSlug = 'expansao-bahia') {
+  const [plans, partners, editorialOverrides] = await Promise.all([
     loadExpansionPublicPlans(),
     loadExpansionEligiblePartners(isDemoEnvironment),
+    loadExpansionEditorialOverrides(regionSlug),
   ]);
-  return { plans, partners };
+  return { plans, partners, editorialOverrides };
 }

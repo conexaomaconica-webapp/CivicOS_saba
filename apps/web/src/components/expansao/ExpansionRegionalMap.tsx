@@ -56,7 +56,15 @@ export function ExpansionRegionalMap({
               <span className="text-[11px] text-[#F8F5EF]/70">Polo de origem: {config.originCity}</span>
             </div>
 
-            <div className="w-full aspect-square max-w-[360px] mx-auto relative">
+            <div className="w-full aspect-square max-w-[360px] mx-auto relative flex items-center justify-center">
+              {config.conceptualMapImageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={config.conceptualMapImageUrl}
+                  alt={`Mapa conceitual da expansão regional — ${config.stateName}`}
+                  className="w-full h-full object-contain rounded-2xl"
+                />
+              ) : (
               <svg
                 viewBox={BAHIA_IBGE_VIEWBOX}
                 role="img"
@@ -117,6 +125,7 @@ export function ExpansionRegionalMap({
                   strokeWidth={0.05}
                 />
               </svg>
+              )}
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#301015]/80 p-3 flex items-start gap-2 text-[11px] text-[#F8F5EF]/75 leading-relaxed">

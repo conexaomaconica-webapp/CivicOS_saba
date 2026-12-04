@@ -2,7 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import {
+  createExpansionMediaSignedUpload,
   getExpansionAdminOverview,
+  saveExpansionEditorialMedia,
   updateExpansionLeadStage,
   upsertExpansionLodge,
   type ExpansionAdminFilters,
@@ -34,6 +36,26 @@ export async function upsertExpansionLodgeAction(input: {
 }) {
   const res = await upsertExpansionLodge(input);
   revalidatePath('/admin/expansao');
+  return res;
+}
+
+export async function createExpansionMediaSignedUploadAction(input: {
+  kind: 'video' | 'map';
+  contentType: string;
+  regionSlug?: string;
+}) {
+  return createExpansionMediaSignedUpload(input);
+}
+
+export async function saveExpansionEditorialMediaAction(input: {
+  regionSlug?: string;
+  heroVideoUrl?: string | null;
+  conceptualMapImageUrl?: string | null;
+  officialPdfUrl?: string | null;
+}) {
+  const res = await saveExpansionEditorialMedia(input);
+  revalidatePath('/admin/expansao');
+  revalidatePath('/expansao');
   return res;
 }
 

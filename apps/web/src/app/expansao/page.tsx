@@ -48,8 +48,8 @@ export default async function ExpansaoPage() {
   }
 
   const isDemoEnv = isExpansionDemoEnvironment();
-  const runtimeConfig = resolveExpansionRuntimeConfig(EXPANSION_BAHIA_CONFIG);
-  const { plans, partners } = await loadExpansionPublicData(isDemoEnv);
+  const { plans, partners, editorialOverrides } = await loadExpansionPublicData(isDemoEnv);
+  const runtimeConfig = resolveExpansionRuntimeConfig(EXPANSION_BAHIA_CONFIG, editorialOverrides);
 
   const jsonLd = {
     '@context': 'https://schema.org',

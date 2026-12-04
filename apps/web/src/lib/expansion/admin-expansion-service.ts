@@ -304,3 +304,103 @@ export async function upsertExpansionLodge(input: {
   return data as ExpansionLodgeRecord;
 }
 
+const VIDEO_EXT_MAP: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+const MAP_EXT_MAP: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+};
+
+export async function createExpansionMediaSignedUpload(input: {
+  kind: 'video' | 'map';
+  contentType: string;
+  regionSlug?: string;
+}) {
+  const { tenantId } = await resolveCanonicalAdminTenant();
+  const db = createServiceRoleClient() as any;
+  const regionSlug = (input.regionSlug || 'expansao-bahia').trim() || 'expansao-bahia';
+
+  const extMap = input.kind === 'video' ? VIDEO_EXT_MAP : MAP_EXT_MAP;
+  const ext = extMap[input.contentType];
+  if (!ext) {
+    throw new Error(
+      input.kind === 'video'
+        ? 'Formato de vídeo inválido. Envie MP4, WebM ou MOV.'
+        : 'Formato de imagem inválido. Envie PNG, JPG, WebP ou SVG.',
+    );
+  }
+
+  const storagePath = `${tenantId}/expansion/${regionSlug}/${input.kind}-${crypto.randomUUID()}.${ext}`;
+  const { data, error } = await db.storage.from('business-assets').createSignedUploadUrl(storagePath);
+  if (error || !data?.signedUrl) {
+    throw new Error(`SIGNED_UPLOAD_FAILED: ${error?.message || 'Não foi possível gerar URL de upload.'}`);
+  }
+
+  const publicUrl = db.storage.from('business-assets').getPublicUrl(storagePath).data.publicUrl as string;
+  return {
+    signedUrl: data.signedUrl as string,
+    path: storagePath,
+    publicUrl,
+  };
+}
+
+export async function saveExpansionEditorialMedia(input: {
+  regionSlug?: string;
+  heroVideoUrl?: string | null;
+  conceptualMapImageUrl?: string | null;
+  officialPdfUrl?: string | null;
+}) {
+  const { supabase, tenantId } = await resolveCanonicalAdminTenant();
+  const db = (createServiceRoleClient() ?? supabase) as any;
+  const regionSlug = (input.regionSlug || 'expansao-bahia').trim() || 'expansao-bahia';
+
+  const { data: existing } = await db
+    .from('expansion_regions')
+    .select('id, editorial_config, state_code, state_name, initiative_name')
+    .eq('tenant_id', tenantId)
+    .eq('slug', regionSlug)
+    .maybeSingle();
+
+  const currentEditorial =
+    existing?.editorial_config && typeof existing.editorial_config === 'object'
+      ? (existing.editorial_config as Record<string, unknown>)
+      : {};
+
+  const nextEditorial: Record<string, unknown> = {
+    ...currentEditorial,
+    heroVideoUrl: input.heroVideoUrl?.trim() || null,
+    conceptualMapImageUrl: input.conceptualMapImageUrl?.trim() || null,
+    officialPdfUrl: input.officialPdfUrl?.trim() || null,
+  };
+
+  const { data, error } = await db
+    .from('expansion_regions')
+    .upsert(
+      {
+        tenant_id: tenantId,
+        slug: regionSlug,
+        state_code: existing?.state_code || 'BA',
+        state_name: existing?.state_name || 'Bahia',
+        initiative_name: existing?.initiative_name || 'Conexão Maçônica — Expansão Bahia',
+        status: 'active',
+        editorial_config: nextEditorial,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'tenant_id,slug' },
+    )
+    .select('id, tenant_id, slug, state_code, state_name, initiative_name, status, target_cities, editorial_config')
+    .single();
+
+  if (error) {
+    throw new Error(`SAVE_EDITORIAL_FAILED: ${error.message}`);
+  }
+
+  return data as ExpansionRegionRecord;
+}
+
