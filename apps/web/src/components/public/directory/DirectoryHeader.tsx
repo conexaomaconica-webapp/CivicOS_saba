@@ -2,23 +2,25 @@
 
 import { guiaHomePath, isGuiaHomePathname } from '@/lib/site/home-switch';
 import { useHomeSwitchActive } from '@/components/public/home-switch-context';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import { Heart, MapPin, User, Menu, X, PlusCircle, LogOut, UserPlus, Landmark, ShieldCheck, Compass, Scale, Calendar, Store, Award } from 'lucide-react';
+import { Heart, MapPin, User, Menu, X, PlusCircle, LogOut, UserPlus, Landmark, ShieldCheck, Compass, Scale, Calendar, Store, Award, ChevronDown, Check } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useFavorites } from '@/lib/directory/favorites-context';
 import { CategoryIcon, APP_CATEGORIES } from '@/components/landing/LandingMobileTopBar';
 import { DirectoryLiveSearchBox } from './DirectoryLiveSearchBox';
 import { canonicalPotencyCode } from '@/lib/lodges/potency';
 import { useTenantBrand } from '@/app/Providers';
+import { BRAZIL_STATES, buildCitiesByState } from '@/lib/geo/brazil-states';
 
 type DirectoryHeaderProps = {
   appName?: string;
   logoUrl?: string | null;
   selectedCity?: string | null;
   availableCities?: string[];
+  citiesByState?: Record<string, string[]>;
   onCityChange?: (city: string) => void;
   categories?: Array<{ id?: string; slug: string; name: string; icon_name?: string | null; business_count?: number }>;
   potencies?: Array<{ id?: string; slug: string; name: string; abbreviation?: string }>;
@@ -60,6 +62,7 @@ export function DirectoryHeader({
   logoUrl,
   selectedCity,
   availableCities = [],
+  citiesByState,
   onCityChange,
   categories = [],
   potencies = [],
@@ -264,6 +267,125 @@ export function DirectoryHeader({
     (availableCities || []).filter((city): city is string => typeof city === 'string' && city.trim().length > 0)
   )).sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
+  const resolvedCitiesByState = React.useMemo(() => {
+    if (citiesByState && Object.keys(citiesByState).length > 0) return citiesByState;
+    return buildCitiesByState([], citiesToDisplay);
+  }, [citiesByState, citiesToDisplay]);
+
+  const [cityPickerOpen, setCityPickerOpen] = useState<'desktop' | 'mobile' | null>(null);
+  const [selectedStateUf, setSelectedStateUf] = useState<string>('');
+  const desktopPickerRef = useRef<HTMLDivElement>(null);
+  const mobilePickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!cityPickerOpen) return;
+    const onOutside = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        desktopPickerRef.current?.contains(target) ||
+        mobilePickerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setCityPickerOpen(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setCityPickerOpen(null);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [cityPickerOpen]);
+
+  const selectCityAndClose = (cityValue: string) => {
+    setCityPickerOpen(null);
+    handleCityChange(cityValue);
+  };
+
+  const renderLocationPopover = (align: 'right' | 'left') => {
+    const stateInfo = BRAZIL_STATES.find((s) => s.uf === selectedStateUf);
+    const stateCities = selectedStateUf ? resolvedCitiesByState[selectedStateUf] || [] : [];
+
+    return (
+      <div
+        role="dialog"
+        aria-label="Selecionar localização"
+        className={`absolute top-full mt-2 ${
+          align === 'right' ? 'right-0' : 'left-0'
+        } z-[1300] w-72 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C9A227]/40 bg-white p-3.5 text-stone-900 shadow-2xl space-y-3`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedStateUf('');
+            selectCityAndClose('');
+          }}
+          className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            !activeCity
+              ? 'bg-[#4B161B] text-white'
+              : 'bg-stone-100 text-[#4B161B] hover:bg-stone-200'
+          }`}
+        >
+          <span>Todo o Brasil (Todas as cidades)</span>
+          {!activeCity && <Check className="w-3.5 h-3.5 text-[#C9A227]" />}
+        </button>
+
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-500">
+            Escolher Estado
+          </label>
+          <select
+            aria-label="Escolher Estado"
+            value={selectedStateUf}
+            onChange={(e) => setSelectedStateUf(e.target.value)}
+            className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-[#4B161B]"
+          >
+            <option value="">Selecione um estado...</option>
+            {BRAZIL_STATES.map((st) => (
+              <option key={st.uf} value={st.uf}>
+                {st.name} ({st.uf})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {selectedStateUf && (
+          <div className="space-y-1.5 border-t border-stone-200 pt-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+              Cidades cadastradas em {stateInfo?.name || selectedStateUf}
+            </p>
+            {stateCities.length > 0 ? (
+              <div className="max-h-44 overflow-y-auto space-y-1">
+                {stateCities.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => selectCityAndClose(c)}
+                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      activeCity === c
+                        ? 'bg-[#4B161B]/10 text-[#4B161B]'
+                        : 'text-stone-700 hover:bg-stone-100'
+                    }`}
+                  >
+                    <span>{c}</span>
+                    {activeCity === c && <Check className="w-3.5 h-3.5 text-[#4B161B]" />}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
+                Ainda não há empresas cadastradas em {stateInfo?.name || selectedStateUf}. Em breve novas cidades!
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const navLinks = [
     { href: '/guia', label: 'Início', exact: true, icon: Compass },
     { href: '/guia/empresas', label: 'Empresas', icon: Store },
@@ -313,21 +435,20 @@ export function DirectoryHeader({
 
         {/* Desktop Actions & City Selector */}
         <div className="dh-header__actions hidden md:flex items-center gap-3">
-          {/* Seletor de Cidade */}
-          <div className="dh-city-dropdown">
-            <MapPin className="w-4 h-4 text-[#C9A227] shrink-0" />
-            <select
-              value={activeCity || ''}
-              onChange={(e) => handleCityChange(e.target.value)}
-              className="bg-transparent text-white border-none outline-none font-semibold cursor-pointer text-xs pr-1"
+          {/* Seletor de Cidade / Estado (Todo o Brasil) */}
+          <div ref={desktopPickerRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setCityPickerOpen((prev) => (prev === 'desktop' ? null : 'desktop'))}
+              aria-expanded={cityPickerOpen === 'desktop'}
+              aria-label="Filtrar por cidade ou estado"
+              className="dh-city-dropdown inline-flex items-center gap-1.5 text-white font-semibold text-xs cursor-pointer"
             >
-              <option value="" className="bg-white text-stone-900">Todas as Cidades</option>
-              {citiesToDisplay.map((c) => (
-                <option key={c} value={c} className="bg-white text-stone-900">
-                  {c}
-                </option>
-              ))}
-            </select>
+              <MapPin className="w-4 h-4 text-[#C9A227] shrink-0" />
+              <span className="max-w-[140px] truncate">{activeCity || 'Todo o Brasil'}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
+            </button>
+            {cityPickerOpen === 'desktop' && renderLocationPopover('right')}
           </div>
 
           {/* Botão de Favoritos com Badge */}
@@ -412,23 +533,20 @@ export function DirectoryHeader({
               />
             </Link>
 
-            {/* Seletor de Cidades no topo ao lado da logo (Pill idêntico ao app) */}
-            <div className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[#c9a227]/50 bg-white/10 text-xs font-semibold text-[#f3eedd] max-w-[170px] truncate hover:bg-white/15 transition-colors">
-              <MapPin className="w-3.5 h-3.5 text-[#c9a227] shrink-0" />
-              <select
-                value={activeCity || ''}
-                onChange={(e) => handleCityChange(e.target.value)}
-                aria-label="Filtrar por cidade"
-                className="bg-transparent text-white border-none outline-none cursor-pointer text-xs font-semibold truncate pr-1"
+            {/* Seletor de Cidades/Estados no topo ao lado da logo (Web Mobile) */}
+            <div ref={mobilePickerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setCityPickerOpen((prev) => (prev === 'mobile' ? null : 'mobile'))}
+                aria-expanded={cityPickerOpen === 'mobile'}
+                aria-label="Filtrar por cidade ou estado"
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[#c9a227]/50 bg-white/10 text-xs font-semibold text-[#f3eedd] max-w-[170px] hover:bg-white/15 transition-colors cursor-pointer"
               >
-                <option value="" className="bg-white text-stone-900">Brasil (Todas)</option>
-                {citiesToDisplay.map((c) => (
-                  <option key={c} value={c} className="bg-white text-stone-900">
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <span className="text-[#dfbd58] text-[10px] shrink-0">▾</span>
+                <MapPin className="w-3.5 h-3.5 text-[#c9a227] shrink-0" />
+                <span className="truncate">{activeCity || 'Todo o Brasil'}</span>
+                <span className="text-[#dfbd58] text-[10px] shrink-0">▾</span>
+              </button>
+              {cityPickerOpen === 'mobile' && renderLocationPopover('left')}
             </div>
           </div>
 

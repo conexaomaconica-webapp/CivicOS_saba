@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 import { StructuredData } from '@/components/seo/StructuredData';
+import { buildCitiesByState } from '@/lib/geo/brazil-states';
 import { appUrl } from '@/lib/seo/app-url';
 import '@/styles/directory-home.css';
 
@@ -829,6 +830,8 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         ],
   };
 
+  const citiesByState = buildCitiesByState(mapBusinesses, availableCities);
+
   return (
     <FavoritesProvider>
       <StructuredData schema={breadcrumbSchema} />
@@ -849,6 +852,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           logoUrl={brand.logoUrl}
           selectedCity={city}
           availableCities={availableCities}
+          citiesByState={citiesByState}
           categories={homeCategories}
         />
 

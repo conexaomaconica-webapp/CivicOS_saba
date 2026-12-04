@@ -7132,6 +7132,7 @@ function LocationModal({
   availableCities: string[];
 }) {
   const [filter, setFilter] = useState('');
+  const [selectedStateUf, setSelectedStateUf] = useState('');
   const [geoState, setGeoState] = useState<{
     status: 'idle' | 'loading' | 'success' | 'error';
     message?: string;
@@ -7144,6 +7145,7 @@ function LocationModal({
     if (!isOpen) {
       setGeoState({ status: 'idle' });
       setFilter('');
+      setSelectedStateUf('');
     }
   }, [isOpen]);
 
@@ -7218,7 +7220,17 @@ function LocationModal({
   };
 
   const registeredCities = Array.from(new Set(['Feira de Santana', ...availableCities])).filter(Boolean);
-  const filteredCities = registeredCities.filter((c) =>
+  const resolveCityStateUf = (cityName: string): string => {
+    const normalized = cityName.trim().toLowerCase();
+    for (const [uf, cities] of Object.entries(LODGE_CITIES_BY_STATE)) {
+      if (cities.some((c) => c.toLowerCase() === normalized)) return uf;
+    }
+    return 'BA';
+  };
+  const stateCities = selectedStateUf
+    ? registeredCities.filter((c) => resolveCityStateUf(c) === selectedStateUf)
+    : [];
+  const filteredCities = stateCities.filter((c) =>
     c.toLowerCase().includes(filter.toLowerCase())
   );
 
@@ -7305,47 +7317,81 @@ function LocationModal({
           <button
             type="button"
             className={`location-option-btn ${!selectedCity ? 'active' : ''}`}
-            onClick={() => onSelectCity('')}
+            onClick={() => {
+              setSelectedStateUf('');
+              onSelectCity('');
+            }}
           >
             <span>🇧🇷 Todo o Brasil (Todas as cidades)</span>
             {!selectedCity && <span className="location-check">✓</span>}
           </button>
 
-          <div className="location-section-title">Cidades com empresas cadastradas</div>
-          <div className="city-search-box">
-            <input
-              type="text"
-              className="city-search-input"
-              placeholder="Buscar cidade..."
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-            <div className="cities-list">
-              {filteredCities.map((cityName) => {
-                const isSelected = selectedCity === cityName;
-                const state = cityName === 'Feira de Santana' ? 'BA' : 'Brasil';
-                return (
-                  <button
-                    type="button"
-                    key={cityName}
-                    className={`location-option-btn ${isSelected ? 'active' : ''}`}
-                    onClick={() => onSelectCity(cityName)}
-                  >
-                    <span>{cityName}</span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className="city-state-badge">{state}</span>
-                      {isSelected && <span className="location-check">✓</span>}
-                    </span>
-                  </button>
-                );
-              })}
-              {filteredCities.length === 0 && (
-                <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
-                  Nenhuma cidade com empresas encontrada para &quot;{filter}&quot;.
-                </p>
-              )}
-            </div>
-          </div>
+          <div className="location-section-title">Escolher Estado</div>
+          <select
+            className="city-search-input"
+            aria-label="Escolher Estado"
+            value={selectedStateUf}
+            onChange={(e) => {
+              setSelectedStateUf(e.target.value);
+              setFilter('');
+            }}
+          >
+            <option value="">Selecione um estado do Brasil...</option>
+            {Object.entries(STATE_NAMES)
+              .sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
+              .map(([uf, name]) => (
+                <option key={uf} value={uf}>
+                  {name} ({uf})
+                </option>
+              ))}
+          </select>
+
+          {selectedStateUf && (
+            <>
+              <div className="location-section-title">
+                Cidades cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}
+              </div>
+              <div className="city-search-box">
+                {stateCities.length > 0 && (
+                  <input
+                    type="text"
+                    className="city-search-input"
+                    placeholder="Buscar cidade..."
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                )}
+                <div className="cities-list">
+                  {filteredCities.map((cityName) => {
+                    const isSelected = selectedCity === cityName;
+                    return (
+                      <button
+                        type="button"
+                        key={cityName}
+                        className={`location-option-btn ${isSelected ? 'active' : ''}`}
+                        onClick={() => onSelectCity(cityName)}
+                      >
+                        <span>{cityName}</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="city-state-badge">{selectedStateUf}</span>
+                          {isSelected && <span className="location-check">✓</span>}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {stateCities.length === 0 ? (
+                    <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
+                      Ainda não há empresas cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}. Em breve novas cidades!
+                    </p>
+                  ) : filteredCities.length === 0 ? (
+                    <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
+                      Nenhuma cidade com empresas encontrada para &quot;{filter}&quot;.
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
