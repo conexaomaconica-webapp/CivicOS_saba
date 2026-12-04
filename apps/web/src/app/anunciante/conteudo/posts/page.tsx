@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserContentDataAction } from '@/lib/advertiser/advertiser-content-service';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
 import { FeatureLockedNotice } from '@/components/advertiser/FeatureLockedNotice';
 import AdvertiserPostsClient from './posts-client';
@@ -24,6 +25,7 @@ export default async function AdvertiserPostsPage() {
   if (!isUserAuthenticated) {
     redirect('/login?redirect=%2Fanunciante%2Fconteudo%2Fposts');
   }
+  await requireActiveAdvertiserPortal();
 
   const features = await getAdvertiserFeaturesAction();
   if (features && !features.allows.posts) return <FeatureLockedNotice feature="Publicações" planName={features.planName} />;

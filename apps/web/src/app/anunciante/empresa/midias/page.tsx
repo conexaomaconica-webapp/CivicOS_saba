@@ -3,6 +3,7 @@ import { listMyChangeRequestsAction } from '@/lib/advertiser/change-requests-ser
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserProfileDataAction } from '@/lib/advertiser/advertiser-profile-service';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import AdvertiserMediaManagementClient from './media-management-client';
 
 export const metadata = {
@@ -23,6 +24,7 @@ export default async function AdvertiserMediaPage() {
   if (!isUserAuthenticated) {
     redirect('/login?redirect=%2Fanunciante%2Fempresa%2Fmidias');
   }
+  await requireActiveAdvertiserPortal();
 
   const [dto, requests] = await Promise.all([getAdvertiserProfileDataAction(), listMyChangeRequestsAction()]);
 

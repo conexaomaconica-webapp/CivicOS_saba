@@ -1,5 +1,6 @@
 import { Users } from 'lucide-react';
 import { getMyBusinessReferralFunnelAction } from '@/app/actions/referrals';
+import { requireActiveAdvertiserPortal } from '@/lib/advertiser/advertiser-contracting-state';
 import { ReferralFunnelView } from '@/components/referrals/ReferralFunnel';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,7 @@ export const metadata = {
 };
 
 export default async function AdvertiserReferralsPage() {
+  await requireActiveAdvertiserPortal();
   const result = await getMyBusinessReferralFunnelAction();
 
   return (

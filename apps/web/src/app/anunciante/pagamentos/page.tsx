@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { getAdvertiserPlanBillingDTOAction } from '@/lib/advertiser/advertiser-billing-service';
+import { resolveAdvertiserContractingState } from '@/lib/advertiser/advertiser-contracting-state';
 import AdvertiserPaymentsClient from './payments-client';
 
 export const metadata = {
@@ -29,6 +30,11 @@ export default async function AdvertiserPaymentsPage({
 
   const resolvedParams = searchParams ? await searchParams : undefined;
   const businessId = resolvedParams?.businessId;
+
+  const contractingState = await resolveAdvertiserContractingState(businessId);
+  if (contractingState && !contractingState.isPortalActive && !contractingState.hasSignedContract) {
+    redirect('/anunciante');
+  }
 
   const dto = await getAdvertiserPlanBillingDTOAction(businessId);
 

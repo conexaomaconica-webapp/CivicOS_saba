@@ -17,6 +17,7 @@ import {
   type ContactType,
 } from '@/lib/advertiser/review-policy';
 import { getAdvertiserFeaturesAction } from '@/lib/advertiser/advertiser-entitlements';
+import { guardActivePortalMutation } from '@/lib/advertiser/advertiser-contracting-state';
 
 function safeRevalidatePath(path: string, type?: 'page' | 'layout') {
   try {
@@ -468,6 +469,10 @@ export async function updateAdvertiserProfileFieldsAction(
     if (!business?.id || (fields.business_id && fields.business_id !== business.id)) {
       return { success: false, message: 'Empresa do anunciante não localizada.', requiresReview: false };
     }
+    const portalGuard = await guardActivePortalMutation(business.id);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message, requiresReview: false };
+    }
     const target = { id: business.id as string, tenant_id: business.tenant_id as string };
     // Empresa já confirmada como do usuário: contatos, horário e endereço são gravados com a chave de serviço,
     // sem depender de políticas por tabela que bloqueavam donos sem vínculo em business_members.
@@ -626,6 +631,10 @@ export async function uploadAdvertiserAssetAction(formData: FormData): Promise<{
     if (!['logo', 'cover', 'gallery', 'avatar'].includes(assetType)) {
       return { success: false, message: 'Tipo de imagem inválido.' };
     }
+    const portalGuard = await guardActivePortalMutation(businessId || null);
+    if (!portalGuard.ok) {
+      return { success: false, message: portalGuard.message };
+    }
     const title = (formData.get('title') as string) || null;
 
     if (!(file instanceof File)) {
@@ -747,6 +756,8 @@ export async function updateAdvertiserLogoBackgroundAction(
     const supabase = await createServerSideClient();
     const business = await findOwnBusinessById(supabase, businessId);
     if (!business) return { success: false, message: 'Empresa do anunciante não localizada.' };
+    const portalGuard = await guardActivePortalMutation(businessId);
+    if (!portalGuard.ok) return { success: false, message: portalGuard.message };
     const writer = createServiceRoleClient() ?? supabase;
     const { error } = await writer.from('business_attributes').upsert({
       business_id: businessId,
@@ -772,6 +783,8 @@ export async function updateAdvertiserMediaAction(
     const supabase = await createServerSideClient();
     const business = await resolveOwnBusiness(supabase, businessId);
     if (!business) return { success: false, message: 'Empresa não autorizada.' };
+    const portalGuard = await guardActivePortalMutation(businessId);
+    if (!portalGuard.ok) return { success: false, message: portalGuard.message };
 
     // Vídeo institucional por link: validação da plataforma antes de publicar.
     if (mediaType === 'video_set' && payload?.url) {
