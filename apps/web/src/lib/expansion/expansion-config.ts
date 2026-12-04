@@ -84,13 +84,9 @@ export interface ExpansionRegionConfig {
 }
 
 export function isExpansionLandingEnabled(): boolean {
-  if (process.env.VERCEL_ENV === 'production') {
-    return false;
-  }
   const raw = process.env.EXPANSION_LANDING_ENABLED?.trim().toLowerCase();
-  if (raw === 'true') return true;
   if (raw === 'false') return false;
-  return process.env.NODE_ENV !== 'production';
+  return true;
 }
 
 export function isExpansionDemoEnvironment(): boolean {

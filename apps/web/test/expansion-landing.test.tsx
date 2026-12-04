@@ -47,7 +47,7 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     vi.restoreAllMocks();
   });
 
-  it('respeita a matriz da flag EXPANSION_LANDING_ENABLED e bloqueia produção', () => {
+  it('respeita a flag EXPANSION_LANDING_ENABLED e mantém demo desativado em produção', () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
     expect(isExpansionLandingEnabled()).toBe(true);
     expect(isExpansionDemoEnvironment()).toBe(true);
@@ -60,10 +60,14 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     expect(isExpansionLandingEnabled()).toBe(true);
     expect(isExpansionDemoEnvironment()).toBe(true);
 
+    delete process.env.EXPANSION_LANDING_ENABLED;
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     process.env.VERCEL_ENV = 'production';
-    expect(isExpansionLandingEnabled()).toBe(false);
+    expect(isExpansionLandingEnabled()).toBe(true);
     expect(isExpansionDemoEnvironment()).toBe(false);
+
+    process.env.EXPANSION_LANDING_ENABLED = 'false';
+    expect(isExpansionLandingEnabled()).toBe(false);
   });
 
   it('renderiza todas as 12 seções sem usar o termo proibido "comunidade" e sem URLs fictícias de app', () => {
