@@ -27,6 +27,12 @@ export async function loadExpansionPublicPlans(): Promise<ExpansionPlanPreview[]
 
     const mapped: ExpansionPlanPreview[] = commercialPlans.map((plan) => {
       const seal = SEAL_MAP[plan.tier];
+      const installmentsMax = plan.installmentsMax ?? 12;
+      const annualPriceCents = plan.annualPriceCents;
+      const pixPriceCents = plan.pixPriceCents ?? plan.payInFullCents ?? annualPriceCents;
+      const installmentValueCents =
+        plan.installmentValueCents ??
+        (installmentsMax > 0 ? Math.round((plan.installmentTotalCents ?? annualPriceCents) / installmentsMax) : annualPriceCents);
       return {
         tier: plan.tier,
         name: plan.name,
@@ -34,7 +40,11 @@ export async function loadExpansionPublicPlans(): Promise<ExpansionPlanPreview[]
         sealSrc: seal.sealSrc,
         sealAlt: seal.sealAlt,
         highlighted: plan.tier === 'ouro' || Boolean(plan.isPopular),
-        summary: `Plano anual (${plan.installmentsMax}x) conforme condições vigentes na plataforma.`,
+        summary: `Plano anual (${installmentsMax}x) conforme condições vigentes na plataforma.`,
+        annualPriceCents,
+        pixPriceCents,
+        installmentValueCents,
+        installmentsMax,
       };
     });
 
@@ -75,12 +85,12 @@ export async function loadExpansionEligiblePartners(
       if (businessIds.length > 0) {
         const { data: bizRows, error: bizErr } = await supabase
           .from('businesses')
-          .select('id, name, slug, category, logo_url, is_active, publication_status')
+          .select('id, name, slug, category, description, logo_url, is_active, publication_status')
           .in('id', businessIds)
           .eq('is_active', true)
           .eq('publication_status', 'published')
           .order('name', { ascending: true })
-          .limit(8);
+          .limit(24);
 
         if (!bizErr && Array.isArray(bizRows) && bizRows.length > 0) {
           return bizRows
@@ -92,10 +102,36 @@ export async function loadExpansionEligiblePartners(
               category: row.category || 'Parceiro Pedra Fundamental',
               slug: row.slug as string,
               logoUrl: row.logo_url ?? null,
+              shortDescription: row.description ? row.description.slice(0, 200) : null,
               isDemoFixture: false,
             }));
         }
       }
+    }
+
+    // Fallback idêntico ao guia-home.tsx quando business_recognitions não retornar linhas
+    const { data: flagRows, error: flagErr } = await (supabase as any)
+      .from('businesses')
+      .select('id, name, slug, category, description, logo_url')
+      .eq('is_pedra_fundamental', true)
+      .eq('is_active', true)
+      .eq('publication_status', 'published')
+      .order('name', { ascending: true })
+      .limit(24);
+
+    if (!flagErr && Array.isArray(flagRows) && flagRows.length > 0) {
+      return flagRows
+        .filter((row: any) => typeof row.name === 'string' && typeof row.slug === 'string')
+        .map((row: any) => ({
+          id: row.id,
+          name: row.name,
+          city: 'Bahia',
+          category: row.category || 'Parceiro Pedra Fundamental',
+          slug: row.slug as string,
+          logoUrl: row.logo_url ?? null,
+          shortDescription: row.description ? String(row.description).slice(0, 200) : null,
+          isDemoFixture: false,
+        }));
     }
   } catch {
     // Fallback controlado abaixo

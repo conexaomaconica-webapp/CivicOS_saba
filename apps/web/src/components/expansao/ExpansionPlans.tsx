@@ -8,6 +8,7 @@ import {
   EXPANSION_PLANS_PREVIEW,
   type ExpansionPlanPreview,
 } from '@/lib/expansion/expansion-config';
+import { formatCentsToReais } from '@/lib/billing/plans-service';
 import { trackExpansionEvent } from '@/lib/expansion/expansion-analytics';
 import { dispatchSelectExpansionInterest } from './expansion-interest-events';
 
@@ -83,6 +84,26 @@ export function ExpansionPlans({
                       {plan.tagline}
                     </p>
                   </div>
+
+                  {typeof plan.annualPriceCents === 'number' && plan.annualPriceCents > 0 && (
+                    <div className={`rounded-2xl border p-4 space-y-1 ${isHighlighted ? 'border-[#C9A227]/40 bg-[#301015]/60' : 'border-[#DED5C7] bg-[#F8F5EF]'}`}>
+                      <p className={`text-[11px] font-bold uppercase tracking-wider ${isHighlighted ? 'text-[#C9A227]' : 'text-[#96751E]'}`}>
+                        À vista no PIX
+                      </p>
+                      <p className={`font-serif text-2xl font-bold ${isHighlighted ? 'text-white' : 'text-[#4B161B]'}`}>
+                        {formatCentsToReais(plan.pixPriceCents ?? plan.annualPriceCents)}
+                        <span className={`text-xs font-sans font-medium ml-1 ${isHighlighted ? 'text-[#F8F5EF]/75' : 'text-[#625B55]'}`}>
+                          /ano
+                        </span>
+                      </p>
+                      {typeof plan.installmentsMax === 'number' && plan.installmentsMax > 1 && typeof plan.installmentValueCents === 'number' && (
+                        <p className={`text-xs ${isHighlighted ? 'text-[#F8F5EF]/85' : 'text-[#625B55]'}`}>
+                          ou até <strong>{plan.installmentsMax}x</strong> de{' '}
+                          <strong>{formatCentsToReais(plan.installmentValueCents)}</strong> no cartão
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className={`pt-4 border-t text-xs flex items-center gap-2 ${isHighlighted ? 'border-white/20 text-[#C9A227]' : 'border-[#DED5C7] text-[#4B161B]'}`}>

@@ -95,11 +95,15 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     expect(screen.getByText('Venerável Mestre, sua Loja pode fazer parte dessa construção.')).toBeTruthy();
     expect(screen.getByText('Uma conexão que começa na Bahia e não tem fronteiras.')).toBeTruthy();
 
-    // iOS não publicado: não deve haver link fictício da App Store
+    // Apps publicados: links oficiais de Google Play e App Store presentes
     const iosLinks = Array.from(container.querySelectorAll('a')).filter((a) =>
-      a.getAttribute('href')?.includes('apps.apple.com'),
+      a.getAttribute('href')?.includes('apps.apple.com/br/app/id6838104715'),
     );
-    expect(iosLinks).toHaveLength(0);
+    const androidLinks = Array.from(container.querySelectorAll('a')).filter((a) =>
+      a.getAttribute('href')?.includes('play.google.com/store/apps/details?id=com.conexaomaconica.app'),
+    );
+    expect(iosLinks.length).toBeGreaterThanOrEqual(1);
+    expect(androidLinks.length).toBeGreaterThanOrEqual(1);
   });
 
   it('restringe placeholders ao ambiente de homologação (isDemoEnvironment=false oculta placeholders)', () => {

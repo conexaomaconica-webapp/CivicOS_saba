@@ -1,11 +1,11 @@
 import React from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
-import { Building2 } from 'lucide-react';
 import {
   EXPANSION_DEMO_PARTNERS,
   type ExpansionPartnerFixture,
 } from '@/lib/expansion/expansion-config';
+import { DirectoryFoundersMarquee } from '@/components/public/directory/DirectoryFoundersMarquee';
+import type { DirectorySponsoredItem } from '@/components/public/directory/DirectorySponsored';
 
 export interface ExpansionPartnersProps {
   isDemoEnvironment: boolean;
@@ -65,35 +65,22 @@ export function ExpansionPartners({
         )}
 
         {visiblePartners.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {visiblePartners.map((partner) => (
-              <Link
-                key={partner.id}
-                href={partner.slug === 'guia' ? '/guia' : `/guia/${partner.slug}`}
-                className="group rounded-2xl border border-[#DED5C7] bg-white p-5 flex flex-col justify-between space-y-4 hover:border-[#C9A227] motion-safe:transition-colors"
-              >
-                <div className="h-24 rounded-xl bg-[#F8F5EF] border border-[#DED5C7] flex items-center justify-center p-4 overflow-hidden">
-                  {partner.logoUrl ? (
-                    <Image
-                      src={partner.logoUrl}
-                      alt={`Logo de ${partner.name}`}
-                      width={120}
-                      height={72}
-                      className="max-h-16 w-auto object-contain"
-                    />
-                  ) : (
-                    <Building2 className="w-8 h-8 text-[#4B161B]/60 group-hover:text-[#4B161B] transition-colors" aria-hidden="true" />
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <h3 className="font-serif text-base font-bold text-[#4B161B] group-hover:text-[#96751E] transition-colors">
-                    {partner.name}
-                  </h3>
-                  <p className="text-xs text-[#625B55]">{partner.category}</p>
-                  <p className="text-[11px] font-medium text-[#96751E]">{partner.city}</p>
-                </div>
-              </Link>
-            ))}
+          <div className="rounded-2xl border border-[#DED5C7] bg-white px-2 py-4 shadow-xs">
+            <DirectoryFoundersMarquee
+              items={visiblePartners.map<DirectorySponsoredItem>((partner) => ({
+                id: partner.id,
+                slug: partner.slug,
+                name: partner.name,
+                short_description: partner.shortDescription ?? '',
+                logo_url: partner.logoUrl ?? null,
+                logo_background_color: partner.logoBackgroundColor ?? null,
+                cover_url: null,
+                category_name: partner.category,
+                city: partner.city,
+                state: 'BA',
+                is_pedra_fundamental: true,
+              }))}
+            />
           </div>
         ) : (
           <div className="rounded-2xl border border-[#DED5C7] bg-white p-8 text-center text-sm text-[#625B55]">

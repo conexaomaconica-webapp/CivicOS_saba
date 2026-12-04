@@ -41,8 +41,8 @@ describe('EXP-2 — Integrações públicas de /expansao', () => {
     const cfg = resolveExpansionRuntimeConfig(EXPANSION_BAHIA_CONFIG);
     expect(cfg.apps.android.status).toBe('available');
     expect(cfg.apps.android.url).toContain('com.conexaomaconica.app');
-    expect(cfg.apps.ios.status).toBe('coming_soon');
-    expect(cfg.apps.ios.url).toBeNull();
+    expect(cfg.apps.ios.status).toBe('available');
+    expect(cfg.apps.ios.url).toContain('apps.apple.com');
     expect(cfg.officialPdfUrl).toBe('https://www.conexaomaconica.com.br/docs/apresentacao.pdf');
     expect(EXPANSION_BAHIA_CONFIG.officialPdfUrl).toBeNull();
   });
@@ -105,6 +105,7 @@ describe('EXP-2 — Integrações públicas de /expansao', () => {
 
     // Quando banco não retorna resultados: demo true mostra fixtures; demo false retorna []
     recChain.limit.mockResolvedValue({ data: [], error: null });
+    bizChain.limit.mockResolvedValue({ data: [], error: null });
     expect((await loadExpansionEligiblePartners(true)).length).toBeGreaterThan(0);
     expect(await loadExpansionEligiblePartners(false)).toEqual([]);
   });

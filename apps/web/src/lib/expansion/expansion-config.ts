@@ -1,3 +1,5 @@
+import { APP_OFFICIAL_LINKS } from '@/lib/apps/app-download-config';
+
 /**
  * Configuração centralizada e reaproveitável da página institucional de expansão regional (/expansao).
  * Projetada para suportar outros estados no futuro sem hardcode de região, textos ou links.
@@ -31,6 +33,8 @@ export interface ExpansionPartnerFixture {
   category: string;
   slug: string;
   logoUrl?: string | null;
+  logoBackgroundColor?: string | null;
+  shortDescription?: string | null;
   isDemoFixture: boolean;
 }
 
@@ -42,6 +46,10 @@ export interface ExpansionPlanPreview {
   sealAlt: string;
   highlighted?: boolean;
   summary: string;
+  annualPriceCents?: number;
+  pixPriceCents?: number;
+  installmentValueCents?: number;
+  installmentsMax?: number;
 }
 
 export interface ExpansionRegionConfig {
@@ -167,19 +175,19 @@ export const EXPANSION_BAHIA_CONFIG: ExpansionRegionConfig = {
     android: {
       platform: 'android',
       label: 'Android (Google Play)',
-      status: process.env.NEXT_PUBLIC_ANDROID_APP_URL ? 'available' : 'coming_soon',
-      packageId: 'com.conexaomaconica.app',
-      url: process.env.NEXT_PUBLIC_ANDROID_APP_URL || null,
-      qrTarget: process.env.NEXT_PUBLIC_ANDROID_APP_URL || null,
-      fallbackMessage: 'Aplicativo aprovado (com.conexaomaconica.app) — link oficial em configuração para publicação.',
+      status: 'available',
+      packageId: APP_OFFICIAL_LINKS.androidPackageId,
+      url: process.env.NEXT_PUBLIC_ANDROID_APP_URL || APP_OFFICIAL_LINKS.androidUrl,
+      qrTarget: process.env.NEXT_PUBLIC_ANDROID_APP_URL || APP_OFFICIAL_LINKS.androidUrl,
+      fallbackMessage: 'Disponível gratuitamente na Google Play Store para dispositivos Android.',
     },
     ios: {
       platform: 'ios',
       label: 'iOS (App Store)',
-      status: process.env.NEXT_PUBLIC_IOS_APP_URL ? 'available' : 'coming_soon',
-      url: process.env.NEXT_PUBLIC_IOS_APP_URL || null,
-      qrTarget: process.env.NEXT_PUBLIC_IOS_APP_URL || null,
-      fallbackMessage: 'Em breve na App Store (disponibilidade pública em confirmação).',
+      status: 'available',
+      url: process.env.NEXT_PUBLIC_IOS_APP_URL || APP_OFFICIAL_LINKS.iosUrl,
+      qrTarget: process.env.NEXT_PUBLIC_IOS_APP_URL || APP_OFFICIAL_LINKS.iosUrl,
+      fallbackMessage: 'Disponível gratuitamente na App Store para iPhone e iPad.',
     },
   },
   sectionsVisibility: {
