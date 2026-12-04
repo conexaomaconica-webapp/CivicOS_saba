@@ -1,0 +1,21 @@
+# Status do Projeto — Central de Importação Inteligente de Anunciantes
+
+**Branch:** `feature/advertiser-smart-import`  
+**Worktree:** `F:/projetos/saas-platform-smart-import`  
+**Commit base (`main`):** `e4aaa9a`  
+**Feature Flag:** `ADVERTISER_SMART_IMPORT_ENABLED` (desativada por padrão em produção)
+
+| Etapa | Descrição | Status | Checkpoint / Relatório |
+| :--- | :--- | :--- | :--- |
+| IMP-0 | Auditoria técnica e planejamento | Concluída | [IMP-0-auditoria-planejamento.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-0-auditoria-planejamento.md) |
+| IMP-1 | Feature flag, entrada, seleção de pasta e ZIP | Concluída | [IMP-1-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-1-relatorio-implementacao.md) |
+| IMP-2 | Classificação, validação, duplicidades e prévia | Concluída | [IMP-2-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-2-relatorio-implementacao.md) |
+| IMP-3 | Importação efetiva de mídias (Logo, Capa, Galeria, Certificações) | Em andamento | — |
+| IMP-4 | Importação de Serviços e Benefícios | Pendente | — |
+| IMP-5 | Importação de Dados Cadastrais (Excel) | Pendente | — |
+| IMP-6 | Atualização controlada, idempotência e histórico | Pendente | — |
+| IMP-7 | Homologação completa | Pendente | — |
+| IMP-8 | Preparação para publicação e relatório consolidado | Pendente | — |
+
+**Produção:** **NO-GO** (nenhum merge, push, deploy ou migration remota executado).
+

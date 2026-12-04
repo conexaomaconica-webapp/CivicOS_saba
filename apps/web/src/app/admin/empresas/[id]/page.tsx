@@ -2,6 +2,7 @@ import React from 'react';
 import { notFound } from 'next/navigation';
 import { getAdminBusiness360Action } from '@/lib/admin/admin-businesses-service';
 import { getAdminBusinessSeoAction } from '@/app/actions/admin-business-seo';
+import { isAdvertiserSmartImportEnabled } from '@/lib/import/smart-import-config';
 import Company360Client from './company-360-client';
 import BusinessSeoPanel from './seo-panel';
 
@@ -30,9 +31,10 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
       notFound();
     }
     const seo = await getAdminBusinessSeoAction(id);
+    const smartImportEnabled = isAdvertiserSmartImportEnabled();
     return (
       <>
-        <Company360Client initialData={dto} />
+        <Company360Client initialData={dto} smartImportEnabled={smartImportEnabled} />
         {seo ? (
           <div className="px-4 pb-10">
             <BusinessSeoPanel data={seo} />

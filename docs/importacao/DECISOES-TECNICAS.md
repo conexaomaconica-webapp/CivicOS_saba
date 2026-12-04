@@ -1,0 +1,20 @@
+# Decisões Técnicas Autônomas — Central de Importação Inteligente
+
+Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na branch `feature/advertiser-smart-import`.
+
+---
+
+## DT-01 — Reutilização das Server Actions e Serviços Existentes vs Novas Rotas Diretas (IMP-3)
+- **Problema:** Garantir que a importação em lote de Logomarca, Capa, Galeria e Certificações aplique exatamente as mesmas validações, limites de Storage, cotas de plano e políticas multi-tenant do cadastro manual.
+- **Alternativas consideradas:**
+  1. Escrever diretamente nas tabelas `businesses`, `business_media` e `business_certifications` em novas queries.
+  2. Orquestrar no servidor via `smart-import-server-validation.ts` + `smart-import-media-service.ts` reutilizando `uploadAdminBusinessAssetAction`, `manageAdminMediaAction` e `uploadAdminBusinessCertificationAction`.
+- **Solução escolhida:** Alternativa 2, mantendo uma camada explícita de pré-validação no servidor (`assertPlatformAdminAccess()`, `isAdvertiserSmartImportEnabled()`, verificação de `tenant_id`, plano vigente, cota disponível e deduplicação SHA-256) antes de delegar às actions canônicas.
+- **Justificativa:** Zero divergência com o cadastro manual, preservação integral das trilhas de auditoria (`admin_audit_logs`) e limpeza compensatória de Storage já testada.
+- **Rollback:** Desativação imediata via `ADVERTISER_SMART_IMPORT_ENABLED=false` ou reversão dos arquivos em `src/lib/import/` e `src/app/actions/smart-import.ts`.
+
+## DT-02 — Controle de Concorrência e Ordem Determinística no Executor (IMP-3)
+- **Problema:** Uploads paralelos simultâneos podem disputar a última vaga da cota de Galeria ou alterar a ordem definida pelo administrador.
+- **Solução escolhida:** Execução sequencial controlada por item (`concurrency = 1`) no executor cliente, com rechecagem de cota no servidor imediatamente antes de cada gravação.
+- **Limitação conhecida:** Sem fila persistente em banco antes de IMP-6, uma queda abrupta de aba durante um lote exige que o administrador reabra o prontuário; itens já persistidos são preservados e certificações são deduplicadas por SHA-256.
+
