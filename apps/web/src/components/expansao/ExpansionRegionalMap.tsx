@@ -56,14 +56,30 @@ export function ExpansionRegionalMap({
               <span className="text-[11px] text-[#F8F5EF]/70">Polo de origem: {config.originCity}</span>
             </div>
 
-            <div className="w-full aspect-square max-w-[360px] mx-auto relative flex items-center justify-center">
+            <div
+              className={`w-full mx-auto relative flex items-center justify-center ${
+                config.conceptualMapImageUrl ? 'max-w-[440px]' : 'aspect-square max-w-[360px]'
+              }`}
+            >
               {config.conceptualMapImageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={config.conceptualMapImageUrl}
-                  alt={`Mapa conceitual da expansão regional — ${config.stateName}`}
-                  className="w-full h-full object-contain rounded-2xl"
-                />
+                /\.(mp4|webm|mov)(\?|$)/i.test(config.conceptualMapImageUrl) ? (
+                  <video
+                    src={config.conceptualMapImageUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    controls
+                    className="w-full max-h-[420px] object-contain rounded-2xl bg-[#120306]"
+                  />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={config.conceptualMapImageUrl}
+                    alt={`Mapa conceitual da expansão regional — ${config.stateName}`}
+                    className="w-full max-h-[420px] object-contain rounded-2xl"
+                  />
+                )
               ) : (
               <svg
                 viewBox={BAHIA_IBGE_VIEWBOX}

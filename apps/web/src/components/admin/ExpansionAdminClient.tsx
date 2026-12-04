@@ -108,10 +108,11 @@ export function ExpansionAdminClient({
 
   const uploadMediaDirect = async (kind: 'video' | 'map', file: File | null | undefined) => {
     if (!file) return;
-    const maxBytes = kind === 'video' ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
+    const isVideoFile = file.type.startsWith('video/');
+    const maxBytes = kind === 'video' || isVideoFile ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
     if (file.size > maxBytes) {
       setFeedback(
-        kind === 'video'
+        kind === 'video' || isVideoFile
           ? 'O vídeo excede 50 MB. Recomenda-se comprimir para MP4 (H.264, 720p) antes do envio.'
           : 'A imagem do mapa deve ter no máximo 5 MB.',
       );
@@ -694,7 +695,7 @@ export function ExpansionAdminClient({
                     <span>{uploadingKind === 'map' ? `Enviando ${uploadProgress}%` : 'Enviar mapa'}</span>
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm,video/quicktime"
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0] ?? null;
@@ -706,11 +707,11 @@ export function ExpansionAdminClient({
                 </div>
 
                 <p className="text-[11px] text-stone-600">
-                  Substitui o mapa vetorial padrão (IBGE Bahia) na seção de Expansão. Formatos: PNG, WebP, JPG ou SVG (até 5 MB, fundo transparente ou escuro recomendado).
+                  Substitui o mapa vetorial padrão (IBGE Bahia) na seção de Expansão. Aceita imagem (PNG, WebP, JPG, SVG até 5 MB) ou vídeo (MP4, WebM, MOV até 50 MB).
                 </p>
 
                 <label className="block text-xs font-semibold text-stone-700 space-y-1">
-                  <span>URL da imagem do mapa (opcional)</span>
+                  <span>URL da imagem ou vídeo do mapa (opcional)</span>
                   <input
                     type="url"
                     value={conceptualMapImageUrl}
@@ -723,12 +724,22 @@ export function ExpansionAdminClient({
                 {conceptualMapImageUrl ? (
                   <div className="space-y-2">
                     <div className="rounded-xl bg-[#24090D] p-4 flex items-center justify-center">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={conceptualMapImageUrl}
-                        alt="Prévia do mapa conceitual"
-                        className="max-h-52 w-auto object-contain rounded-lg"
-                      />
+                      {/\.(mp4|webm|mov)(\?|$)/i.test(conceptualMapImageUrl) ? (
+                        <video
+                          src={conceptualMapImageUrl}
+                          controls
+                          muted
+                          playsInline
+                          className="max-h-52 w-auto object-contain rounded-lg bg-black"
+                        />
+                      ) : (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={conceptualMapImageUrl}
+                          alt="Prévia do mapa conceitual"
+                          className="max-h-52 w-auto object-contain rounded-lg"
+                        />
+                      )}
                     </div>
                     <button
                       type="button"

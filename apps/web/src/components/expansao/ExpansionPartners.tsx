@@ -60,7 +60,7 @@ export function ExpansionPartners({
 
         {isDemoEnvironment && visiblePartners.some((p) => p.isDemoFixture) && (
           <div className="rounded-xl border border-dashed border-[#96751E]/60 bg-[#F8F5EF] px-4 py-2.5 text-xs font-semibold text-[#4B161B]">
-            Ambiente local/preview: grade demonstrativa preparatória. No EXP-2 serão exibidas exclusivamente marcas elegíveis e autorizadas da base oficial.
+            Ambiente local/preview: grade demonstrativa preparatória.
           </div>
         )}
 

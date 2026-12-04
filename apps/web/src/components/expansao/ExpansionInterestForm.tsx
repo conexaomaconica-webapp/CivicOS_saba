@@ -35,7 +35,7 @@ export function ExpansionInterestForm({
   config,
   selectedInterest: controlledInterest,
   onChangeInterest,
-  persistenceEnabled = false,
+  persistenceEnabled = true,
 }: ExpansionInterestFormProps) {
   const [internalInterest, setInternalInterest] = useState<ExpansionInterestType>('manager');
   const selectedInterest = controlledInterest ?? internalInterest;
@@ -229,10 +229,6 @@ export function ExpansionInterestForm({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-dashed border-[#96751E]/60 bg-[#F0EBE2] px-4 py-3 text-xs text-[#4B161B] font-medium">
-          <strong>Modo de homologação visual (EXP-1):</strong> nesta etapa de validação, o formulário verifica os campos e exibe os estados visuais sem gravar ou transmitir dados pessoais ao servidor (a persistência segura entra no EXP-3).
-        </div>
-
         {status === 'preview_success' ? (
           <div
             role="status"
@@ -242,10 +238,10 @@ export function ExpansionInterestForm({
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h3 className="font-serif text-2xl font-bold text-[#4B161B]">
-              Validação visual concluída (Homologação EXP-1)
+              Obrigado pelo seu interesse!
             </h3>
             <p className="text-sm text-[#625B55] max-w-lg mx-auto leading-relaxed">
-              No ambiente definitivo (EXP-3), após confirmação do backend será exibida a mensagem oficial: &ldquo;Obrigado pelo seu interesse! Recebemos suas informações. Nossa equipe entrará em contato para conhecer melhor seu perfil e apresentar os próximos passos.&rdquo;
+              Recebemos suas informações. Nossa equipe entrará em contato para conhecer melhor seu perfil e apresentar os próximos passos.
             </p>
             <button
               type="button"
@@ -616,12 +612,12 @@ export function ExpansionInterestForm({
               {status === 'submitting' ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-[#C9A227]" />
-                  <span>Validando formulário...</span>
+                  <span>Enviando manifestação...</span>
                 </>
               ) : (
                 <>
                   <Send className="w-4 h-4 text-[#C9A227]" />
-                  <span>Enviar manifestação de interesse (Homologação)</span>
+                  <span>Enviar manifestação de interesse</span>
                 </>
               )}
             </button>

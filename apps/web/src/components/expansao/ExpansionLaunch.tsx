@@ -92,13 +92,15 @@ export function ExpansionLaunch({
           <div className="lg:col-span-7 rounded-3xl overflow-hidden border border-[#C9A227]/30 bg-[#1f0509] flex flex-col justify-between">
             {config.heroVideoUrl ? (
               videoActivated ? (
-                <video
-                  src={config.heroVideoUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="w-full aspect-video object-cover bg-black"
-                />
+                <div className="w-full flex items-center justify-center bg-[#120306]">
+                  <video
+                    src={config.heroVideoUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full max-h-[540px] object-contain bg-black"
+                  />
+                </div>
               ) : (
                 <button
                   type="button"

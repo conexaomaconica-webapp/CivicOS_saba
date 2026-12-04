@@ -159,9 +159,11 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     expect(link?.getAttribute('href')).toBe('/anunciar');
   });
 
-  it('alterna campos condicionais, valida campos obrigatórios e exibe confirmação local sem persistir no banco', async () => {
-    vi.useFakeTimers();
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  it('alterna campos condicionais, valida campos obrigatórios e envia para /api/expansion/interest com mensagem oficial', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true }),
+    } as Response);
     render(
       <ExpansionPageView
         config={EXPANSION_BAHIA_CONFIG}
@@ -186,7 +188,7 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     fireEvent.submit(form);
     expect(screen.getByText(/Revise os campos destacados antes de enviar/i)).toBeTruthy();
 
-    // Preenchimento válido exibe confirmação de pré-visualização sem chamar fetch
+    // Preenchimento válido envia para /api/expansion/interest e exibe mensagem oficial
     fireEvent.change(screen.getByLabelText(/Nome completo/i), { target: { value: 'Irmão Teste' } });
     fireEvent.change(screen.getByLabelText(/WhatsApp/i), { target: { value: '(71) 99999-0000' } });
     fireEvent.change(screen.getByLabelText(/E-mail/i), { target: { value: 'teste@conexaomaconica.com.br' } });
@@ -194,14 +196,17 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     fireEvent.change(screen.getByLabelText(/Nome da empresa/i), { target: { value: 'Empresa Exemplo' } });
     fireEvent.change(screen.getByLabelText(/Segmento/i), { target: { value: 'Tecnologia' } });
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.submit(form);
 
     await act(async () => {
-      vi.advanceTimersByTime(400);
+      fireEvent.submit(form);
     });
 
-    expect(screen.getByText(/Validação visual concluída/i)).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/expansion/interest',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(screen.getByText(/Obrigado pelo seu interesse!/i)).toBeTruthy();
+    expect(screen.getByText(/Recebemos suas informações/i)).toBeTruthy();
   });
 
   it('renderiza acordeão do FAQ com details/summary e usa fallback de cópia ao compartilhar sem navigator.share', async () => {

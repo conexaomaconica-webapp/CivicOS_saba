@@ -315,6 +315,9 @@ const MAP_EXT_MAP: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
 };
 
 export async function createExpansionMediaSignedUpload(input: {
@@ -332,7 +335,7 @@ export async function createExpansionMediaSignedUpload(input: {
     throw new Error(
       input.kind === 'video'
         ? 'Formato de vídeo inválido. Envie MP4, WebM ou MOV.'
-        : 'Formato de imagem inválido. Envie PNG, JPG, WebP ou SVG.',
+        : 'Formato inválido para o mapa. Envie imagem (PNG, JPG, WebP, SVG) ou vídeo (MP4, WebM, MOV).',
     );
   }
 
