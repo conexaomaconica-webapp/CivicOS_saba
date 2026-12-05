@@ -40,7 +40,13 @@ import {
   importAdminBusinessDetailsFromSheetAction,
   importAdminMediaItemAction,
   importAdminServiceItemAction,
+  listAdminSmartImportJobsAction,
+  recordAdminSmartImportJobAction,
 } from '@/app/actions/smart-import';
+import type {
+  SmartImportJobRecord,
+  SmartImportMode,
+} from '@/lib/import/smart-import-history-service';
 import {
   parseAdvertiserSpreadsheetBuffer,
   type ParsedExcelWorkbookResult,
@@ -106,6 +112,12 @@ export function SmartImportModal({
   const [logoBgMode, setLogoBgMode] = useState<'checker' | 'light' | 'dark'>('checker');
   const [zoomPreview, setZoomPreview] = useState<{ url: string; name: string } | null>(null);
   const [spreadsheetPreview, setSpreadsheetPreview] = useState<ParsedExcelWorkbookResult | null>(null);
+  const [importMode, setImportMode] = useState<SmartImportMode>('complementary');
+  const [showCompare, setShowCompare] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyJobs, setHistoryJobs] = useState<SmartImportJobRecord[]>([]);
+  const [historyWarning, setHistoryWarning] = useState<string | null>(null);
   const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({
     logo: true,
     cover: true,
@@ -324,8 +336,8 @@ export function SmartImportModal({
       services: servicesToRun,
       benefits: benefitsToRun,
       detailsFields: detailsToRun,
-      confirmReplaceLogo,
-      confirmReplaceCover,
+      confirmReplaceLogo: confirmReplaceLogo || importMode === 'replace_selected',
+      confirmReplaceCover: confirmReplaceCover || importMode === 'replace_selected',
       mediaActionFn: importAdminMediaItemAction,
       serviceActionFn: importAdminServiceItemAction,
       benefitActionFn: importAdminBenefitItemAction,
@@ -341,6 +353,51 @@ export function SmartImportModal({
     setStep('result');
     if (summary.importedCount > 0) {
       onImportCompleted?.();
+    }
+
+    try {
+      await recordAdminSmartImportJobAction({
+        businessId,
+        importMode,
+        totalItems: summary.totalSelected,
+        importedCount: summary.importedCount,
+        skippedCount: summary.skippedCount,
+        failedCount: summary.failedCount,
+        items: results.map((r) => ({
+          category: r.category,
+          relativePath: r.relativePath,
+          fileName: r.name,
+          actionTaken:
+            r.status === 'completed'
+              ? 'imported'
+              : r.status === 'skipped'
+                ? 'skipped'
+                : r.status === 'cancelled'
+                  ? 'cancelled'
+                  : r.status === 'indeterminate'
+                    ? 'indeterminate'
+                    : 'failed',
+          message: r.message,
+        })),
+      });
+    } catch {
+      // Registro de histórico é não-bloqueante
+    }
+  };
+
+  const handleOpenHistory = async () => {
+    const nextOpen = !showHistory;
+    setShowHistory(nextOpen);
+    if (!nextOpen) return;
+    setHistoryLoading(true);
+    try {
+      const res = await listAdminSmartImportJobsAction(businessId);
+      setHistoryJobs(res.jobs);
+      setHistoryWarning(res.warning ?? null);
+    } catch {
+      setHistoryWarning('Não foi possível carregar o histórico.');
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -592,6 +649,133 @@ export function SmartImportModal({
                   <span>Ver resumo preparado</span>
                 </button>
               </div>
+
+              {/* Controles IMP-6: Modo de atualização, Comparativo e Histórico */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-stone-700">Modo de importação:</span>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('complementary')}
+                    className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                      importMode === 'complementary'
+                        ? 'bg-[#4B161B] text-white'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    Complementar (padrão)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('replace_selected')}
+                    className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                      importMode === 'replace_selected'
+                        ? 'bg-[#4B161B] text-white'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    Substituição controlada
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompare((v) => !v)}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                  >
+                    {showCompare ? 'Ocultar comparativo' : 'Comparar com cadastro atual'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenHistory()}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                  >
+                    Histórico de importações
+                  </button>
+                </div>
+              </div>
+
+              {showCompare && (
+                <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-2 text-xs">
+                  <h4 className="font-bold text-[#4B161B]">Comparativo: Cadastro atual vs Pasta selecionada</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Logomarca</span>
+                      <span>Atual: {existingContext?.existingLogoUrl ? 'Cadastrada' : 'Ausente'}</span> ·{' '}
+                      <span>Novo: {analysis.items.some((i) => i.category === 'logo' && i.selected) ? 'Selecionada' : 'Manter'}</span>
+                    </div>
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Capa</span>
+                      <span>Atual: {existingContext?.existingCoverUrl ? 'Cadastrada' : 'Ausente'}</span> ·{' '}
+                      <span>Novo: {analysis.items.some((i) => i.category === 'cover' && i.selected) ? 'Selecionada' : 'Manter'}</span>
+                    </div>
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Galeria</span>
+                      <span>
+                        Atual: {existingContext?.galleryCount ?? 0}/
+                        {analysis.quotas.find((q) => q.category === 'gallery')?.limit ?? existingContext?.galleryLimit ?? '—'}
+                      </span>{' '}
+                      · <span>+{analysis.items.filter((i) => i.category === 'gallery' && i.selected).length}</span>
+                    </div>
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Serviços</span>
+                      <span>
+                        Atual: {existingContext?.servicesCount ?? 0}/
+                        {analysis.quotas.find((q) => q.category === 'services')?.limit ?? existingContext?.servicesLimit ?? '—'}
+                      </span>{' '}
+                      · <span>+{executableServices.length}</span>
+                    </div>
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Benefícios</span>
+                      <span>
+                        Atual: {existingContext?.benefitsCount ?? 0}/
+                        {analysis.quotas.find((q) => q.category === 'benefits')?.limit ?? existingContext?.benefitsLimit ?? '—'}
+                      </span>{' '}
+                      · <span>+{executableBenefits.length}</span>
+                    </div>
+                    <div className="rounded-lg bg-stone-50 p-2.5 border border-stone-200">
+                      <span className="font-bold text-stone-700 block">Planilha cadastral</span>
+                      <span>{Object.keys(executableDetailsFields).length} campo(s) selecionado(s)</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showHistory && (
+                <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-[#4B161B]">Histórico de importações</h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory(false)}
+                      className="text-stone-500 hover:text-stone-800 cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                  {historyLoading && <p className="text-stone-500">Carregando histórico...</p>}
+                  {!historyLoading && historyWarning && (
+                    <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{historyWarning}</p>
+                  )}
+                  {!historyLoading && !historyWarning && historyJobs.length === 0 && (
+                    <p className="text-stone-500">Nenhuma importação registrada ainda para esta empresa.</p>
+                  )}
+                  {!historyLoading && historyJobs.length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {historyJobs.map((job) => (
+                        <div key={job.id} className="flex items-center justify-between rounded-lg border border-stone-100 bg-stone-50 px-3 py-1.5">
+                          <span>
+                            <strong>{job.import_mode === 'replace_selected' ? 'Substituição' : 'Complementar'}</strong> ·{' '}
+                            {job.imported_count} importado(s), {job.skipped_count} ignorado(s), {job.failed_count} falha(s)
+                          </span>
+                          <span className="text-[11px] text-stone-500">{job.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {analysis.blockedReason && (
                 <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 flex items-start gap-2">

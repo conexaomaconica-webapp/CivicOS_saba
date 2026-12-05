@@ -12,8 +12,8 @@
 | IMP-2 | Classificação, validação, duplicidades e prévia | Concluída | [IMP-2-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-2-relatorio-implementacao.md) |
 | IMP-3 | Importação efetiva de mídias (Logo, Capa, Galeria, Certificações) | Concluída | `b3469b4` / [IMP-3-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-3-relatorio-implementacao.md) |
 | IMP-4 | Importação de Serviços e Benefícios | Concluída | `8ce3bc3` / [IMP-4-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-4-relatorio-implementacao.md) |
-| IMP-5 | Importação de Dados Cadastrais (Excel) | Concluída | [IMP-5-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-5-relatorio-implementacao.md) |
-| IMP-6 | Atualização controlada, idempotência e histórico | Pendente | — |
+| IMP-5 | Importação de Dados Cadastrais (Excel) | Concluída | `496ee40` / [IMP-5-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-5-relatorio-implementacao.md) |
+| IMP-6 | Atualização controlada, idempotência e histórico | Concluída | [IMP-6-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-6-relatorio-implementacao.md) |
 | IMP-7 | Homologação completa | Pendente | — |
 | IMP-8 | Preparação para publicação e relatório consolidado | Pendente | — |
 

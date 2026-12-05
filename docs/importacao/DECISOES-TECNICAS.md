@@ -27,5 +27,10 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Problema:** A dependência `xlsx@0.18.5` possui alertas conhecidos de parsing em arquivos não confiáveis, e planilhas externas podem conter colunas sensíveis (`plan_tier`, `tenant_id`, `publication_status`) ou células vazias.
 - **Solução escolhida:** Restringir tamanho (`<= 1 MB`), linhas (`sheetRows: 50`), desabilitar fórmulas/HTML (`cellFormula: false`, `cellHTML: false`), aplicar allowlist estrita tanto no parser quanto no servidor (`sanitizeBusinessDetailsPayload`) e ignorar células vazias para nunca apagar dados já preenchidos.
 
+## DT-05 — Histórico Não-Bloqueante e Migration Candidata Isolada (IMP-6)
+- **Problema:** O ambiente de produção não pode receber migrations antes da aprovação final, mas o fluxo de importação já precisa registrar histórico quando a tabela `business_import_jobs` existir.
+- **Solução escolhida:** Criar a migration candidata `271_business_import_jobs.sql` (com rollback em `rollbacks/271_business_import_jobs.rollback.sql`) e tratar erros de tabela ausente (`42P01` / schema cache) de forma graciosa em `smart-import-history-service.ts`, preservando o sucesso da importação.
+
+
 
 
