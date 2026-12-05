@@ -26,7 +26,8 @@
 | IMP-8 | Checklist de pré-publicação, plano de rollout e rollback | `b698bae` | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) |
 | IMP-9 | Gate final de segurança, integridade, PGlite e parser OOXML | `1c043e9` | [IMP-9-gate-final-seguranca-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9-gate-final-seguranca-homologacao.md) |
 | IMP-9B | Revisão pós-migration 271/272 e migration corretiva 273 | `70a8519` | [IMP-9B-fechamento-homologacao-integrada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9B-fechamento-homologacao-integrada.md) |
-| IMP-10 | Encerramento técnico, trava de piloto e prontidão | Local | [IMP-10-prontidao-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-10-prontidao-publicacao.md) |
+| IMP-10 | Encerramento técnico, trava de piloto e prontidão | `322c684` | [IMP-10-prontidao-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-10-prontidao-publicacao.md) |
+| RELEASE-1 | Push remoto `origin/feature/advertiser-smart-import` e roteiro PR/Vercel | `2c46771` | [RELEASE-1-publicacao-controlada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/RELEASE-1-publicacao-controlada.md) |
 
 ---
 
