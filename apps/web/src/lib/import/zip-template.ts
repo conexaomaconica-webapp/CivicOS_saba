@@ -3,6 +3,7 @@ import {
   SMART_IMPORT_TEMPLATE_FOLDERS,
   SMART_IMPORT_TEMPLATE_ROOT,
 } from './smart-import-config';
+import { buildAdvertiserExcelTemplateBytes } from './smart-import-excel';
 
 export interface ZipEntryInput {
   name: string;
@@ -142,6 +143,11 @@ export function buildAdvertiserImportTemplateZip(): Uint8Array {
     {
       name: `${SMART_IMPORT_TEMPLATE_ROOT}/LEIA-ME.txt`,
       data: encoder.encode(SMART_IMPORT_README_CONTENT),
+      isDirectory: false,
+    },
+    {
+      name: `${SMART_IMPORT_TEMPLATE_ROOT}/Dados/dados-anunciante.xlsx`,
+      data: buildAdvertiserExcelTemplateBytes(),
       isDirectory: false,
     },
   ];

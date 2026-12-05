@@ -175,16 +175,25 @@ export async function executeMediaImportBatch(params: {
   return { results, summary };
 }
 
+import type { ImportBusinessDetailsResponse } from './smart-import-details-service';
+
+export type ImportExecutorDetailsActionFn = (input: {
+  businessId: string;
+  fields: Record<string, unknown>;
+}) => Promise<ImportBusinessDetailsResponse>;
+
 export async function executeFullImportBatch(params: {
   businessId: string;
   items: ClassifiedFileItem[];
   services?: ServiceProposal[];
   benefits?: BenefitProposal[];
+  detailsFields?: Record<string, string>;
   confirmReplaceLogo?: boolean;
   confirmReplaceCover?: boolean;
   mediaActionFn: ImportExecutorActionFn;
   serviceActionFn?: ImportExecutorActionFn;
   benefitActionFn?: ImportExecutorActionFn;
+  detailsActionFn?: ImportExecutorDetailsActionFn;
   signal?: AbortSignal;
   onItemUpdate?: (itemId: string, state: ImportExecutionItemState) => void;
 }): Promise<{ results: ImportExecutionItemState[]; summary: ImportExecutionSummary }> {
@@ -193,11 +202,13 @@ export async function executeFullImportBatch(params: {
     items,
     services = [],
     benefits = [],
+    detailsFields,
     confirmReplaceLogo = false,
     confirmReplaceCover = false,
     mediaActionFn,
     serviceActionFn,
     benefitActionFn,
+    detailsActionFn,
     signal,
     onItemUpdate,
   } = params;
@@ -387,6 +398,79 @@ export async function executeFullImportBatch(params: {
             err instanceof Error
               ? `Resultado indeterminado ao cadastrar benefício: ${err.message}`
               : 'Resultado indeterminado ao cadastrar benefício.',
+        };
+      }
+      allResults.push(state);
+      onItemUpdate?.(localId, state);
+    }
+  }
+
+  const hasDetailsFields = detailsFields && Object.keys(detailsFields).length > 0;
+  if (detailsActionFn && hasDetailsFields) {
+    const localId = 'details:spreadsheet';
+    if (signal?.aborted) {
+      const cancelled: ImportExecutionItemState = {
+        localId,
+        name: 'Dados Cadastrais (Planilha)',
+        relativePath: 'Dados/dados-anunciante.xlsx',
+        category: 'data',
+        status: 'cancelled',
+        message: 'Cancelado antes do envio.',
+      };
+      allResults.push(cancelled);
+      onItemUpdate?.(localId, cancelled);
+    } else {
+      onItemUpdate?.(localId, {
+        localId,
+        name: 'Dados Cadastrais (Planilha)',
+        relativePath: 'Dados/dados-anunciante.xlsx',
+        category: 'data',
+        status: 'registering',
+        message: 'Atualizando dados cadastrais no Prontuário...',
+      });
+      let state: ImportExecutionItemState;
+      try {
+        const res = await detailsActionFn({ businessId, fields: detailsFields });
+        if (res.success && res.status === 'imported') {
+          updatedCats.add('data');
+          state = {
+            localId,
+            name: 'Dados Cadastrais (Planilha)',
+            relativePath: 'Dados/dados-anunciante.xlsx',
+            category: 'data',
+            status: 'completed',
+            message: res.message,
+          };
+        } else if (res.status === 'skipped') {
+          state = {
+            localId,
+            name: 'Dados Cadastrais (Planilha)',
+            relativePath: 'Dados/dados-anunciante.xlsx',
+            category: 'data',
+            status: 'skipped',
+            message: res.message,
+          };
+        } else {
+          state = {
+            localId,
+            name: 'Dados Cadastrais (Planilha)',
+            relativePath: 'Dados/dados-anunciante.xlsx',
+            category: 'data',
+            status: 'failed',
+            message: res.message,
+          };
+        }
+      } catch (err) {
+        state = {
+          localId,
+          name: 'Dados Cadastrais (Planilha)',
+          relativePath: 'Dados/dados-anunciante.xlsx',
+          category: 'data',
+          status: 'indeterminate',
+          message:
+            err instanceof Error
+              ? `Resultado indeterminado ao importar planilha: ${err.message}`
+              : 'Resultado indeterminado ao importar planilha.',
         };
       }
       allResults.push(state);

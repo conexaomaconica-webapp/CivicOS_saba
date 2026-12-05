@@ -37,9 +37,14 @@ import {
 } from '@/lib/import/smart-import-executor';
 import {
   importAdminBenefitItemAction,
+  importAdminBusinessDetailsFromSheetAction,
   importAdminMediaItemAction,
   importAdminServiceItemAction,
 } from '@/app/actions/smart-import';
+import {
+  parseAdvertiserSpreadsheetBuffer,
+  type ParsedExcelWorkbookResult,
+} from '@/lib/import/smart-import-excel';
 import type {
   BenefitProposal,
   ClassifiedFileItem,
@@ -100,6 +105,7 @@ export function SmartImportModal({
   const [showInstructions, setShowInstructions] = useState(false);
   const [logoBgMode, setLogoBgMode] = useState<'checker' | 'light' | 'dark'>('checker');
   const [zoomPreview, setZoomPreview] = useState<{ url: string; name: string } | null>(null);
+  const [spreadsheetPreview, setSpreadsheetPreview] = useState<ParsedExcelWorkbookResult | null>(null);
   const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({
     logo: true,
     cover: true,
@@ -189,6 +195,21 @@ export function SmartImportModal({
         return;
       }
       setAnalysis(result);
+      const sheetItem = result.items.find(
+        (i) => i.category === 'data' && /\.(xlsx|xls|csv)$/i.test(i.name) && Boolean(i.fileRef),
+      );
+      if (sheetItem?.fileRef) {
+        try {
+          const buf = await sheetItem.fileRef.arrayBuffer();
+          if (!controller.signal.aborted) {
+            setSpreadsheetPreview(parseAdvertiserSpreadsheetBuffer(buf, sheetItem.fileRef.size));
+          }
+        } catch {
+          setSpreadsheetPreview(null);
+        }
+      } else {
+        setSpreadsheetPreview(null);
+      }
       setStep('review');
     } catch {
       // Análise cancelada pelo usuário
@@ -210,6 +231,7 @@ export function SmartImportModal({
     execAbortRef.current?.abort();
     revokePreviewUrls(latestItemsRef.current);
     setAnalysis(null);
+    setSpreadsheetPreview(null);
     setExecItems([]);
     setExecSummary(null);
     setConfirmReplaceLogo(false);
@@ -247,12 +269,25 @@ export function SmartImportModal({
     [analysis],
   );
 
+  const executableDetailsFields = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!spreadsheetPreview?.success) return map;
+    for (const f of spreadsheetPreview.fields) {
+      if (f.selected && f.value.trim()) {
+        map[f.field] = f.value;
+      }
+    }
+    return map;
+  }, [spreadsheetPreview]);
+
   const runImportExecution = async (
     itemsToRun: ClassifiedFileItem[],
     servicesToRun: ServiceProposal[] = executableServices,
     benefitsToRun: BenefitProposal[] = executableBenefits,
+    detailsToRun: Record<string, string> = executableDetailsFields,
   ) => {
-    if (itemsToRun.length === 0 && servicesToRun.length === 0 && benefitsToRun.length === 0) return;
+    const hasDetails = Object.keys(detailsToRun).length > 0;
+    if (itemsToRun.length === 0 && servicesToRun.length === 0 && benefitsToRun.length === 0 && !hasDetails) return;
     execAbortRef.current?.abort();
     const controller = new AbortController();
     execAbortRef.current = controller;
@@ -288,11 +323,13 @@ export function SmartImportModal({
       items: itemsToRun,
       services: servicesToRun,
       benefits: benefitsToRun,
+      detailsFields: detailsToRun,
       confirmReplaceLogo,
       confirmReplaceCover,
       mediaActionFn: importAdminMediaItemAction,
       serviceActionFn: importAdminServiceItemAction,
       benefitActionFn: importAdminBenefitItemAction,
+      detailsActionFn: importAdminBusinessDetailsFromSheetAction,
       signal: controller.signal,
       onItemUpdate: (itemId, nextState) => {
         setExecItems((prev) => prev.map((it) => (it.localId === itemId ? nextState : it)));
@@ -934,6 +971,60 @@ export function SmartImportModal({
                           </div>
                         )}
 
+                        {/* Prévia da planilha cadastral (IMP-5) */}
+                        {key === 'data' && spreadsheetPreview && (
+                          <div className="mb-4 rounded-xl border border-stone-200 bg-stone-50/70 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#4B161B]">
+                                Campos cadastrais identificados ({spreadsheetPreview.fields.filter((f) => f.selected).length}/
+                                {spreadsheetPreview.fields.length})
+                              </span>
+                              {spreadsheetPreview.ignoredProtectedColumns.length > 0 && (
+                                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                  Colunas protegidas ignoradas: {spreadsheetPreview.ignoredProtectedColumns.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                            {!spreadsheetPreview.success && (
+                              <p className="text-xs text-rose-700">{spreadsheetPreview.error}</p>
+                            )}
+                            {spreadsheetPreview.success && spreadsheetPreview.fields.length > 0 && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {spreadsheetPreview.fields.map((f) => (
+                                  <label
+                                    key={f.field}
+                                    className="flex items-start gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs cursor-pointer"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={f.selected}
+                                      onChange={() =>
+                                        setSpreadsheetPreview((prev) =>
+                                          prev
+                                            ? {
+                                                ...prev,
+                                                fields: prev.fields.map((item) =>
+                                                  item.field === f.field
+                                                    ? { ...item, selected: !item.selected }
+                                                    : item,
+                                                ),
+                                              }
+                                            : prev,
+                                        )
+                                      }
+                                      className="mt-0.5"
+                                    />
+                                    <span className="min-w-0">
+                                      <strong className="block text-stone-800">{f.label}</strong>
+                                      <span className="block truncate text-stone-600">{f.value}</span>
+                                    </span>
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Grade padrão de arquivos (Logo, Capa, Galeria, Certificações, Vídeos, Dados, Não classificados, Incompatíveis) */}
                         {key !== 'services' && key !== 'benefits' && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1287,7 +1378,8 @@ export function SmartImportModal({
                   disabled={
                     executableMediaItems.length === 0 &&
                     executableServices.length === 0 &&
-                    executableBenefits.length === 0
+                    executableBenefits.length === 0 &&
+                    Object.keys(executableDetailsFields).length === 0
                   }
                   onClick={() => void runImportExecution(executableMediaItems)}
                   className="rounded-xl bg-[#4B161B] hover:bg-[#301015] px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"

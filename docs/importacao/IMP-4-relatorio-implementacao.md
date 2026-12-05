@@ -25,3 +25,4 @@
 - `pnpm --filter web typecheck` (`tsc --noEmit`): **0 erros**
 - `eslint src/lib/import src/app/actions/smart-import.ts src/components/admin/import`: **0 erros e 0 avisos**
 - `vitest run test/smart-import-imp1.test.tsx test/smart-import-imp2.test.tsx test/smart-import-imp3.test.tsx test/smart-import-imp4.test.tsx test/business-certifications.test.tsx`: **5 arquivos, 25/25 testes aprovados**
+

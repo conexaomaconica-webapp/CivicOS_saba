@@ -8,6 +8,10 @@ import {
   importSingleBenefitItem,
   importSingleServiceItem,
 } from '@/lib/import/smart-import-catalog-service';
+import {
+  importBusinessDetailsFromSheet,
+  type ImportBusinessDetailsResponse,
+} from '@/lib/import/smart-import-details-service';
 
 export async function importAdminMediaItemAction(
   formData: FormData,
@@ -25,4 +29,11 @@ export async function importAdminBenefitItemAction(
   formData: FormData,
 ): Promise<ImportMediaItemResponse> {
   return importSingleBenefitItem(formData);
+}
+
+export async function importAdminBusinessDetailsFromSheetAction(input: {
+  businessId: string;
+  fields: Record<string, unknown>;
+}): Promise<ImportBusinessDetailsResponse> {
+  return importBusinessDetailsFromSheet(input);
 }

@@ -23,4 +23,9 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Solução escolhida:** Reutilizar `manageAdminServiceAction` (`name`) e `manageAdminBenefitAction` (`title`), forçando `is_active: false` (rascunho) quando o benefício não tem descrição nem `discount_percentage` > 0, ou quando o administrador não marca "Publicar imediatamente".
 - **Justificativa:** Evita publicação acidental de benefícios vazios na vitrine pública e preserva 100% das regras comerciais e cotas de `plan_entitlements`.
 
+## DT-04 — Mitigação de Segurança e Allowlist na Leitura de Planilha Excel (IMP-5)
+- **Problema:** A dependência `xlsx@0.18.5` possui alertas conhecidos de parsing em arquivos não confiáveis, e planilhas externas podem conter colunas sensíveis (`plan_tier`, `tenant_id`, `publication_status`) ou células vazias.
+- **Solução escolhida:** Restringir tamanho (`<= 1 MB`), linhas (`sheetRows: 50`), desabilitar fórmulas/HTML (`cellFormula: false`, `cellHTML: false`), aplicar allowlist estrita tanto no parser quanto no servidor (`sanitizeBusinessDetailsPayload`) e ignorar células vazias para nunca apagar dados já preenchidos.
+
+
 
