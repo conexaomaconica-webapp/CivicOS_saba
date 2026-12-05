@@ -3,8 +3,20 @@
 - **Data:** 2026-12-05
 - **Branch Exclusiva:** `feature/advertiser-smart-import` (worktree `F:/projetos/saas-platform-smart-import`)
 - **Estado Inicial / Atual da `main` e `origin/main`:** `e4aaa9a` (sem commits concorrentes)
-- **Checkpoint Remoto Enviado:** `origin/feature/advertiser-smart-import` (`2c46771` + commit documental)
+- **Checkpoint Remoto Enviado:** `origin/feature/advertiser-smart-import` (`2c46771` -> `df72dd6` -> correção CI lint incremental)
 - **URL para Abertura do Pull Request:** https://github.com/conexaomaconica-webapp/CivicOS_saba/pull/new/feature/advertiser-smart-import
+
+---
+
+## 0. Correção de Falha do CI Remoto (`Lint Incremental`)
+
+- **Causa raiz (falha em 28s):** O script `pnpm lint` (`scripts/lint-incremental.mjs`) executa ESLint estrito sobre **todos os arquivos alterados em relação a `origin/main` (`e4aaa9a`)**. A edição anterior em `apps/web/src/app/admin/empresas/[id]/company-360-client.tsx` (7.052 linhas) expôs 112 erros legados preexistentes nesse arquivo, além de 2 variáveis `_err` não utilizadas em `apps/web/src/app/admin/empresas/[id]/page.tsx`.
+- **Correção aplicada (sem relaxar nenhum gate):**
+  - Restaurado `apps/web/src/app/admin/empresas/[id]/company-360-client.tsx` exatamente ao estado de `origin/main` (`diff = 0`, preservação absoluta do cadastro manual).
+  - Extraído o ponto de entrada para [SmartImportEntryBar.tsx](file:///F:/projetos/saas-platform-smart-import/apps/web/src/components/admin/import/SmartImportEntryBar.tsx), renderizado em [page.tsx](file:///F:/projetos/saas-platform-smart-import/apps/web/src/app/admin/empresas/%5Bid%5D/page.tsx) apenas quando `smartImportEnabled = true`.
+  - Removidos os 2 `_err` não utilizados em `page.tsx`.
+- **Resultado local após correção:** `pnpm lint` (`lint-incremental.mjs` nos 25 arquivos modificados) **aprovado com 0 erros e 0 warnings**; `pnpm typecheck` **16/16 tasks aprovadas**.
+- **Nota sobre `pnpm test` completo do monorepo:** todas as 8 suítes do importador/certificações e todas as 18 suítes Mobile passaram; 18 suítes pré-existentes não relacionadas em `@saas/web` (ex.: `public-shell-architecture.test.ts`, `update-password-page.test.tsx`) já falham no baseline `e4aaa9a`.
 
 ---
 
@@ -51,3 +63,4 @@
 
 - **Rollback operacional:** reverter na Vercel para o deployment anterior seguro (efeito imediato). **Não** executar rollback automático das migrations `271`, `272` ou `273`.
 - **Recomendação para RELEASE-2 (Piloto Controlado):** **GO condicional** após conclusão dos smoke tests pós-deploy (item 3), com `ADVERTISER_SMART_IMPORT_ENABLED=true`, `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false`, e `ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS` / `ADVERTISER_SMART_IMPORT_PILOT_USER_IDS` preenchidos com 1 anunciante e 1 administrador expressamente autorizados.
+

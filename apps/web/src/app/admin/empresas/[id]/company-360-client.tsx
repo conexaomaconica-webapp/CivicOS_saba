@@ -42,7 +42,6 @@ import {
   Pipette,
   Copy,
   Rocket,
-  FolderUp,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -105,12 +104,10 @@ import {
   validateBusinessPublicationGate,
 } from '@/lib/admin/admin-commercial-dossier-readiness';
 import { formatDateBR, formatDateTimeBR } from '@/lib/format/datetime-br';
-import { SmartImportModal } from '@/components/admin/import/SmartImportModal';
+
 
 interface Props {
   initialData: AdminBusiness360DTO;
-  smartImportEnabled?: boolean;
-  smartImportExcelEnabled?: boolean;
 }
 
 
@@ -137,14 +134,9 @@ function CoverPreviewFrame({ label, aspect, className = '', url, zoom, offsetY, 
   );
 }
 
-export default function Company360Client({
-  initialData,
-  smartImportEnabled = false,
-  smartImportExcelEnabled = false,
-}: Props) {
+export default function Company360Client({ initialData }: Props) {
   const router = useRouter();
   const [data, setData] = useState<AdminBusiness360DTO>(initialData);
-  const [smartImportOpen, setSmartImportOpen] = useState(false);
 
   useEffect(() => {
     setData(initialData);
@@ -2188,48 +2180,8 @@ export default function Company360Client({
             {copiedPreviewLink ? <Check className="w-4 h-4 text-emerald-200 stroke-[3]" /> : <Copy className="w-4 h-4 text-[#C9A227]" />}
             <span>{copiedPreviewLink ? 'Copiado!' : 'Copiar Link de Aprovação'}</span>
           </button>
-          {smartImportEnabled && (
-            <button
-              type="button"
-              onClick={() => setSmartImportOpen(true)}
-              className="px-3.5 py-2 font-bold text-xs rounded-xl border border-[#C9A227]/60 bg-[#4B161B] hover:bg-[#301015] text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <FolderUp className="w-4 h-4 text-[#C9A227]" />
-              <span>Importação inteligente</span>
-            </button>
-          )}
         </div>
       </div>
-
-      {smartImportEnabled && (
-        <SmartImportModal
-          isOpen={smartImportOpen}
-          onClose={() => setSmartImportOpen(false)}
-          businessId={data.business.id}
-          businessName={data.business.name}
-          excelEnabled={smartImportExcelEnabled}
-          onImportCompleted={() => router.refresh()}
-          existingContext={{
-            businessId: data.business.id,
-            businessName: data.business.name,
-            planCode: data.business.plan_code || 'esquadro',
-            hasLogo: Boolean(data.business.logo_url),
-            existingLogoUrl: data.business.logo_url || null,
-            hasCover: Boolean(data.cover_item?.url),
-            existingCoverUrl: data.cover_item?.url || null,
-            galleryCount: data.gallery_items.length,
-            galleryLimit: data.subscription.entitlements.gallery_limit,
-            servicesCount: data.services_items.length,
-            servicesLimit: data.subscription.entitlements.services_limit,
-            benefitsCount: data.benefits_items.length,
-            benefitsLimit: data.subscription.entitlements.benefits_limit,
-            certificationsEnabled: data.certifications_enabled,
-            certificationsCount: (data.certifications_items || []).length,
-            certificationsLimit: data.certifications_enabled ? 3 : 0,
-            hasVideo: Boolean(data.business_video?.url),
-          }}
-        />
-      )}
 
       {message && (
         <div

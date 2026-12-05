@@ -2,6 +2,7 @@ import React from 'react';
 import { notFound } from 'next/navigation';
 import { getAdminBusiness360Action } from '@/lib/admin/admin-businesses-service';
 import { getAdminBusinessSeoAction } from '@/app/actions/admin-business-seo';
+import { SmartImportEntryBar } from '@/components/admin/import/SmartImportEntryBar';
 import {
   isAdvertiserSmartImportEnabled,
   isAdvertiserSmartImportExcelEnabled,
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: AdminEmpresa360PageProps) {
     const dto = await getAdminBusiness360Action(id);
     if (!dto) return { title: 'Empresa não encontrada · Admin CM' };
     return { title: `Prontuário 360º: ${dto.business.name} · Conexão Maçônica Admin` };
-  } catch (_err) {
+  } catch {
     return { title: 'Prontuário 360º · Conexão Maçônica Admin' };
   }
 }
@@ -40,11 +41,33 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
     const smartImportExcelEnabled = isAdvertiserSmartImportExcelEnabled();
     return (
       <>
-        <Company360Client
-          initialData={dto}
-          smartImportEnabled={smartImportEnabled}
-          smartImportExcelEnabled={smartImportExcelEnabled}
-        />
+        {smartImportEnabled ? (
+          <SmartImportEntryBar
+            businessId={dto.business.id}
+            businessName={dto.business.name}
+            excelEnabled={smartImportExcelEnabled}
+            existingContext={{
+              businessId: dto.business.id,
+              businessName: dto.business.name,
+              planCode: dto.business.plan_code || 'esquadro',
+              hasLogo: Boolean(dto.business.logo_url),
+              existingLogoUrl: dto.business.logo_url || null,
+              hasCover: Boolean(dto.cover_item?.url),
+              existingCoverUrl: dto.cover_item?.url || null,
+              galleryCount: dto.gallery_items.length,
+              galleryLimit: dto.subscription.entitlements.gallery_limit,
+              servicesCount: dto.services_items.length,
+              servicesLimit: dto.subscription.entitlements.services_limit,
+              benefitsCount: dto.benefits_items.length,
+              benefitsLimit: dto.subscription.entitlements.benefits_limit,
+              certificationsEnabled: dto.certifications_enabled,
+              certificationsCount: (dto.certifications_items || []).length,
+              certificationsLimit: dto.certifications_enabled ? 3 : 0,
+              hasVideo: Boolean(dto.business_video?.url),
+            }}
+          />
+        ) : null}
+        <Company360Client initialData={dto} />
         {seo ? (
           <div className="px-4 pb-10">
             <BusinessSeoPanel data={seo} />
@@ -52,7 +75,7 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
         ) : null}
       </>
     );
-  } catch (_err) {
+  } catch {
     notFound();
   }
 }
