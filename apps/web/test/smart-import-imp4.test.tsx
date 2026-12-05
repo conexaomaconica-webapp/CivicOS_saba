@@ -55,11 +55,22 @@ describe('IMP-4 — Importação de Serviços e Benefícios', () => {
       existingCoverUrl: null,
     });
 
-    vi.spyOn(serverValidation, 'getSmartImportAdminClient').mockReturnValueOnce({
-      from: () => ({
+    vi.spyOn(serverValidation, 'getSmartImportAdminClient').mockReturnValue({
+      from: (table: string) => ({
         select: () => ({
           eq: () => ({
-            eq: async () => ({ data: [{ id: 's-1', name: 'Assessoria Contábil' }] }),
+            eq: (
+              table === 'business_import_operations'
+                ? () => ({
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: null,
+                        error: { message: 'business_import_operations does not exist' },
+                      }),
+                    }),
+                  })
+                : async () => ({ data: [{ id: 's-1', name: 'Assessoria Contábil' }] })
+            ),
           }),
         }),
       }),
@@ -91,11 +102,22 @@ describe('IMP-4 — Importação de Serviços e Benefícios', () => {
       existingCoverUrl: null,
     });
 
-    vi.spyOn(serverValidation, 'getSmartImportAdminClient').mockReturnValueOnce({
-      from: () => ({
+    vi.spyOn(serverValidation, 'getSmartImportAdminClient').mockReturnValue({
+      from: (table: string) => ({
         select: () => ({
           eq: () => ({
-            eq: async () => ({ data: [] }),
+            eq: (
+              table === 'business_import_operations'
+                ? () => ({
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: null,
+                        error: { message: 'business_import_operations does not exist' },
+                      }),
+                    }),
+                  })
+                : async () => ({ data: [] })
+            ),
           }),
         }),
       }),

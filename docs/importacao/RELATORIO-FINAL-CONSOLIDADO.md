@@ -22,7 +22,8 @@
 | IMP-5 | Importação de Dados Cadastrais e SEO via Excel (`xlsx`) com allowlist | `496ee40` | [IMP-5-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-5-relatorio-implementacao.md) |
 | IMP-6 | Atualização controlada, comparativo, histórico e migration candidata `271` | `2935035` | [IMP-6-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-6-relatorio-implementacao.md) |
 | IMP-7 | Homologação completa (`typecheck`, `eslint`, `vitest`, `next build`, `mobile`) | Local | [IMP-7-relatorio-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-7-relatorio-homologacao.md) |
-| IMP-8 | Checklist de pré-publicação, plano de rollout e rollback | Local | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) |
+| IMP-8 | Checklist de pré-publicação, plano de rollout e rollback | `b698bae` | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) |
+| IMP-9 | Gate final de segurança, integridade, PGlite e parser OOXML | Local | [IMP-9-gate-final-seguranca-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9-gate-final-seguranca-homologacao.md) |
 
 ---
 
@@ -54,3 +55,4 @@
 - `pnpm --filter mobile typecheck`: **0 erros**
 - `pnpm --filter mobile test`: **18 arquivos, 83/83 testes aprovados**
 - `pnpm --filter web build`: **Compilação de produção concluída com êxito (exit 0)**
+

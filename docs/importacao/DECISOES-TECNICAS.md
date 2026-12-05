@@ -31,6 +31,15 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Problema:** O ambiente de produção não pode receber migrations antes da aprovação final, mas o fluxo de importação já precisa registrar histórico quando a tabela `business_import_jobs` existir.
 - **Solução escolhida:** Criar a migration candidata `271_business_import_jobs.sql` (com rollback em `rollbacks/271_business_import_jobs.rollback.sql`) e tratar erros de tabela ausente (`42P01` / schema cache) de forma graciosa em `smart-import-history-service.ts`, preservando o sucesso da importação.
 
+## DT-06 — Substituição de `xlsx@0.18.5` por Leitor/Gerador OOXML + CSV Nativo (IMP-9)
+- **Problema:** `xlsx@0.18.5` possui CVEs conhecidos (`CVE-2023-30533` e `CVE-2024-22363`) sem correção no registro público npm.
+- **Solução escolhida:** Remover `xlsx` do módulo de importação inteligente e implementar leitor/gerador OOXML + CSV nativo com limites rígidos contra ZIP bomb, bloqueio de macros/XXE/fórmulas e feature flag independente `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED`, mantendo `/admin/lojas/importar` intacto sem regressão.
+
+## DT-07 — Locks Transacionais Atômicos e Idempotência Persistente (`272`, IMP-9)
+- **Problema:** Validações de cota em memória antes do insert permitem ultrapassagem sob concorrência; histórico pós-lote não garante idempotência.
+- **Solução escolhida:** Migration aditiva `272_smart_import_concurrency_idempotency.sql` com `enforce_business_quota_atomic()` (`pg_advisory_xact_lock`), `business_import_operations` (`UNIQUE(tenant_id, business_id, idempotency_key)`), RLS com escopo de tenant (`has_smart_import_admin_access`) e limpeza compensatória exclusiva de objetos Storage recém-criados em caso de falha de persistência.
+
+
 
 
 

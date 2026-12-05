@@ -16,6 +16,7 @@
 | IMP-6 | Atualização controlada, idempotência e histórico | Concluída | `2935035` / [IMP-6-relatorio-implementacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-6-relatorio-implementacao.md) |
 | IMP-7 | Homologação completa | Concluída | [IMP-7-relatorio-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-7-relatorio-homologacao.md) |
 | IMP-8 | Preparação para publicação e relatório consolidado | Concluída | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) · [RELATORIO-FINAL-CONSOLIDADO.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/RELATORIO-FINAL-CONSOLIDADO.md) |
+| IMP-9 | Gate final de segurança, integridade e homologação | Concluída | [IMP-9-gate-final-seguranca-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9-gate-final-seguranca-homologacao.md) |
 
 **Produção:** **NO-GO** (nenhum merge, push, deploy ou migration remota executado).
 

@@ -9,6 +9,17 @@ export function isAdvertiserSmartImportEnabled(): boolean {
   return process.env.ADVERTISER_SMART_IMPORT_ENABLED?.trim().toLowerCase() === 'true';
 }
 
+/**
+ * Feature flag específica para leitura/importação de planilhas cadastrais (Excel/CSV).
+ * Permite desativar isoladamente a importação de planilhas sem afetar mídias/serviços/benefícios.
+ */
+export function isAdvertiserSmartImportExcelEnabled(): boolean {
+  return (
+    isAdvertiserSmartImportEnabled() &&
+    process.env.ADVERTISER_SMART_IMPORT_EXCEL_ENABLED?.trim().toLowerCase() === 'true'
+  );
+}
+
 export const SMART_IMPORT_TEMPLATE_ROOT = 'Empresa Anunciante';
 
 export const SMART_IMPORT_TEMPLATE_FOLDERS: readonly string[] = [

@@ -110,6 +110,7 @@ import { SmartImportModal } from '@/components/admin/import/SmartImportModal';
 interface Props {
   initialData: AdminBusiness360DTO;
   smartImportEnabled?: boolean;
+  smartImportExcelEnabled?: boolean;
 }
 
 
@@ -136,7 +137,11 @@ function CoverPreviewFrame({ label, aspect, className = '', url, zoom, offsetY, 
   );
 }
 
-export default function Company360Client({ initialData, smartImportEnabled = false }: Props) {
+export default function Company360Client({
+  initialData,
+  smartImportEnabled = false,
+  smartImportExcelEnabled = false,
+}: Props) {
   const router = useRouter();
   const [data, setData] = useState<AdminBusiness360DTO>(initialData);
   const [smartImportOpen, setSmartImportOpen] = useState(false);
@@ -2202,6 +2207,7 @@ export default function Company360Client({ initialData, smartImportEnabled = fal
           onClose={() => setSmartImportOpen(false)}
           businessId={data.business.id}
           businessName={data.business.name}
+          excelEnabled={smartImportExcelEnabled}
           onImportCompleted={() => router.refresh()}
           existingContext={{
             businessId: data.business.id,

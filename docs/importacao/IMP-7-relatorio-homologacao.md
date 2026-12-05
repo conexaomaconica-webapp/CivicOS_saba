@@ -24,3 +24,4 @@
 - **Segurança multi-tenant & RLS:** todas as Server Actions verificam `assertPlatformAdminAccess()`, escopo `tenant_id` + `business_id` e cota via `plan_entitlements`. A migration candidata `271_business_import_jobs.sql` possui RLS habilitado restrito a `public.has_platform_admin_access()`.
 - **Proteção Excel (IMP-5):** limite de 1 MB, máximo de 50 linhas, `cellFormula: false`, `cellHTML: false`, allowlist estrita no cliente e servidor, bloqueio de campos sensíveis (`plan_tier`, `tenant_id`, `publication_status`, `is_active`) e preservação de campos existentes diante de células vazias.
 - **Benefícios (IMP-4):** benefícios sem descrição e sem desconto permanecem automaticamente em rascunho (`is_active: false`).
+

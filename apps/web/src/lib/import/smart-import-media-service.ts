@@ -4,6 +4,12 @@ import {
   uploadAdminBusinessCertificationAction,
 } from '@/lib/admin/admin-businesses-service';
 import {
+  buildContentOperationKey,
+  claimSmartImportOperation,
+  cleanupNewlyUploadedStorageObject,
+  finishSmartImportOperation,
+} from './smart-import-idempotency';
+import {
   validateUploadedImageOnServer,
   verifySmartImportBusinessContext,
 } from './smart-import-server-validation';
@@ -62,9 +68,52 @@ export async function importSingleMediaItem(
   try {
     const ctx = await verifySmartImportBusinessContext(businessId);
     const { sha256 } = await validateUploadedImageOnServer(file, category);
+    const opType: 'create' | 'replace' =
+      (category === 'logo' || category === 'cover') && confirmReplace ? 'replace' : 'create';
+    const idempotencyKey = buildContentOperationKey([
+      ctx.tenantId,
+      ctx.businessId,
+      category,
+      opType,
+      sha256,
+    ]);
+
+    const claim = await claimSmartImportOperation({
+      tenantId: ctx.tenantId,
+      businessId: ctx.businessId,
+      idempotencyKey,
+      category,
+      operationType: opType,
+      contentSha256: sha256,
+    });
+    if (claim.state === 'already_imported') {
+      return {
+        success: true,
+        status: 'skipped',
+        category,
+        sha256,
+        url: claim.resultUrl ?? undefined,
+        deduplicated: true,
+        message: claim.message,
+      };
+    }
+    if (claim.state === 'in_flight') {
+      return {
+        success: false,
+        status: 'skipped',
+        category,
+        sha256,
+        message: claim.message,
+      };
+    }
+    const operationId = claim.state === 'claimed' ? claim.operationId : null;
 
     if (category === 'logo') {
       if (ctx.hasLogo && !confirmReplace) {
+        await finishSmartImportOperation(operationId, {
+          status: 'skipped',
+          message: 'Logomarca atual preservada (substituição não autorizada).',
+        });
         return {
           success: true,
           status: 'skipped',
@@ -79,6 +128,10 @@ export async function importSingleMediaItem(
       uploadFd.append('file', file);
       const upRes = await uploadAdminBusinessAssetAction(uploadFd);
       if (!upRes.success || !upRes.url) {
+        await finishSmartImportOperation(operationId, {
+          status: 'failed',
+          message: upRes.error || 'Falha no upload da logomarca.',
+        });
         return {
           success: false,
           status: 'failed',
@@ -91,26 +144,44 @@ export async function importSingleMediaItem(
         url: upRes.url,
       });
       if (!saveRes.success) {
+        const cleanup = await cleanupNewlyUploadedStorageObject(upRes.url);
+        const msg = cleanup.cleaned
+          ? `${saveRes.error || 'Falha ao vincular logomarca.'} (Objeto temporário removido do Storage.)`
+          : `${saveRes.error || 'Falha ao vincular logomarca.'} (Atenção: limpeza compensatória pendente: ${cleanup.error || 'verificar Storage'})`;
+        await finishSmartImportOperation(operationId, {
+          status: cleanup.cleaned ? 'failed' : 'indeterminate',
+          message: msg,
+        });
         return {
           success: false,
           status: 'failed',
           category,
           sha256,
-          message: saveRes.error || 'Upload concluído, mas falhou ao vincular a logomarca à empresa.',
+          message: msg,
         };
       }
+      const okMsg = ctx.hasLogo ? 'Logomarca substituída com sucesso.' : 'Logomarca importada com sucesso.';
+      await finishSmartImportOperation(operationId, {
+        status: 'imported',
+        resultUrl: upRes.url,
+        message: okMsg,
+      });
       return {
         success: true,
         status: 'imported',
         category,
         sha256,
         url: upRes.url,
-        message: ctx.hasLogo ? 'Logomarca substituída com sucesso.' : 'Logomarca importada com sucesso.',
+        message: okMsg,
       };
     }
 
     if (category === 'cover') {
       if (ctx.hasCover && !confirmReplace) {
+        await finishSmartImportOperation(operationId, {
+          status: 'skipped',
+          message: 'Capa atual preservada (substituição não autorizada).',
+        });
         return {
           success: true,
           status: 'skipped',
@@ -125,6 +196,10 @@ export async function importSingleMediaItem(
       uploadFd.append('file', file);
       const upRes = await uploadAdminBusinessAssetAction(uploadFd);
       if (!upRes.success || !upRes.url) {
+        await finishSmartImportOperation(operationId, {
+          status: 'failed',
+          message: upRes.error || 'Falha no upload da capa.',
+        });
         return {
           success: false,
           status: 'failed',
@@ -137,32 +212,48 @@ export async function importSingleMediaItem(
         url: upRes.url,
       });
       if (!saveRes.success) {
+        const cleanup = await cleanupNewlyUploadedStorageObject(upRes.url);
+        const msg = cleanup.cleaned
+          ? `${saveRes.error || 'Falha ao vincular capa.'} (Objeto temporário removido do Storage.)`
+          : `${saveRes.error || 'Falha ao vincular capa.'} (Atenção: limpeza compensatória pendente: ${cleanup.error || 'verificar Storage'})`;
+        await finishSmartImportOperation(operationId, {
+          status: cleanup.cleaned ? 'failed' : 'indeterminate',
+          message: msg,
+        });
         return {
           success: false,
           status: 'failed',
           category,
           sha256,
-          message: saveRes.error || 'Upload concluído, mas falhou ao vincular a capa à empresa.',
+          message: msg,
         };
       }
+      const okMsg = ctx.hasCover ? 'Capa substituída com sucesso.' : 'Capa importada com sucesso.';
+      await finishSmartImportOperation(operationId, {
+        status: 'imported',
+        resultUrl: upRes.url,
+        message: okMsg,
+      });
       return {
         success: true,
         status: 'imported',
         category,
         sha256,
         url: upRes.url,
-        message: ctx.hasCover ? 'Capa substituída com sucesso.' : 'Capa importada com sucesso.',
+        message: okMsg,
       };
     }
 
     if (category === 'gallery') {
       if (ctx.galleryCount >= ctx.galleryLimit) {
+        const qMsg = `Cota da galeria atingida no servidor (${ctx.galleryCount}/${ctx.galleryLimit}).`;
+        await finishSmartImportOperation(operationId, { status: 'skipped', message: qMsg });
         return {
           success: false,
           status: 'skipped',
           category,
           sha256,
-          message: `Cota da galeria atingida no servidor (${ctx.galleryCount}/${ctx.galleryLimit}).`,
+          message: qMsg,
         };
       }
       const uploadFd = new FormData();
@@ -172,6 +263,10 @@ export async function importSingleMediaItem(
       uploadFd.append('file', file);
       const upRes = await uploadAdminBusinessAssetAction(uploadFd);
       if (!upRes.success || !upRes.url) {
+        await finishSmartImportOperation(operationId, {
+          status: 'failed',
+          message: upRes.error || 'Falha ao importar imagem da galeria.',
+        });
         return {
           success: false,
           status: 'failed',
@@ -180,6 +275,11 @@ export async function importSingleMediaItem(
           message: upRes.error || 'Falha ao importar imagem da galeria.',
         };
       }
+      await finishSmartImportOperation(operationId, {
+        status: 'imported',
+        resultUrl: upRes.url,
+        message: 'Imagem adicionada à galeria.',
+      });
       return {
         success: true,
         status: 'imported',
@@ -192,12 +292,14 @@ export async function importSingleMediaItem(
 
     // certifications
     if (!ctx.certificationsAllowed) {
+      const cMsg = 'Certificações de mercado estão disponíveis apenas no Plano Acácia.';
+      await finishSmartImportOperation(operationId, { status: 'skipped', message: cMsg });
       return {
         success: false,
         status: 'skipped',
         category,
         sha256,
-        message: 'Certificações de mercado estão disponíveis apenas no Plano Acácia.',
+        message: cMsg,
       };
     }
 
@@ -207,6 +309,10 @@ export async function importSingleMediaItem(
     certFd.append('zoom', zoomRaw);
     const certRes = await uploadAdminBusinessCertificationAction(certFd);
     if (!certRes.success) {
+      await finishSmartImportOperation(operationId, {
+        status: 'failed',
+        message: certRes.error || 'Falha ao importar certificação.',
+      });
       return {
         success: false,
         status: 'failed',
@@ -215,6 +321,14 @@ export async function importSingleMediaItem(
         message: certRes.error || 'Falha ao importar certificação.',
       };
     }
+    const certMsg = certRes.deduplicated
+      ? 'Certificação já cadastrada (mantida sem duplicidade).'
+      : 'Certificação importada com sucesso.';
+    await finishSmartImportOperation(operationId, {
+      status: certRes.deduplicated ? 'skipped' : 'imported',
+      resultUrl: certRes.item?.url ?? null,
+      message: certMsg,
+    });
     return {
       success: true,
       status: certRes.deduplicated ? 'skipped' : 'imported',
@@ -222,9 +336,7 @@ export async function importSingleMediaItem(
       sha256,
       url: certRes.item?.url,
       deduplicated: certRes.deduplicated,
-      message: certRes.deduplicated
-        ? 'Certificação já cadastrada (mantida sem duplicidade).'
-        : 'Certificação importada com sucesso.',
+      message: certMsg,
     };
   } catch (error) {
     return {

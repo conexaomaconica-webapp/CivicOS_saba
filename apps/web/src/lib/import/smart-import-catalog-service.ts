@@ -5,6 +5,12 @@ import {
 } from '@/lib/admin/admin-businesses-service';
 import { normalizeFolderToken } from './folder-classifier';
 import {
+  buildContentOperationKey,
+  claimSmartImportOperation,
+  cleanupNewlyUploadedStorageObject,
+  finishSmartImportOperation,
+} from './smart-import-idempotency';
+import {
   getSmartImportAdminClient,
   validateUploadedImageOnServer,
   verifySmartImportBusinessContext,
@@ -60,6 +66,40 @@ export async function importSingleServiceItem(
       };
     }
 
+    const opKey = buildContentOperationKey([
+      ctx.tenantId,
+      ctx.businessId,
+      'services',
+      normalizeFolderToken(title),
+      description,
+    ]);
+    const claim = await claimSmartImportOperation({
+      tenantId: ctx.tenantId,
+      businessId: ctx.businessId,
+      idempotencyKey: opKey,
+      category: 'services',
+      operationType: 'create',
+    });
+    if (claim.state === 'already_imported') {
+      return {
+        success: true,
+        status: 'skipped',
+        category: 'services',
+        url: claim.resultUrl ?? undefined,
+        deduplicated: true,
+        message: claim.message,
+      };
+    }
+    if (claim.state === 'in_flight') {
+      return {
+        success: false,
+        status: 'skipped',
+        category: 'services',
+        message: claim.message,
+      };
+    }
+    const operationId = claim.state === 'claimed' ? claim.operationId : null;
+
     const db = getSmartImportAdminClient() as unknown as UntypedCatalogQuery;
     const { data: existingRows } = await db
       .from('business_services')
@@ -72,12 +112,14 @@ export async function importSingleServiceItem(
       (r) => normalizeFolderToken(r.name || r.title || '') === targetNorm,
     );
     if (duplicate) {
+      const dupMsg = `Serviço "${title}" já cadastrado (mantido sem duplicidade).`;
+      await finishSmartImportOperation(operationId, { status: 'skipped', message: dupMsg });
       return {
         success: true,
         status: 'skipped',
         category: 'services',
         deduplicated: true,
-        message: `Serviço "${title}" já cadastrado (mantido sem duplicidade).`,
+        message: dupMsg,
       };
     }
 
@@ -89,6 +131,10 @@ export async function importSingleServiceItem(
       imgFd.append('file', file);
       const upRes = await uploadAdminServiceImageAction(imgFd);
       if (!upRes.success || !upRes.url) {
+        await finishSmartImportOperation(operationId, {
+          status: 'failed',
+          message: upRes.error || 'Falha no upload da imagem do serviço.',
+        });
         return {
           success: false,
           status: 'failed',
@@ -107,6 +153,13 @@ export async function importSingleServiceItem(
     });
 
     if (!createRes.success) {
+      if (imageUrl) {
+        await cleanupNewlyUploadedStorageObject(imageUrl);
+      }
+      await finishSmartImportOperation(operationId, {
+        status: 'failed',
+        message: createRes.error || 'Falha ao cadastrar serviço.',
+      });
       return {
         success: false,
         status: 'failed',
@@ -115,12 +168,18 @@ export async function importSingleServiceItem(
       };
     }
 
+    const okMsg = `Serviço "${title}" cadastrado com sucesso.`;
+    await finishSmartImportOperation(operationId, {
+      status: 'imported',
+      resultUrl: imageUrl ?? null,
+      message: okMsg,
+    });
     return {
       success: true,
       status: 'imported',
       category: 'services',
       url: imageUrl,
-      message: `Serviço "${title}" cadastrado com sucesso.`,
+      message: okMsg,
     };
   } catch (err) {
     return {
@@ -172,6 +231,41 @@ export async function importSingleBenefitItem(
       };
     }
 
+    const opKey = buildContentOperationKey([
+      ctx.tenantId,
+      ctx.businessId,
+      'benefits',
+      normalizeFolderToken(title),
+      description,
+      discountPercentage,
+      externalUrl,
+    ]);
+    const claim = await claimSmartImportOperation({
+      tenantId: ctx.tenantId,
+      businessId: ctx.businessId,
+      idempotencyKey: opKey,
+      category: 'benefits',
+      operationType: 'create',
+    });
+    if (claim.state === 'already_imported') {
+      return {
+        success: true,
+        status: 'skipped',
+        category: 'benefits',
+        deduplicated: true,
+        message: claim.message,
+      };
+    }
+    if (claim.state === 'in_flight') {
+      return {
+        success: false,
+        status: 'skipped',
+        category: 'benefits',
+        message: claim.message,
+      };
+    }
+    const operationId = claim.state === 'claimed' ? claim.operationId : null;
+
     const db = getSmartImportAdminClient() as unknown as UntypedCatalogQuery;
     const { data: existingRows } = await db
       .from('business_benefits')
@@ -184,17 +278,22 @@ export async function importSingleBenefitItem(
       (r) => normalizeFolderToken(r.title || '') === targetNorm,
     );
     if (duplicate) {
+      const dupMsg = `Benefício "${title}" já cadastrado (mantido sem duplicidade).`;
+      await finishSmartImportOperation(operationId, { status: 'skipped', message: dupMsg });
       return {
         success: true,
         status: 'skipped',
         category: 'benefits',
         deduplicated: true,
-        message: `Benefício "${title}" já cadastrado (mantido sem duplicidade).`,
+        message: dupMsg,
       };
     }
 
-    // Não publica automaticamente se não houver descrição nem desconto preenchido
-    const canPublish = publishNow && (Boolean(description) || discountPercentage !== null);
+    // IMP-9 §8: só publica com autorização explícita + condições/regras mínimas (>=10 chars) + desconto > 0 ou link válido
+    const hasValidRules = description.trim().length >= 10;
+    const hasOfferOrLink =
+      (discountPercentage !== null && discountPercentage > 0) || Boolean(externalUrl);
+    const canPublish = publishNow && hasValidRules && hasOfferOrLink;
 
     const createRes = await manageAdminBenefitAction(ctx.businessId, 'create', {
       title,
@@ -205,6 +304,10 @@ export async function importSingleBenefitItem(
     });
 
     if (!createRes.success) {
+      await finishSmartImportOperation(operationId, {
+        status: 'failed',
+        message: createRes.error || 'Falha ao cadastrar benefício.',
+      });
       return {
         success: false,
         status: 'failed',
@@ -213,13 +316,15 @@ export async function importSingleBenefitItem(
       };
     }
 
+    const okMsg = canPublish
+      ? `Benefício "${title}" cadastrado e publicado.`
+      : `Benefício "${title}" cadastrado como rascunho para revisão final.`;
+    await finishSmartImportOperation(operationId, { status: 'imported', message: okMsg });
     return {
       success: true,
       status: 'imported',
       category: 'benefits',
-      message: canPublish
-        ? `Benefício "${title}" cadastrado e publicado.`
-        : `Benefício "${title}" cadastrado como rascunho para revisão final.`,
+      message: okMsg,
     };
   } catch (err) {
     return {

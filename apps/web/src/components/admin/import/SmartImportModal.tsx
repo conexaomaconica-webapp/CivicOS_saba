@@ -66,6 +66,8 @@ export interface SmartImportModalProps {
   businessId: string;
   businessName: string;
   existingContext?: ExistingBusinessContext;
+  /** Feature flag específica para importação via planilha Excel/CSV. */
+  excelEnabled?: boolean;
   /** Chamado após importação concluída para atualizar o Prontuário 360. */
   onImportCompleted?: () => void;
   /** Permite injetar estado de análise diretamente em testes/homologação visual. */
@@ -91,6 +93,7 @@ export function SmartImportModal({
   businessId,
   businessName,
   existingContext,
+  excelEnabled = true,
   onImportCompleted,
   initialAnalysisState = null,
 }: SmartImportModalProps) {
@@ -210,11 +213,12 @@ export function SmartImportModal({
       const sheetItem = result.items.find(
         (i) => i.category === 'data' && /\.(xlsx|xls|csv)$/i.test(i.name) && Boolean(i.fileRef),
       );
-      if (sheetItem?.fileRef) {
+      if (excelEnabled && sheetItem?.fileRef) {
         try {
           const buf = await sheetItem.fileRef.arrayBuffer();
+          const parsedSheet = await parseAdvertiserSpreadsheetBuffer(buf, sheetItem.fileRef.size);
           if (!controller.signal.aborted) {
-            setSpreadsheetPreview(parseAdvertiserSpreadsheetBuffer(buf, sheetItem.fileRef.size));
+            setSpreadsheetPreview(parsedSheet);
           }
         } catch {
           setSpreadsheetPreview(null);
@@ -1053,7 +1057,9 @@ export function SmartImportModal({
                                     <span>Pasta: {ben.folderName}</span>
                                   </label>
                                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
-                                    {ben.publishImmediately && (ben.description.trim() || (ben.discountPercentage ?? 0) > 0)
+                                    {ben.publishImmediately &&
+                                    ben.description.trim().length >= 10 &&
+                                    ((ben.discountPercentage ?? 0) > 0 || Boolean(ben.externalUrl?.trim()))
                                       ? 'Pronto para publicar'
                                       : 'Será salvo como rascunho'}
                                   </span>
@@ -1155,8 +1161,15 @@ export function SmartImportModal({
                           </div>
                         )}
 
+                        {/* Aviso caso Excel esteja desativado por feature flag */}
+                        {key === 'data' && !excelEnabled && (
+                          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                            Importação via planilha cadastral desativada por configuração (`ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false`). Mídias, serviços e benefícios continuam habilitados.
+                          </div>
+                        )}
+
                         {/* Prévia da planilha cadastral (IMP-5) */}
-                        {key === 'data' && spreadsheetPreview && (
+                        {key === 'data' && excelEnabled && spreadsheetPreview && (
                           <div className="mb-4 rounded-xl border border-stone-200 bg-stone-50/70 p-4 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-bold text-[#4B161B]">

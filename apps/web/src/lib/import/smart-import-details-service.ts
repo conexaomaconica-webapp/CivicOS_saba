@@ -3,6 +3,7 @@ import {
   updateAdminBusinessSeoAction,
 } from '@/app/actions/admin-business-seo';
 import { updateAdminBusinessDetailsAction } from '@/lib/admin/admin-businesses-service';
+import { isAdvertiserSmartImportExcelEnabled } from './smart-import-config';
 import {
   sanitizeBusinessDetailsPayload,
   type AllowedBusinessImportField,
@@ -13,6 +14,7 @@ export interface ImportBusinessDetailsResponse {
   success: boolean;
   status: 'imported' | 'skipped' | 'failed';
   updatedFields: AllowedBusinessImportField[];
+  partialSuccess?: boolean;
   message: string;
 }
 
@@ -20,6 +22,15 @@ export async function importBusinessDetailsFromSheet(input: {
   businessId: string;
   fields: Record<string, unknown>;
 }): Promise<ImportBusinessDetailsResponse> {
+  if (!isAdvertiserSmartImportExcelEnabled()) {
+    return {
+      success: false,
+      status: 'skipped',
+      updatedFields: [],
+      message: 'Importação de planilha cadastral desativada por feature flag (ADVERTISER_SMART_IMPORT_EXCEL_ENABLED).',
+    };
+  }
+
   try {
     const ctx = await verifySmartImportBusinessContext(input.businessId);
     const clean = sanitizeBusinessDetailsPayload(input.fields);
@@ -35,6 +46,8 @@ export async function importBusinessDetailsFromSheet(input: {
     }
 
     const { seo_title, seo_description, ...businessPatch } = clean;
+    const savedFields: AllowedBusinessImportField[] = [];
+
     if (Object.keys(businessPatch).length > 0) {
       const detailsRes = await updateAdminBusinessDetailsAction(ctx.businessId, businessPatch);
       if (!detailsRes.success) {
@@ -45,6 +58,7 @@ export async function importBusinessDetailsFromSheet(input: {
           message: detailsRes.error || 'Falha ao atualizar dados cadastrais.',
         };
       }
+      savedFields.push(...(Object.keys(businessPatch) as AllowedBusinessImportField[]));
     }
 
     if (seo_title !== undefined || seo_description !== undefined) {
@@ -59,17 +73,23 @@ export async function importBusinessDetailsFromSheet(input: {
         return {
           success: false,
           status: 'failed',
-          updatedFields: [],
-          message: seoRes.error || 'Falha ao atualizar campos de SEO.',
+          updatedFields: savedFields,
+          partialSuccess: savedFields.length > 0,
+          message:
+            savedFields.length > 0
+              ? `Dados cadastrais salvos (${savedFields.length} campo(s)), mas houve falha ao atualizar SEO: ${seoRes.error || 'erro desconhecido'}.`
+              : seoRes.error || 'Falha ao atualizar campos de SEO.',
         };
       }
+      if (seo_title !== undefined) savedFields.push('seo_title');
+      if (seo_description !== undefined) savedFields.push('seo_description');
     }
 
     return {
       success: true,
       status: 'imported',
-      updatedFields,
-      message: `${updatedFields.length} campo(s) cadastral(is) atualizado(s) com segurança.`,
+      updatedFields: savedFields,
+      message: `${savedFields.length} campo(s) cadastral(is) atualizado(s) com segurança.`,
     };
   } catch (err) {
     return {
