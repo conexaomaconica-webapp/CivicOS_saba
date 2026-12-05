@@ -5,6 +5,7 @@ import { getAdminBusinessSeoAction } from '@/app/actions/admin-business-seo';
 import {
   isAdvertiserSmartImportEnabled,
   isAdvertiserSmartImportExcelEnabled,
+  isSmartImportAllowedForPilot,
 } from '@/lib/import/smart-import-config';
 import Company360Client from './company-360-client';
 import BusinessSeoPanel from './seo-panel';
@@ -34,7 +35,8 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
       notFound();
     }
     const seo = await getAdminBusinessSeoAction(id);
-    const smartImportEnabled = isAdvertiserSmartImportEnabled();
+    const smartImportEnabled =
+      isAdvertiserSmartImportEnabled() && isSmartImportAllowedForPilot({ businessId: id });
     const smartImportExcelEnabled = isAdvertiserSmartImportExcelEnabled();
     return (
       <>

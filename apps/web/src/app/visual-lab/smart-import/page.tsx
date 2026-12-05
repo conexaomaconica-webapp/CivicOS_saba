@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default function SmartImportVisualLabPage() {
-  if (!isAdvertiserSmartImportEnabled()) {
+  if (process.env.NODE_ENV === 'production' || !isAdvertiserSmartImportEnabled()) {
     notFound();
   }
 

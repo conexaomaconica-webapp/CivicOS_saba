@@ -15,6 +15,8 @@ vi.mock('@/lib/admin/admin-auth-helper', () => ({
 import {
   SMART_IMPORT_TEMPLATE_FOLDERS,
   isAdvertiserSmartImportEnabled,
+  isAdvertiserSmartImportExcelEnabled,
+  isSmartImportAllowedForPilot,
 } from '@/lib/import/smart-import-config';
 import { buildAdvertiserImportTemplateZip } from '@/lib/import/zip-template';
 import { scanLocalFolderFiles } from '@/lib/import/local-folder-scanner';
@@ -199,6 +201,19 @@ describe('IMP-1 — Central de Importação Inteligente (feature flag, ZIP, scan
     // Cancelar fecha o modal
     fireEvent.click(screen.getByText('Cancelar'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('restringe piloto controlado no servidor por businessId e userId', () => {
+    process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS = 'biz-piloto-1, biz-piloto-2';
+    process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS = 'admin-piloto';
+    expect(isSmartImportAllowedForPilot({ businessId: 'biz-piloto-1', userId: 'admin-piloto' })).toBe(true);
+    expect(isSmartImportAllowedForPilot({ businessId: 'biz-outro', userId: 'admin-piloto' })).toBe(false);
+    expect(isSmartImportAllowedForPilot({ businessId: 'biz-piloto-1', userId: 'admin-outro' })).toBe(false);
+
+    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS;
+    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS;
+    expect(isSmartImportAllowedForPilot({ businessId: 'qualquer', userId: 'qualquer' })).toBe(true);
+    expect(isAdvertiserSmartImportExcelEnabled()).toBe(false);
   });
 });
 

@@ -17,8 +17,9 @@
 | IMP-7 | Homologação completa | Concluída | [IMP-7-relatorio-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-7-relatorio-homologacao.md) |
 | IMP-8 | Preparação para publicação e relatório consolidado | Concluída | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) · [RELATORIO-FINAL-CONSOLIDADO.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/RELATORIO-FINAL-CONSOLIDADO.md) |
 | IMP-9 | Gate final de segurança, integridade e homologação | Concluída | [IMP-9-gate-final-seguranca-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9-gate-final-seguranca-homologacao.md) |
-| IMP-9B | Revisão pós-migration 271/272 e migration corretiva 273 | Concluída | [IMP-9B-fechamento-homologacao-integrada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9B-fechamento-homologacao-integrada.md) |
+| IMP-9B | Revisão pós-migration 271/272 e migration corretiva 273 | Concluída | `70a8519` / [IMP-9B-fechamento-homologacao-integrada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9B-fechamento-homologacao-integrada.md) |
+| IMP-10 | Encerramento técnico e prontidão para publicação | Concluída | [IMP-10-prontidao-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-10-prontidao-publicacao.md) |
 
-**Migrations:** `271` e `272` informadas como aplicadas manualmente pelo responsável; `273` (corretiva aditiva) criada e validada localmente em `PGlite` (pendente de autorização remota).  
-**Código / Produção:** Mantido exclusivamente na branch local `feature/advertiser-smart-import` (**NO-GO** para ativação das flags em produção; manter `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false` na liberação inicial).
+**Migrations:** `271`, `272` e `273` aplicadas manualmente pelo responsável no Supabase oficial (confirmado via `pg_get_functiondef`). Não reaplicar ou modificar.  
+**Código / Publicação:** Mantido na branch local `feature/advertiser-smart-import`. **GO técnico** para publicação com flags desativadas (`ADVERTISER_SMART_IMPORT_ENABLED=false`, `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false`); **GO condicional** para piloto restrito via `ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS` / `ADVERTISER_SMART_IMPORT_PILOT_USER_IDS`.
 

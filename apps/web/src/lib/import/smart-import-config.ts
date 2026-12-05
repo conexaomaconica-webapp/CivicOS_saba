@@ -20,6 +20,40 @@ export function isAdvertiserSmartImportExcelEnabled(): boolean {
   );
 }
 
+function parseAllowlistCsv(raw: string | undefined): Set<string> {
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/**
+ * Restrição efetiva no servidor para piloto controlado (por empresa e/ou admin autorizado).
+ * Se ambas as variáveis estiverem vazias, libera para administradores quando a flag global está ativa.
+ */
+export function isSmartImportAllowedForPilot(params: {
+  businessId?: string | null;
+  userId?: string | null;
+}): boolean {
+  const allowedBusinesses = parseAllowlistCsv(
+    process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS,
+  );
+  const allowedUsers = parseAllowlistCsv(process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS);
+
+  if (allowedBusinesses.size > 0) {
+    const biz = (params.businessId || '').trim().toLowerCase();
+    if (!biz || !allowedBusinesses.has(biz)) return false;
+  }
+  if (allowedUsers.size > 0) {
+    const uid = (params.userId || '').trim().toLowerCase();
+    if (!uid || !allowedUsers.has(uid)) return false;
+  }
+  return true;
+}
+
 export const SMART_IMPORT_TEMPLATE_ROOT = 'Empresa Anunciante';
 
 export const SMART_IMPORT_TEMPLATE_FOLDERS: readonly string[] = [

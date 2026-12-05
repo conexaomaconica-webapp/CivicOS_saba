@@ -5,9 +5,9 @@
 - **Worktree Isolado:** `F:/projetos/saas-platform-smart-import`
 - **Commit Base (`main`):** `e4aaa9a`
 - **Feature Flag:** `ADVERTISER_SMART_IMPORT_ENABLED` (desativada por padrão em produção)
-- **Status Local:** **GO (Implementação IMP-0 a IMP-9B concluída e validada localmente)**
-- **Migrations:** `271` e `272` executadas manualmente pelo responsável no Supabase; migration corretiva aditiva `273` validada localmente em `PGlite` e aguardando autorização.
-- **Status Código/Produção:** Código mantido exclusivamente na branch local `feature/advertiser-smart-import` (**NO-GO** para ativação em produção antes da `273` e smoke tests manuais).
+- **Status Local:** **GO (Implementação IMP-0 a IMP-10 concluída e validada localmente)**
+- **Migrations:** `271`, `272` e `273` aplicadas manualmente pelo responsável no Supabase oficial (confirmado).
+- **Status Código/Produção:** Código mantido na branch local `feature/advertiser-smart-import` (**GO técnico** para publicação com flags desativadas; **GO condicional** para piloto restrito após smoke test manual; **NO-GO** para liberação ampla/Excel sem piloto validado).
 
 ---
 
@@ -25,7 +25,8 @@
 | IMP-7 | Homologação completa (`typecheck`, `eslint`, `vitest`, `next build`, `mobile`) | Local | [IMP-7-relatorio-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-7-relatorio-homologacao.md) |
 | IMP-8 | Checklist de pré-publicação, plano de rollout e rollback | `b698bae` | [IMP-8-relatorio-pre-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-8-relatorio-pre-publicacao.md) |
 | IMP-9 | Gate final de segurança, integridade, PGlite e parser OOXML | `1c043e9` | [IMP-9-gate-final-seguranca-homologacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9-gate-final-seguranca-homologacao.md) |
-| IMP-9B | Revisão pós-migration 271/272 e migration corretiva 273 | Local | [IMP-9B-fechamento-homologacao-integrada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9B-fechamento-homologacao-integrada.md) |
+| IMP-9B | Revisão pós-migration 271/272 e migration corretiva 273 | `70a8519` | [IMP-9B-fechamento-homologacao-integrada.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-9B-fechamento-homologacao-integrada.md) |
+| IMP-10 | Encerramento técnico, trava de piloto e prontidão | Local | [IMP-10-prontidao-publicacao.md](file:///F:/projetos/saas-platform-smart-import/docs/importacao/IMP-10-prontidao-publicacao.md) |
 
 ---
 

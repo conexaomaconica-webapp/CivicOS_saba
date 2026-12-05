@@ -5,7 +5,10 @@ import { assertPlatformAdminAccess } from '@/lib/admin/admin-auth-helper';
 import { getCanonicalDefaultLimit, toEntitlementPlanCode } from '@/lib/billing/plans-service';
 import { MAX_BUSINESS_CERTIFICATIONS, planAllowsCertifications } from '@/lib/business/certifications';
 import { CATEGORY_IMAGE_MAX_BYTES, detectImageFormatFromBytes } from './file-validator';
-import { isAdvertiserSmartImportEnabled } from './smart-import-config';
+import {
+  isAdvertiserSmartImportEnabled,
+  isSmartImportAllowedForPilot,
+} from './smart-import-config';
 import type { ImportCategory } from './smart-import-types';
 
 export interface VerifiedServerBusinessContext {
@@ -61,6 +64,9 @@ export async function verifySmartImportBusinessContext(
   const cleanBusinessId = (businessId || '').trim();
   if (!cleanBusinessId) {
     throw new Error('INVALID_BUSINESS: Identificador da empresa obrigatório.');
+  }
+  if (!isSmartImportAllowedForPilot({ businessId: cleanBusinessId, userId: user.id })) {
+    throw new Error('PILOT_RESTRICTED: Importação inteligente restrita ao anunciante/administrador do piloto.');
   }
 
   const adminClient = getSmartImportAdminClient();

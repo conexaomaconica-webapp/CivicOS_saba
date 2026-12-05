@@ -43,6 +43,11 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Problema:** Após aplicação manual da `272` pelo responsável, a auditoria identificou 3 divergências entre `enforce_business_quota_atomic()` e a arquitetura canônica (`044` / `plans-service.ts`): `feature_code`s distintos, exigência de `'diamante'` em vez de `'ouro'` para certificações do Plano Acácia e contagem de benefícios em rascunho (`is_active = false`).
 - **Solução escolhida:** Criar a migration corretiva aditiva `273_fix_smart_import_quota_alignment.sql` (sem editar `271` ou `272`) e manter `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false` na fase inicial de publicação.
 
+## DT-09 — Bloqueio de Laboratório em Produção e Allowlist de Piloto no Servidor (IMP-10)
+- **Problema:** Uma feature flag global não restringe o piloto a um único anunciante/admin, e a rota `/visual-lab/smart-import` não deveria ficar acessível em produção quando o piloto estiver ativo.
+- **Solução escolhida:** Bloquear `/visual-lab/smart-import` com `notFound()` sempre que `process.env.NODE_ENV === 'production'` e adicionar `isSmartImportAllowedForPilot({ businessId, userId })` validado tanto na UI quanto em `verifySmartImportBusinessContext()` via `ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS` e `ADVERTISER_SMART_IMPORT_PILOT_USER_IDS`.
+
+
 
 
 
