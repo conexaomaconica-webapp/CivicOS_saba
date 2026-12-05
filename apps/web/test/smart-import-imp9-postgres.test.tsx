@@ -77,7 +77,8 @@ describe('IMP-9 — PostgreSQL Real (PGlite): Concorrência, Idempotência, RLS 
         id uuid primary key default gen_random_uuid(),
         tenant_id uuid not null,
         business_id uuid not null,
-        title text not null
+        title text not null,
+        is_active boolean not null default true
       );
       create table public.business_certifications (
         id uuid primary key default gen_random_uuid(),
@@ -102,15 +103,16 @@ describe('IMP-9 — PostgreSQL Real (PGlite): Concorrência, Idempotência, RLS 
         ('${memberUserId}', '${tenantA}', 'member');
 
       insert into public.businesses (id, tenant_id, plan_tier) values
-        ('${bizA}', '${tenantA}', 'diamante'),
+        ('${bizA}', '${tenantA}', 'ouro'),
         ('${bizB}', '${tenantB}', 'bronze');
 
       insert into public.plan_entitlements (tenant_id, plan_code, feature_code, max_limit) values
-        ('${tenantA}', 'diamante', 'gallery_images', 2),
-        ('${tenantA}', 'diamante', 'services', 1),
-        ('${tenantA}', 'diamante', 'benefits', 1),
-        ('${tenantA}', 'diamante', 'certifications', 1),
-        ('${tenantA}', 'bronze', 'gallery_images', 1);
+        ('${tenantA}', 'ouro', 'gallery_photos_limit', 2),
+        ('${tenantA}', 'ouro', 'services_limit', 1),
+        ('${tenantA}', 'ouro', 'benefits_limit', 1),
+        ('${tenantA}', 'ouro', 'certifications_limit', 1),
+        ('${tenantB}', 'bronze', 'gallery_photos_limit', 1),
+        ('${tenantB}', 'bronze', 'benefits_limit', 0);
     `);
 
     const repoRoot = path.resolve(process.cwd(), '..', '..');
@@ -122,8 +124,13 @@ describe('IMP-9 — PostgreSQL Real (PGlite): Concorrência, Idempotência, RLS 
       path.join(repoRoot, 'supabase', 'migrations', '272_smart_import_concurrency_idempotency.sql'),
       'utf8',
     );
+    const sql273 = fs.readFileSync(
+      path.join(repoRoot, 'supabase', 'migrations', '273_fix_smart_import_quota_alignment.sql'),
+      'utf8',
+    );
     await db.exec(sql271);
     await db.exec(sql272);
+    await db.exec(sql273);
 
     await db.exec(`
       grant usage on schema public to authenticated;
@@ -186,6 +193,24 @@ describe('IMP-9 — PostgreSQL Real (PGlite): Concorrência, Idempotência, RLS 
     await expect(
       db.query(`insert into public.business_certifications (tenant_id, business_id, url) values ($1, $2, 'https://cdn/c3.png')`, [tenantB, bizB]),
     ).rejects.toThrow(/PLAN_INELIGIBLE/);
+
+    // IMP-9B §4: Benefício em rascunho (is_active = false) é preservado mesmo no Bronze (benefits_limit = 0)
+    await expect(
+      db.query(`insert into public.business_benefits (tenant_id, business_id, title, is_active) values ($1, $2, 'Rascunho Bronze', false)`, [tenantB, bizB]),
+    ).resolves.toBeDefined();
+
+    // IMP-9B §4: Capa (display_order = 0) não consome cota de galeria
+    await expect(
+      db.query(`insert into public.business_media (tenant_id, business_id, media_type, display_order, url) values ($1, $2, 'image', 0, 'https://cdn/cover.jpg')`, [tenantA, bizA]),
+    ).resolves.toBeDefined();
+
+    // IMP-9B §4: UPDATE e DELETE manuais funcionam normalmente mesmo com cota cheia
+    await expect(
+      db.query(`update public.business_services set name = 'Srv Atualizado' where business_id = $1`, [bizA]),
+    ).resolves.toBeDefined();
+    await expect(
+      db.query(`delete from public.business_media where business_id = $1 and display_order = 0`, [bizA]),
+    ).resolves.toBeDefined();
   });
 
   it('garante unicidade idempotente por (tenant, empresa, chave) e permite reuso do mesmo arquivo em outra categoria', async () => {

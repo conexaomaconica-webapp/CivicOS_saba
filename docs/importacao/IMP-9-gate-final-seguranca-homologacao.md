@@ -56,3 +56,4 @@
 5. Executar smoke tests do **cadastro manual** no Prontuário 360 (criação, edição, upload de mídia, serviços, benefícios, certificações, SEO).
 6. Ativar `ADVERTISER_SMART_IMPORT_ENABLED=true` (com **redeploy** explícito na Vercel) mantendo `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false` inicialmente ou habilitando após validação em anunciante piloto.
 7. **Rollback operacional seguro:** Reverter para o deployment anterior seguro na Vercel (efeito imediato) ou alterar `ADVERTISER_SMART_IMPORT_ENABLED=false` + redeploy; em banco, usar [272_smart_import_concurrency_idempotency.rollback.sql](file:///F:/projetos/saas-platform-smart-import/supabase/migrations/rollbacks/272_smart_import_concurrency_idempotency.rollback.sql) sem apagar histórico.
+

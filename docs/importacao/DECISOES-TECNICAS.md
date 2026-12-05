@@ -39,6 +39,11 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Problema:** Validações de cota em memória antes do insert permitem ultrapassagem sob concorrência; histórico pós-lote não garante idempotência.
 - **Solução escolhida:** Migration aditiva `272_smart_import_concurrency_idempotency.sql` com `enforce_business_quota_atomic()` (`pg_advisory_xact_lock`), `business_import_operations` (`UNIQUE(tenant_id, business_id, idempotency_key)`), RLS com escopo de tenant (`has_smart_import_admin_access`) e limpeza compensatória exclusiva de objetos Storage recém-criados em caso de falha de persistência.
 
+## DT-08 — Alinhamento Canônico Pós-Migration 272 (`273`, IMP-9B)
+- **Problema:** Após aplicação manual da `272` pelo responsável, a auditoria identificou 3 divergências entre `enforce_business_quota_atomic()` e a arquitetura canônica (`044` / `plans-service.ts`): `feature_code`s distintos, exigência de `'diamante'` em vez de `'ouro'` para certificações do Plano Acácia e contagem de benefícios em rascunho (`is_active = false`).
+- **Solução escolhida:** Criar a migration corretiva aditiva `273_fix_smart_import_quota_alignment.sql` (sem editar `271` ou `272`) e manter `ADVERTISER_SMART_IMPORT_EXCEL_ENABLED=false` na fase inicial de publicação.
+
+
 
 
 
