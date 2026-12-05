@@ -32,16 +32,25 @@ function parseAllowlistCsv(raw: string | undefined): Set<string> {
 
 /**
  * Restrição efetiva no servidor para piloto controlado (por empresa e/ou admin autorizado).
- * Se ambas as variáveis estiverem vazias, libera para administradores quando a flag global está ativa.
+ * Fail-closed: listas vazias bloqueiam o acesso por padrão, a menos que
+ * ADVERTISER_SMART_IMPORT_SCOPE=all esteja explicitamente configurado.
  */
 export function isSmartImportAllowedForPilot(params: {
   businessId?: string | null;
   userId?: string | null;
 }): boolean {
+  if (process.env.ADVERTISER_SMART_IMPORT_SCOPE?.trim().toLowerCase() === 'all') {
+    return true;
+  }
+
   const allowedBusinesses = parseAllowlistCsv(
     process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS,
   );
   const allowedUsers = parseAllowlistCsv(process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS);
+
+  if (allowedBusinesses.size === 0 && allowedUsers.size === 0) {
+    return false;
+  }
 
   if (allowedBusinesses.size > 0) {
     const biz = (params.businessId || '').trim().toLowerCase();

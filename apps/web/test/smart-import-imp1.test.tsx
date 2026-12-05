@@ -203,16 +203,21 @@ describe('IMP-1 — Central de Importação Inteligente (feature flag, ZIP, scan
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('restringe piloto controlado no servidor por businessId e userId', () => {
+  it('restringe piloto controlado no servidor por businessId e userId (fail-closed)', () => {
+    delete process.env.ADVERTISER_SMART_IMPORT_SCOPE;
+    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS;
+    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS;
+    expect(isSmartImportAllowedForPilot({ businessId: 'qualquer', userId: 'qualquer' })).toBe(false);
+
     process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS = 'biz-piloto-1, biz-piloto-2';
     process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS = 'admin-piloto';
     expect(isSmartImportAllowedForPilot({ businessId: 'biz-piloto-1', userId: 'admin-piloto' })).toBe(true);
     expect(isSmartImportAllowedForPilot({ businessId: 'biz-outro', userId: 'admin-piloto' })).toBe(false);
     expect(isSmartImportAllowedForPilot({ businessId: 'biz-piloto-1', userId: 'admin-outro' })).toBe(false);
 
-    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS;
-    delete process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS;
+    process.env.ADVERTISER_SMART_IMPORT_SCOPE = 'all';
     expect(isSmartImportAllowedForPilot({ businessId: 'qualquer', userId: 'qualquer' })).toBe(true);
+    delete process.env.ADVERTISER_SMART_IMPORT_SCOPE;
     expect(isAdvertiserSmartImportExcelEnabled()).toBe(false);
   });
 });

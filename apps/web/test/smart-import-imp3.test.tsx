@@ -131,10 +131,14 @@ function buildAdminDbMock(opts?: {
 
 describe('IMP-3 — Importação efetiva de mídias, segurança, cotas e executor', () => {
   const originalFlag = process.env.ADVERTISER_SMART_IMPORT_ENABLED;
+  const originalPilotBiz = process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS;
+  const originalPilotUser = process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS;
 
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.ADVERTISER_SMART_IMPORT_ENABLED = 'true';
+    process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS = 'biz-1';
+    process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS = 'admin-1';
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role';
     mockAssertPlatformAdminAccess.mockResolvedValue({ user: { id: 'admin-1' } });
@@ -144,6 +148,10 @@ describe('IMP-3 — Importação efetiva de mídias, segurança, cotas e executo
   afterEach(() => {
     if (originalFlag === undefined) delete process.env.ADVERTISER_SMART_IMPORT_ENABLED;
     else process.env.ADVERTISER_SMART_IMPORT_ENABLED = originalFlag;
+    if (originalPilotBiz === undefined) delete process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS;
+    else process.env.ADVERTISER_SMART_IMPORT_PILOT_BUSINESS_IDS = originalPilotBiz;
+    if (originalPilotUser === undefined) delete process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS;
+    else process.env.ADVERTISER_SMART_IMPORT_PILOT_USER_IDS = originalPilotUser;
   });
 
   it('bloqueia operação quando feature flag está desativada ou usuário não é autorizado', async () => {
