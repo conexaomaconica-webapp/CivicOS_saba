@@ -136,3 +136,6 @@ begin
 end;
 $$;
 
+alter function public.enforce_business_quota_atomic() owner to postgres;
+revoke all on function public.enforce_business_quota_atomic() from public;
+

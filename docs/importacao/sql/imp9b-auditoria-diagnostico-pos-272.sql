@@ -1,7 +1,9 @@
 -- ============================================================================
 -- IMP-9B: Script SQL EXCLUSIVAMENTE DE LEITURA para Auditoria Pós-Migration 271/272
--- Executar manualmente no SQL Editor do Supabase oficial (não modifica dados).
+-- Protegido por transação READ ONLY (nenhuma operação de escrita é permitida).
 -- ============================================================================
+
+begin read only;
 
 -- 1. Confirmar ambiente / database atual
 select current_database() as db_name, current_user as db_user, now() as checked_at;
@@ -17,7 +19,8 @@ order by table_name;
 select n.nspname as schema_name,
        p.proname as function_name,
        pg_get_function_identity_arguments(p.oid) as args,
-       p.prosecdef as security_definer
+       p.prosecdef as security_definer,
+       pg_get_userbyid(p.proowner) as owner_name
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
@@ -68,7 +71,13 @@ where table_schema = 'public'
   and table_name in ('business_import_jobs', 'business_import_items', 'business_import_operations')
 order by table_name, grantee, privilege_type;
 
--- 7. Diagnóstico de locks prolongados / bloqueios ativos no momento
+-- 7. Verificar feature_codes e plan_codes reais em plan_entitlements
+select plan_code, feature_code, count(*) as rows_count, min(max_limit) as min_limit, max(max_limit) as max_limit
+from public.plan_entitlements
+group by plan_code, feature_code
+order by plan_code, feature_code;
+
+-- 8. Diagnóstico de locks prolongados / bloqueios ativos no momento
 select pid, state, wait_event_type, wait_event, now() - query_start as duration, left(query, 120) as query_preview
 from pg_stat_activity
 where datname = current_database()
@@ -76,7 +85,7 @@ where datname = current_database()
 order by duration desc
 limit 20;
 
--- 8. Diagnóstico de empresas com registros atuais acima do limite canônico (somente leitura)
+-- 9. Diagnóstico de empresas com registros atuais acima do limite (somente leitura)
 select b.id as business_id,
        b.name,
        b.plan_tier,
@@ -88,3 +97,4 @@ from public.businesses b
 order by b.created_at desc
 limit 50;
 
+commit;
