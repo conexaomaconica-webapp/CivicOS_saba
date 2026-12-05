@@ -69,6 +69,9 @@ export interface BenefitProposal {
   suggestedOrder: number;
   title: string;
   description: string;
+  discountPercentage?: number | null;
+  externalUrl?: string;
+  publishImmediately?: boolean;
   images: ClassifiedFileItem[];
   selectedImageId: string | null;
   textFiles: ClassifiedFileItem[];

@@ -1,4 +1,9 @@
-import type { ClassifiedFileItem, ImportCategory } from './smart-import-types';
+import type {
+  BenefitProposal,
+  ClassifiedFileItem,
+  ImportCategory,
+  ServiceProposal,
+} from './smart-import-types';
 import type { ImportMediaItemResponse } from './smart-import-media-service';
 
 export type ImportExecutionItemStatus =
@@ -168,5 +173,239 @@ export async function executeMediaImportBatch(params: {
   };
 
   return { results, summary };
+}
+
+export async function executeFullImportBatch(params: {
+  businessId: string;
+  items: ClassifiedFileItem[];
+  services?: ServiceProposal[];
+  benefits?: BenefitProposal[];
+  confirmReplaceLogo?: boolean;
+  confirmReplaceCover?: boolean;
+  mediaActionFn: ImportExecutorActionFn;
+  serviceActionFn?: ImportExecutorActionFn;
+  benefitActionFn?: ImportExecutorActionFn;
+  signal?: AbortSignal;
+  onItemUpdate?: (itemId: string, state: ImportExecutionItemState) => void;
+}): Promise<{ results: ImportExecutionItemState[]; summary: ImportExecutionSummary }> {
+  const {
+    businessId,
+    items,
+    services = [],
+    benefits = [],
+    confirmReplaceLogo = false,
+    confirmReplaceCover = false,
+    mediaActionFn,
+    serviceActionFn,
+    benefitActionFn,
+    signal,
+    onItemUpdate,
+  } = params;
+
+  const mediaBatch = await executeMediaImportBatch({
+    businessId,
+    items,
+    confirmReplaceLogo,
+    confirmReplaceCover,
+    actionFn: mediaActionFn,
+    signal,
+    onItemUpdate,
+  });
+
+  const allResults: ImportExecutionItemState[] = [...mediaBatch.results];
+  const updatedCats = new Set<ImportCategory>(mediaBatch.summary.updatedCategories);
+
+  const selectedServices = services.filter((s) => s.selected);
+  if (serviceActionFn && selectedServices.length > 0) {
+    for (let idx = 0; idx < selectedServices.length; idx++) {
+      const svc = selectedServices[idx]!;
+      const localId = `service:${svc.key}`;
+      if (signal?.aborted) {
+        const cancelled: ImportExecutionItemState = {
+          localId,
+          name: svc.title || svc.folderName,
+          relativePath: `Servicos/${svc.folderName}`,
+          category: 'services',
+          status: 'cancelled',
+          message: 'Cancelado antes do envio.',
+        };
+        allResults.push(cancelled);
+        onItemUpdate?.(localId, cancelled);
+        continue;
+      }
+
+      onItemUpdate?.(localId, {
+        localId,
+        name: svc.title || svc.folderName,
+        relativePath: `Servicos/${svc.folderName}`,
+        category: 'services',
+        status: 'registering',
+        message: 'Cadastrando serviço no Prontuário...',
+      });
+
+      let state: ImportExecutionItemState;
+      try {
+        const fd = new FormData();
+        fd.append('businessId', businessId);
+        fd.append('title', svc.title.trim() || svc.suggestedTitle);
+        fd.append('description', svc.description.trim());
+        fd.append('displayOrder', String(svc.suggestedOrder || idx + 1));
+        const selectedImg = svc.images.find((img) => img.id === svc.selectedImageId);
+        if (selectedImg?.fileRef) {
+          fd.append('file', selectedImg.fileRef);
+        }
+        const res = await serviceActionFn(fd);
+        if (res.success && res.status === 'imported') {
+          updatedCats.add('services');
+          state = {
+            localId,
+            name: svc.title || svc.folderName,
+            relativePath: `Servicos/${svc.folderName}`,
+            category: 'services',
+            status: 'completed',
+            url: res.url,
+            message: res.message || 'Serviço cadastrado com sucesso.',
+          };
+        } else if (res.status === 'skipped') {
+          state = {
+            localId,
+            name: svc.title || svc.folderName,
+            relativePath: `Servicos/${svc.folderName}`,
+            category: 'services',
+            status: 'skipped',
+            deduplicated: res.deduplicated,
+            message: res.message || 'Serviço ignorado.',
+          };
+        } else {
+          state = {
+            localId,
+            name: svc.title || svc.folderName,
+            relativePath: `Servicos/${svc.folderName}`,
+            category: 'services',
+            status: 'failed',
+            message: res.message || 'Falha ao cadastrar serviço.',
+          };
+        }
+      } catch (err) {
+        state = {
+          localId,
+          name: svc.title || svc.folderName,
+          relativePath: `Servicos/${svc.folderName}`,
+          category: 'services',
+          status: 'indeterminate',
+          message:
+            err instanceof Error
+              ? `Resultado indeterminado ao cadastrar serviço: ${err.message}`
+              : 'Resultado indeterminado ao cadastrar serviço.',
+        };
+      }
+      allResults.push(state);
+      onItemUpdate?.(localId, state);
+    }
+  }
+
+  const selectedBenefits = benefits.filter((b) => b.selected);
+  if (benefitActionFn && selectedBenefits.length > 0) {
+    for (const ben of selectedBenefits) {
+      const localId = `benefit:${ben.key}`;
+      if (signal?.aborted) {
+        const cancelled: ImportExecutionItemState = {
+          localId,
+          name: ben.title || ben.folderName,
+          relativePath: `Beneficios/${ben.folderName}`,
+          category: 'benefits',
+          status: 'cancelled',
+          message: 'Cancelado antes do envio.',
+        };
+        allResults.push(cancelled);
+        onItemUpdate?.(localId, cancelled);
+        continue;
+      }
+
+      onItemUpdate?.(localId, {
+        localId,
+        name: ben.title || ben.folderName,
+        relativePath: `Beneficios/${ben.folderName}`,
+        category: 'benefits',
+        status: 'registering',
+        message: 'Cadastrando benefício no Prontuário...',
+      });
+
+      let state: ImportExecutionItemState;
+      try {
+        const fd = new FormData();
+        fd.append('businessId', businessId);
+        fd.append('title', ben.title.trim() || ben.suggestedTitle);
+        fd.append('description', ben.description.trim());
+        if (typeof ben.discountPercentage === 'number' && ben.discountPercentage > 0) {
+          fd.append('discountPercentage', String(ben.discountPercentage));
+        }
+        if (ben.externalUrl?.trim()) {
+          fd.append('externalUrl', ben.externalUrl.trim());
+        }
+        fd.append('isActive', String(Boolean(ben.publishImmediately)));
+
+        const res = await benefitActionFn(fd);
+        if (res.success && res.status === 'imported') {
+          updatedCats.add('benefits');
+          state = {
+            localId,
+            name: ben.title || ben.folderName,
+            relativePath: `Beneficios/${ben.folderName}`,
+            category: 'benefits',
+            status: 'completed',
+            message: res.message || 'Benefício cadastrado com sucesso.',
+          };
+        } else if (res.status === 'skipped') {
+          state = {
+            localId,
+            name: ben.title || ben.folderName,
+            relativePath: `Beneficios/${ben.folderName}`,
+            category: 'benefits',
+            status: 'skipped',
+            deduplicated: res.deduplicated,
+            message: res.message || 'Benefício ignorado.',
+          };
+        } else {
+          state = {
+            localId,
+            name: ben.title || ben.folderName,
+            relativePath: `Beneficios/${ben.folderName}`,
+            category: 'benefits',
+            status: 'failed',
+            message: res.message || 'Falha ao cadastrar benefício.',
+          };
+        }
+      } catch (err) {
+        state = {
+          localId,
+          name: ben.title || ben.folderName,
+          relativePath: `Beneficios/${ben.folderName}`,
+          category: 'benefits',
+          status: 'indeterminate',
+          message:
+            err instanceof Error
+              ? `Resultado indeterminado ao cadastrar benefício: ${err.message}`
+              : 'Resultado indeterminado ao cadastrar benefício.',
+        };
+      }
+      allResults.push(state);
+      onItemUpdate?.(localId, state);
+    }
+  }
+
+  const summary: ImportExecutionSummary = {
+    totalSelected: allResults.length,
+    completedCount: allResults.filter((r) => r.status === 'completed').length,
+    importedCount: allResults.filter((r) => r.status === 'completed').length,
+    skippedCount: allResults.filter((r) => r.status === 'skipped').length,
+    duplicatesCount: allResults.filter((r) => r.deduplicated).length,
+    failedCount: allResults.filter((r) => r.status === 'failed').length,
+    indeterminateCount: allResults.filter((r) => r.status === 'indeterminate').length,
+    cancelledCount: allResults.filter((r) => r.status === 'cancelled').length,
+    updatedCategories: Array.from(updatedCats),
+  };
+
+  return { results: allResults, summary };
 }
 

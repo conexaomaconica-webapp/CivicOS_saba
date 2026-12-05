@@ -30,3 +30,4 @@ Implementada a importação efetiva de **Logomarca**, **Capa**, **Galeria** e **
 - **`eslint` nos arquivos de importação:** 0 erros, 0 warnings.
 - **`vitest run` (`IMP-1`, `IMP-2`, `IMP-3` e regressão):** 4 arquivos, **21/21 testes passando**.
 - **Limitação documentada antes de IMP-6:** Idempotência persistente entre sessões para Galeria depende da tabela de jobs de histórico (`IMP-6`); Certificações já contam com índice único SHA-256 no banco (`migration 269`).
+

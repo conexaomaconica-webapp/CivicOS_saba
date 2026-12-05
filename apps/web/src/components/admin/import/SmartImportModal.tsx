@@ -31,16 +31,22 @@ import {
   revokePreviewUrls,
 } from '@/lib/import/import-plan';
 import {
-  executeMediaImportBatch,
+  executeFullImportBatch,
   type ImportExecutionItemState,
   type ImportExecutionSummary,
 } from '@/lib/import/smart-import-executor';
-import { importAdminMediaItemAction } from '@/app/actions/smart-import';
+import {
+  importAdminBenefitItemAction,
+  importAdminMediaItemAction,
+  importAdminServiceItemAction,
+} from '@/app/actions/smart-import';
 import type {
+  BenefitProposal,
   ClassifiedFileItem,
   ExistingBusinessContext,
   ImportAnalysisState,
   ImportCategory,
+  ServiceProposal,
 } from '@/lib/import/smart-import-types';
 
 export interface SmartImportModalProps {
@@ -231,30 +237,62 @@ export function SmartImportModal({
     );
   }, [analysis]);
 
-  const runImportExecution = async (itemsToRun: ClassifiedFileItem[]) => {
-    if (itemsToRun.length === 0) return;
+  const executableServices = useMemo(
+    () => (analysis?.services || []).filter((s) => s.selected),
+    [analysis],
+  );
+
+  const executableBenefits = useMemo(
+    () => (analysis?.benefits || []).filter((b) => b.selected),
+    [analysis],
+  );
+
+  const runImportExecution = async (
+    itemsToRun: ClassifiedFileItem[],
+    servicesToRun: ServiceProposal[] = executableServices,
+    benefitsToRun: BenefitProposal[] = executableBenefits,
+  ) => {
+    if (itemsToRun.length === 0 && servicesToRun.length === 0 && benefitsToRun.length === 0) return;
     execAbortRef.current?.abort();
     const controller = new AbortController();
     execAbortRef.current = controller;
 
     setStep('executing');
     setExecSummary(null);
-    setExecItems(
-      itemsToRun.map((i) => ({
+    setExecItems([
+      ...itemsToRun.map((i) => ({
         localId: i.id,
         name: i.name,
         relativePath: i.relativePath,
         category: i.category,
-        status: 'waiting',
+        status: 'waiting' as const,
       })),
-    );
+      ...servicesToRun.map((s) => ({
+        localId: `service:${s.key}`,
+        name: s.title || s.folderName,
+        relativePath: `Servicos/${s.folderName}`,
+        category: 'services' as const,
+        status: 'waiting' as const,
+      })),
+      ...benefitsToRun.map((b) => ({
+        localId: `benefit:${b.key}`,
+        name: b.title || b.folderName,
+        relativePath: `Beneficios/${b.folderName}`,
+        category: 'benefits' as const,
+        status: 'waiting' as const,
+      })),
+    ]);
 
-    const { results, summary } = await executeMediaImportBatch({
+    const { results, summary } = await executeFullImportBatch({
       businessId,
       items: itemsToRun,
+      services: servicesToRun,
+      benefits: benefitsToRun,
       confirmReplaceLogo,
       confirmReplaceCover,
-      actionFn: importAdminMediaItemAction,
+      mediaActionFn: importAdminMediaItemAction,
+      serviceActionFn: importAdminServiceItemAction,
+      benefitActionFn: importAdminBenefitItemAction,
       signal: controller.signal,
       onItemUpdate: (itemId, nextState) => {
         setExecItems((prev) => prev.map((it) => (it.localId === itemId ? nextState : it)));
@@ -776,8 +814,8 @@ export function SmartImportModal({
                         {key === 'benefits' && (
                           <div className="space-y-4">
                             {analysis.benefits.map((ben) => (
-                              <div key={ben.key} className="rounded-xl border border-stone-200 p-4 space-y-2 bg-stone-50/50">
-                                <div className="flex items-center justify-between gap-2">
+                              <div key={ben.key} className="rounded-xl border border-stone-200 p-4 space-y-3 bg-stone-50/50">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                   <label className="inline-flex items-center gap-2 text-xs font-bold text-[#4B161B] cursor-pointer">
                                     <input
                                       type="checkbox"
@@ -791,15 +829,106 @@ export function SmartImportModal({
                                         }))
                                       }
                                     />
-                                    <span>{ben.title}</span>
+                                    <span>Pasta: {ben.folderName}</span>
                                   </label>
                                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
-                                    Regras/desconto manuais pendentes
+                                    {ben.publishImmediately && (ben.description.trim() || (ben.discountPercentage ?? 0) > 0)
+                                      ? 'Pronto para publicar'
+                                      : 'Será salvo como rascunho'}
                                   </span>
                                 </div>
-                                {ben.description && (
-                                  <p className="text-xs text-stone-600">{ben.description}</p>
-                                )}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                      Título do benefício
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={ben.title}
+                                      onChange={(e) =>
+                                        updateAnalysisWithSummary((prev) => ({
+                                          ...prev,
+                                          benefits: prev.benefits.map((b) =>
+                                            b.key === ben.key ? { ...b, title: e.target.value } : b,
+                                          ),
+                                        }))
+                                      }
+                                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                      Desconto (%) — opcional
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      value={ben.discountPercentage ?? ''}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        const val = raw === '' ? null : Math.min(100, Math.max(0, Number(raw)));
+                                        updateAnalysisWithSummary((prev) => ({
+                                          ...prev,
+                                          benefits: prev.benefits.map((b) =>
+                                            b.key === ben.key ? { ...b, discountPercentage: val } : b,
+                                          ),
+                                        }));
+                                      }}
+                                      placeholder="Ex: 15"
+                                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900"
+                                    />
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                    Descrição / Regras
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={ben.description}
+                                    onChange={(e) =>
+                                      updateAnalysisWithSummary((prev) => ({
+                                        ...prev,
+                                        benefits: prev.benefits.map((b) =>
+                                          b.key === ben.key ? { ...b, description: e.target.value } : b,
+                                        ),
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900"
+                                  />
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <input
+                                    type="url"
+                                    value={ben.externalUrl ?? ''}
+                                    onChange={(e) =>
+                                      updateAnalysisWithSummary((prev) => ({
+                                        ...prev,
+                                        benefits: prev.benefits.map((b) =>
+                                          b.key === ben.key ? { ...b, externalUrl: e.target.value } : b,
+                                        ),
+                                      }))
+                                    }
+                                    placeholder="Link externo do benefício (opcional)"
+                                    className="flex-1 min-w-[200px] rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-900"
+                                  />
+                                  <label className="inline-flex items-center gap-1.5 text-xs text-stone-700 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(ben.publishImmediately)}
+                                      onChange={(e) =>
+                                        updateAnalysisWithSummary((prev) => ({
+                                          ...prev,
+                                          benefits: prev.benefits.map((b) =>
+                                            b.key === ben.key ? { ...b, publishImmediately: e.target.checked } : b,
+                                          ),
+                                        }))
+                                      }
+                                    />
+                                    <span>Publicar imediatamente</span>
+                                  </label>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -964,10 +1093,13 @@ export function SmartImportModal({
             <div className="space-y-5">
               <div className="rounded-2xl border border-[#C9A227]/40 bg-white p-5 space-y-3">
                 <h3 className="font-serif text-base font-bold text-[#4B161B]">
-                  Resumo da importação preparada (Plano local — IMP-2)
+                  Resumo da importação preparada
                 </h3>
                 <p className="text-xs text-stone-600">
-                  Análise concluída. Nenhum arquivo foi enviado ou alterado. Os dados abaixo serão validados novamente no servidor na etapa IMP-3.
+                  Revise os itens selecionados antes de confirmar. Cada item será validado novamente no servidor antes da gravação.
+                  {(executableServices.length > 0 || executableBenefits.length > 0) && (
+                    <> Incluindo <strong>{executableServices.length}</strong> serviço(s) e <strong>{executableBenefits.length}</strong> benefício(s).</>
+                  )}
                 </p>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1152,7 +1284,11 @@ export function SmartImportModal({
                 </button>
                 <button
                   type="button"
-                  disabled={executableMediaItems.length === 0}
+                  disabled={
+                    executableMediaItems.length === 0 &&
+                    executableServices.length === 0 &&
+                    executableBenefits.length === 0
+                  }
                   onClick={() => void runImportExecution(executableMediaItems)}
                   className="rounded-xl bg-[#4B161B] hover:bg-[#301015] px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
                 >
@@ -1165,8 +1301,14 @@ export function SmartImportModal({
                 type="button"
                 onClick={() => {
                   const failedIds = new Set(execItems.filter((i) => i.status === 'failed').map((i) => i.localId));
-                  const retryList = (analysis?.items || []).filter((i) => failedIds.has(i.id));
-                  void runImportExecution(retryList);
+                  const retryMedia = (analysis?.items || []).filter((i) => failedIds.has(i.id));
+                  const retryServices = (analysis?.services || []).filter((s) =>
+                    failedIds.has(`service:${s.key}`),
+                  );
+                  const retryBenefits = (analysis?.benefits || []).filter((b) =>
+                    failedIds.has(`benefit:${b.key}`),
+                  );
+                  void runImportExecution(retryMedia, retryServices, retryBenefits);
                 }}
                 className="rounded-xl border border-[#4B161B] bg-white px-3.5 py-2 text-xs font-bold text-[#4B161B] hover:bg-stone-50 cursor-pointer"
               >

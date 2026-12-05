@@ -18,3 +18,9 @@ Registro cronológico das decisões técnicas tomadas entre IMP-3 e IMP-8 na bra
 - **Solução escolhida:** Execução sequencial controlada por item (`concurrency = 1`) no executor cliente, com rechecagem de cota no servidor imediatamente antes de cada gravação.
 - **Limitação conhecida:** Sem fila persistente em banco antes de IMP-6, uma queda abrupta de aba durante um lote exige que o administrador reabra o prontuário; itens já persistidos são preservados e certificações são deduplicadas por SHA-256.
 
+## DT-03 — Benefícios Incompletos em Rascunho e Mapeamento de Serviços (IMP-4)
+- **Problema:** Benefícios importados de pastas locais frequentemente possuem apenas título ou texto preliminar, sem regras ou desconto validados; além disso, `business_services` utiliza coluna `name`, enquanto `business_benefits` utiliza `title`.
+- **Solução escolhida:** Reutilizar `manageAdminServiceAction` (`name`) e `manageAdminBenefitAction` (`title`), forçando `is_active: false` (rascunho) quando o benefício não tem descrição nem `discount_percentage` > 0, ou quando o administrador não marca "Publicar imediatamente".
+- **Justificativa:** Evita publicação acidental de benefícios vazios na vitrine pública e preserva 100% das regras comerciais e cotas de `plan_entitlements`.
+
+
