@@ -7,10 +7,32 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const updatePassword = vi.fn();
 const signOut = vi.fn();
+const unsubscribeMock = vi.fn();
+const exchangeCodeForSessionMock = vi.fn();
+let authCallback: ((event: string, session: { user: { id: string } } | null) => void) | null = null;
 let hasSession = true;
 
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({
+    auth: {
+      onAuthStateChange: vi.fn((cb: (event: string, session: { user: { id: string } } | null) => void) => {
+        authCallback = cb;
+        return {
+          data: {
+            subscription: {
+              unsubscribe: unsubscribeMock,
+            },
+          },
+        };
+      }),
+      exchangeCodeForSession: (...args: unknown[]) => exchangeCodeForSessionMock(...args),
+      getSession: vi.fn(async () => ({ data: { session: hasSession ? { user: { id: 'u1' } } : null }, error: null })),
+      getUser: vi.fn(async () => ({ data: { user: hasSession ? { id: 'u1' } : null }, error: null })),
+      updateUser: vi.fn(async () => ({ data: { user: { id: 'u1' } }, error: null })),
+    },
+  }),
+}));
 vi.mock('@/lib/auth/auth-service', () => ({
   getSession: async () => ({ user: hasSession ? { id: 'u1' } : null }),
   updatePassword: (...a: any[]) => updatePassword(...a),
@@ -21,8 +43,11 @@ import UpdatePasswordPage from '../src/app/(auth)/update-password/page';
 
 beforeEach(() => {
   hasSession = true;
+  authCallback = null;
   updatePassword.mockReset().mockResolvedValue({ error: null });
   signOut.mockReset().mockResolvedValue(null);
+  unsubscribeMock.mockReset();
+  exchangeCodeForSessionMock.mockReset().mockResolvedValue({ data: { session: null }, error: null });
 });
 afterEach(() => cleanup());
 
@@ -68,5 +93,16 @@ describe('tela de nova senha', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar nova senha' }));
     await waitFor(() => expect(screen.getByText(/senhas/i)).toBeTruthy());
     expect(updatePassword).not.toHaveBeenCalled();
+  });
+
+  it('sessão ausente desabilita envio e remove inscrição de auth ao desmontar', async () => {
+    hasSession = false;
+    const { unmount } = render(<UpdatePasswordPage />);
+    expect(await screen.findByRole('link', { name: /solicitar novo link/i })).toBeTruthy();
+    const submitBtn = screen.getByRole('button', { name: 'Salvar nova senha' }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+    expect(authCallback).toBeTypeOf('function');
+    unmount();
+    expect(unsubscribeMock).toHaveBeenCalledTimes(1);
   });
 });
