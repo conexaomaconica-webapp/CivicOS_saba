@@ -92,7 +92,16 @@ vi.mock('../src/lib/supabase/server', () => ({
     from: (table: string) => {
       const chain: any = createChainableMock();
       if (table === 'businesses') {
-        chain.maybeSingle = () => Promise.resolve({ data: { tenant_id: '00000000-0000-0000-0000-000000000000' }, error: null });
+        chain.maybeSingle = () =>
+          Promise.resolve({
+            data: {
+              id: '00000000-0000-0000-0000-000000000099',
+              tenant_id: '00000000-0000-0000-0000-000000000000',
+              owner_id: '00000000-0000-0000-0000-000000000099',
+              is_active: true,
+            },
+            error: null,
+          });
       }
       return chain;
     },

@@ -11,6 +11,15 @@ import {
   saveAdvertiserPostAction,
 } from '../src/lib/advertiser/advertiser-content-service';
 
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+}));
+
+vi.mock('../src/lib/advertiser/advertiser-contracting-state', () => ({
+  guardActivePortalMutation: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(() => {
     return Promise.resolve({
@@ -34,8 +43,12 @@ vi.mock('../src/lib/supabase/server', () => ({
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: 'biz_001', slug: 'empresa-teste', owner_id: 'user_owner_001', tenant_id: 'tenant_001', plan_tier: 'ouro' },
+              error: null,
+            }),
             single: vi.fn().mockResolvedValue({
-              data: { id: 'biz_001', owner_id: 'user_owner_001', tenant_id: 'tenant_001' },
+              data: { id: 'biz_001', slug: 'empresa-teste', owner_id: 'user_owner_001', tenant_id: 'tenant_001', plan_tier: 'ouro' },
               error: null,
             }),
           };
@@ -61,6 +74,7 @@ vi.mock('../src/lib/supabase/server', () => ({
               data: { id: 'id_123', title: 'Teste Factual', publication_status: 'published' },
               error: null,
             }),
+            then: (resolve: any) => resolve({ data: [{ id: 'id_123' }], count: 0, error: null }),
           };
         }
         return {
