@@ -248,7 +248,7 @@ export function ExpansionInterestForm({
               onClick={() => setStatus('idle')}
               className="inline-flex items-center justify-center rounded-full border border-[#4B161B]/30 px-5 py-2.5 text-xs font-bold text-[#4B161B] hover:bg-[#F0EBE2] cursor-pointer"
             >
-              Testar outro preenchimento
+              Enviar nova solicitação
             </button>
           </div>
         ) : (
@@ -570,20 +570,20 @@ export function ExpansionInterestForm({
               selectedInterest === 'advertiser' ||
               selectedInterest === 'partnership' ||
               selectedInterest === 'info') && (
-              <div className="space-y-1">
-                <label htmlFor="exp-notes" className="block text-xs font-bold text-[#4B161B]">
-                  Observações
-                </label>
-                <textarea
-                  id="exp-notes"
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Detalhes adicionais sobre o seu contato"
-                  className={inputCls}
-                />
-              </div>
-            )}
+                <div className="space-y-1">
+                  <label htmlFor="exp-notes" className="block text-xs font-bold text-[#4B161B]">
+                    Observações
+                  </label>
+                  <textarea
+                    id="exp-notes"
+                    rows={3}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Detalhes adicionais sobre o seu contato"
+                    className={inputCls}
+                  />
+                </div>
+              )}
 
             {/* Consentimento LGPD */}
             <div className="space-y-1.5 pt-2 border-t border-[#DED5C7]">

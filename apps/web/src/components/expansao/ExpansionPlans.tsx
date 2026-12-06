@@ -54,11 +54,10 @@ export function ExpansionPlans({
             return (
               <article
                 key={plan.tier}
-                className={`rounded-3xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 ${placement} ${
-                  isHighlighted
+                className={`rounded-3xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 ${placement} ${isHighlighted
                     ? 'border-[#C9A227] bg-[#4B161B] text-[#F8F5EF] shadow-xl'
                     : 'border-[#DED5C7] bg-white text-[#625B55]'
-                }`}
+                  }`}
               >
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-3">
@@ -117,7 +116,7 @@ export function ExpansionPlans({
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border border-[#DED5C7] bg-white p-6">
           <p className="text-sm text-[#625B55]">
-            Os valores e condições detalhadas são consultados diretamente na página oficial de planos.
+            Condições detalhadas são consultados diretamente na página oficial de planos.
           </p>
           {advertiseEnabled ? (
             <Link

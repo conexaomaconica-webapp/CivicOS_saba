@@ -97,7 +97,7 @@ export function DirectoryHeader({
         if (profile?.name) name = profile.name;
         // Membros vão para a própria conta; demais perfis (anunciante, admin) para a Central de Acessos.
         if (profile?.role && profile.role !== 'member') href = '/login';
-      } catch {}
+      } catch { }
       if (active) setViewer({ name: String(name).trim().split(/\s+/)[0] || 'Minha conta', href });
     };
 
@@ -155,37 +155,37 @@ export function DirectoryHeader({
   const isGuiaHome = isGuiaHomePathname(pathname, homeSwitchActive);
   const isBusinessProfilePage = Boolean(
     hideMobileSearchAndCategories ||
-      (pathname?.startsWith('/guia/') &&
-        !isGuiaHome &&
-        !isEmpresasListing &&
-        !isLodgesSection &&
-        !isBenefitsSection &&
-        !isEventsSection)
+    (pathname?.startsWith('/guia/') &&
+      !isGuiaHome &&
+      !isEmpresasListing &&
+      !isLodgesSection &&
+      !isBenefitsSection &&
+      !isEventsSection)
   );
 
   const headerSearchMode: 'businesses' | 'lodges' | 'benefits' | 'events' = isLodgesSection
     ? 'lodges'
     : isBenefitsSection
-    ? 'benefits'
-    : isEventsSection
-    ? 'events'
-    : 'businesses';
+      ? 'benefits'
+      : isEventsSection
+        ? 'events'
+        : 'businesses';
 
   const headerPlaceholder = isLodgesSection
     ? 'Buscar por cidade, potência, dia da reunião ou nome da loja...'
     : isBenefitsSection
-    ? 'Buscar benefícios, descontos ou empresas...'
-    : isEventsSection
-    ? 'Buscar eventos, palestras ou comunicados...'
-    : 'Buscar empresas ou serviços...';
+      ? 'Buscar benefícios, descontos ou empresas...'
+      : isEventsSection
+        ? 'Buscar eventos, palestras ou comunicados...'
+        : 'Buscar empresas ou serviços...';
 
   const headerActionUrl = isLodgesSection
     ? '/guia/lojas'
     : isBenefitsSection
-    ? '/guia/beneficios'
-    : isEventsSection
-    ? '/guia/eventos'
-    : '/guia/empresas';
+      ? '/guia/beneficios'
+      : isEventsSection
+        ? '/guia/eventos'
+        : '/guia/empresas';
 
   const headerPotencies = React.useMemo(() => {
     const base = [...DEFAULT_HEADER_POTENCIES];
@@ -313,9 +313,8 @@ export function DirectoryHeader({
       <div
         role="dialog"
         aria-label="Selecionar localização"
-        className={`absolute top-full mt-2 ${
-          align === 'right' ? 'right-0' : 'left-0'
-        } z-[1300] w-72 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C9A227]/40 bg-white p-3.5 text-stone-900 shadow-2xl space-y-3`}
+        className={`absolute top-full mt-2 ${align === 'right' ? 'right-0' : 'left-0'
+          } z-[1300] w-72 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C9A227]/40 bg-white p-3.5 text-stone-900 shadow-2xl space-y-3`}
       >
         <button
           type="button"
@@ -323,11 +322,10 @@ export function DirectoryHeader({
             setSelectedStateUf('');
             selectCityAndClose('');
           }}
-          className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
-            !activeCity
+          className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${!activeCity
               ? 'bg-[#4B161B] text-white'
               : 'bg-stone-100 text-[#4B161B] hover:bg-stone-200'
-          }`}
+            }`}
         >
           <span>Todo o Brasil (Todas as cidades)</span>
           {!activeCity && <Check className="w-3.5 h-3.5 text-[#C9A227]" />}
@@ -364,11 +362,10 @@ export function DirectoryHeader({
                     key={c}
                     type="button"
                     onClick={() => selectCityAndClose(c)}
-                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      activeCity === c
+                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${activeCity === c
                         ? 'bg-[#4B161B]/10 text-[#4B161B]'
                         : 'text-stone-700 hover:bg-stone-100'
-                    }`}
+                      }`}
                   >
                     <span>{c}</span>
                     {activeCity === c && <Check className="w-3.5 h-3.5 text-[#4B161B]" />}
@@ -376,7 +373,7 @@ export function DirectoryHeader({
                 ))}
               </div>
             ) : (
-              <p className="rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
+              <p className="whitespace-normal break-words rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
                 Ainda não há empresas cadastradas em {stateInfo?.name || selectedStateUf}. Em breve novas cidades!
               </p>
             )}
@@ -404,310 +401,308 @@ export function DirectoryHeader({
     <>
       <header className="dh-header sticky top-0 z-[1100]">
         <div className="dh-container dh-header__inner hidden md:flex">
-        {/* Brand / Logo */}
-        <Link href="/guia" className="dh-header__brand">
-          <Image
-            src={logoSrc}
-            alt={appName}
-            width={160}
-            height={56}
-            className="h-12 w-auto object-contain py-1"
-            priority
-            unoptimized
-          />
-        </Link>
-
-        {/* Navigation Links (Desktop) */}
-        <nav className="dh-header__nav hidden md:flex" aria-label="Navegação do Guia">
-          {navLinks.map((link) => {
-            const active = isLinkActive(link.href, link.exact);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`dh-header__link ${active ? 'dh-header__link--active' : ''}`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Desktop Actions & City Selector */}
-        <div className="dh-header__actions hidden md:flex items-center gap-3">
-          {/* Seletor de Cidade / Estado (Todo o Brasil) */}
-          <div ref={desktopPickerRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setCityPickerOpen((prev) => (prev === 'desktop' ? null : 'desktop'))}
-              aria-expanded={cityPickerOpen === 'desktop'}
-              aria-label="Filtrar por cidade ou estado"
-              className="dh-city-dropdown inline-flex items-center gap-1.5 text-white font-semibold text-xs cursor-pointer"
-            >
-              <MapPin className="w-4 h-4 text-[#C9A227] shrink-0" />
-              <span className="max-w-[140px] truncate">{activeCity || 'Todo o Brasil'}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
-            </button>
-            {cityPickerOpen === 'desktop' && renderLocationPopover('right')}
-          </div>
-
-          {/* Botão de Favoritos com Badge */}
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="dh-header__icon-btn relative"
-            title="Ver meus favoritos"
-            aria-label="Favoritos"
-          >
-            <Heart className={`w-5 h-5 ${favoritesCount > 0 ? 'fill-red-500 text-red-500' : ''}`} />
-            {favoritesCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-[#2b060d] animate-pulse">
-                {favoritesCount}
-              </span>
-            )}
-          </button>
-
-          {/* Botão Anunciar Empresa */}
-          <Link
-            href="/anunciar"
-            className="hidden lg:flex items-center gap-1.5 bg-[#C9A227]/15 hover:bg-[#C9A227]/25 text-[#f3cf68] hover:text-white text-xs font-semibold px-3.5 py-1.5 rounded-full border border-[#C9A227]/50 shadow-sm transition-all"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>Anunciar</span>
+          {/* Brand / Logo */}
+          <Link href="/guia" className="dh-header__brand">
+            <Image
+              src={logoSrc}
+              alt={appName}
+              width={160}
+              height={56}
+              className="h-12 w-auto object-contain py-1"
+              priority
+              unoptimized
+            />
           </Link>
 
-          {/* Sessão: Entrar / Cadastrar (visitante) ou Minha conta + Sair (logado) */}
-          {viewer === undefined ? (
-            <span className="h-8 w-24" aria-hidden="true" />
-          ) : viewer ? (
-            <div className="flex items-center gap-2">
-              <Link
-                href={viewer.href}
-                className="flex items-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold px-4 py-1.5 rounded-full shadow-md hover:shadow-lg transition-all border border-[#ffd866]/30"
-                title="Ir para minha conta"
-              >
-                <User className="w-4 h-4 text-[#2b060d]" />
-                <span className="max-w-[64px] truncate lg:max-w-[110px]">Olá, {viewer.name}</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="dh-header__icon-btn"
-                title="Sair"
-                aria-label="Sair da conta"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <>
-              <Link href={registerHref} className="hidden 2xl:inline whitespace-nowrap text-xs font-semibold text-[#f3cf68] hover:text-white transition-colors">
-                Cadastre-se grátis
-              </Link>
-              <Link
-                href={loginHref}
-                className="flex items-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold px-4 py-1.5 rounded-full shadow-md hover:shadow-lg transition-all border border-[#ffd866]/30"
-              >
-                <User className="w-4 h-4 text-[#2b060d]" />
-                <span>Entrar</span>
-              </Link>
-            </>
-          )}
-        </div>
-
-      </div>
-
-      {/* Topo Mobile (< md) — Formato idêntico ao App nativo da Conexão Maçônica */}
-      <div className="flex flex-col gap-2 px-3 pt-2 pb-2 md:hidden bg-[#4b161b] text-white border-b border-[#c9a227]/40 shadow-md">
-        {/* Linha 1: Marca + Seletor de Cidades ao lado da Logo + Ações */}
-        <div className="flex items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Link href="/guia" className="inline-flex shrink-0 items-center" aria-label="Conexão Maçônica — início">
-              <Image
-                src={logoSrc}
-                alt={appName}
-                width={160}
-                height={56}
-                className="h-8 w-auto object-contain brightness-110"
-                priority
-                unoptimized
-              />
-            </Link>
-
-            {/* Seletor de Cidades/Estados no topo ao lado da logo (Web Mobile) */}
-            <div ref={mobilePickerRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setCityPickerOpen((prev) => (prev === 'mobile' ? null : 'mobile'))}
-                aria-expanded={cityPickerOpen === 'mobile'}
-                aria-label="Filtrar por cidade ou estado"
-                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[#c9a227]/50 bg-white/10 text-xs font-semibold text-[#f3eedd] max-w-[170px] hover:bg-white/15 transition-colors cursor-pointer"
-              >
-                <MapPin className="w-3.5 h-3.5 text-[#c9a227] shrink-0" />
-                <span className="truncate">{activeCity || 'Todo o Brasil'}</span>
-                <span className="text-[#dfbd58] text-[10px] shrink-0">▾</span>
-              </button>
-              {cityPickerOpen === 'mobile' && renderLocationPopover('left')}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Favoritos */}
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="dh-header__icon-btn relative p-1.5"
-              aria-label="Favoritos"
-            >
-              <Heart className={`w-4 h-4 ${favoritesCount > 0 ? 'fill-red-500 text-red-500' : ''}`} />
-              {favoritesCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
-                  {favoritesCount}
-                </span>
-              )}
-            </button>
-
-            {/* Menu */}
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="dh-header__icon-btn p-1.5 text-white"
-              aria-label="Abrir menu de navegação"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5 text-[#c9a227]" /> : <Menu className="w-5 h-5 text-white" />}
-            </button>
-          </div>
-        </div>
-
-        {!isBusinessProfilePage && (
-          <>
-            {/* Linha 2: Campo Buscar contextual conforme a página atual */}
-            <DirectoryLiveSearchBox
-              variant="header"
-              searchMode={headerSearchMode}
-              placeholder={headerPlaceholder}
-              selectedCity={activeCity}
-              selectedPotency={isLodgesSection ? currentPotency : undefined}
-              availableCities={citiesToDisplay}
-              categories={headerCategories.map((c) => ({ id: 'id' in c ? c.id : undefined, slug: c.slug, name: c.name }))}
-              initialQuery={searchParams ? (searchParams.get('q') || '') : ''}
-              actionUrl={headerActionUrl}
-            />
-
-            {/* Linha de Navegação Rápida no Mobile: Empresas | Lojas Maçônicas | Benefícios | Eventos */}
-            <nav className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-1 pb-0.5 md:hidden" aria-label="Navegação do Guia">
-              {navLinks.map((link) => {
-                const active = isLinkActive(link.href, link.exact);
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${
-                      active
-                        ? 'bg-[#c9a227] text-[#2b060d] shadow-sm'
-                        : 'bg-white/10 text-white/90 hover:bg-white/15'
-                    }`}
-                  >
-                    <link.icon className={`w-3.5 h-3.5 ${active ? 'text-[#2b060d]' : 'text-[#c9a227]'}`} />
-                    <span>{link.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          </>
-        )}
-      </div>
-
-      {/* Mobile Drawer Menu Overlay */}
-      {mobileMenuOpen && (
-        <div className="animate-fadeIn border-b border-[#c9a227]/40 bg-[#4b161b] px-4 py-5 shadow-2xl transition-all md:hidden">
-          <nav className="flex flex-col gap-3 mb-5">
+          {/* Navigation Links (Desktop) */}
+          <nav className="dh-header__nav hidden md:flex" aria-label="Navegação do Guia">
             {navLinks.map((link) => {
               const active = isLinkActive(link.href, link.exact);
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`text-sm font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-between ${
-                    active
-                      ? 'bg-[#C9A227]/20 text-[#f3cf68] border-l-4 border-[#C9A227]'
-                      : 'text-white/80 hover:bg-white/5 hover:text-white'
-                  }`}
+                  className={`dh-header__link ${active ? 'dh-header__link--active' : ''}`}
                 >
-                  <span>{link.label}</span>
+                  {link.label}
                 </Link>
               );
             })}
           </nav>
 
-          <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
+          {/* Desktop Actions & City Selector */}
+          <div className="dh-header__actions hidden md:flex items-center gap-3">
+            {/* Seletor de Cidade / Estado (Todo o Brasil) */}
+            <div ref={desktopPickerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setCityPickerOpen((prev) => (prev === 'desktop' ? null : 'desktop'))}
+                aria-expanded={cityPickerOpen === 'desktop'}
+                aria-label="Filtrar por cidade ou estado"
+                className="dh-city-dropdown inline-flex items-center gap-1.5 text-white font-semibold text-xs cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#C9A227] shrink-0" />
+                <span className="max-w-[140px] truncate">{activeCity || 'Todo o Brasil'}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
+              </button>
+              {cityPickerOpen === 'desktop' && renderLocationPopover('right')}
+            </div>
+
+            {/* Botão de Favoritos com Badge */}
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="dh-header__icon-btn relative"
+              title="Ver meus favoritos"
+              aria-label="Favoritos"
+            >
+              <Heart className={`w-5 h-5 ${favoritesCount > 0 ? 'fill-red-500 text-red-500' : ''}`} />
+              {favoritesCount > 0 && (
+                <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-[#2b060d] animate-pulse">
+                  {favoritesCount}
+                </span>
+              )}
+            </button>
+
+            {/* Botão Anunciar Empresa */}
             <Link
               href="/anunciar"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center justify-center gap-2 bg-[#C9A227]/15 hover:bg-[#C9A227]/25 text-[#f3cf68] text-xs font-semibold py-2.5 rounded-xl border border-[#C9A227]/50 w-full shadow-sm transition-all"
+              className="hidden lg:flex items-center gap-1.5 bg-[#C9A227]/15 hover:bg-[#C9A227]/25 text-[#f3cf68] hover:text-white text-xs font-semibold px-3.5 py-1.5 rounded-full border border-[#C9A227]/50 shadow-sm transition-all"
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>Anunciar Empresa</span>
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Anunciar</span>
             </Link>
 
-            {viewer ? (
-              <>
+            {/* Sessão: Entrar / Cadastrar (visitante) ou Minha conta + Sair (logado) */}
+            {viewer === undefined ? (
+              <span className="h-8 w-24" aria-hidden="true" />
+            ) : viewer ? (
+              <div className="flex items-center gap-2">
                 <Link
                   href={viewer.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold py-2.5 rounded-xl shadow-md w-full transition-all border border-[#ffd866]/30"
+                  className="flex items-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold px-4 py-1.5 rounded-full shadow-md hover:shadow-lg transition-all border border-[#ffd866]/30"
+                  title="Ir para minha conta"
                 >
                   <User className="w-4 h-4 text-[#2b060d]" />
-                  <span>Olá, {viewer.name} — minha conta</span>
+                  <span className="max-w-[64px] truncate lg:max-w-[110px]">Olá, {viewer.name}</span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  className="flex items-center justify-center gap-2 text-white/80 hover:text-white text-xs font-semibold py-2 w-full"
+                  className="dh-header__icon-btn"
+                  title="Sair"
+                  aria-label="Sair da conta"
                 >
                   <LogOut className="w-4 h-4" />
-                  <span>Sair</span>
                 </button>
-              </>
+              </div>
             ) : (
               <>
-                <Link
-                  href={loginHref}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold py-2.5 rounded-xl shadow-md w-full transition-all border border-[#ffd866]/30"
-                >
-                  <User className="w-4 h-4 text-[#2b060d]" />
-                  <span>Entrar no Portal</span>
+                <Link href={registerHref} className="hidden 2xl:inline whitespace-nowrap text-xs font-semibold text-[#f3cf68] hover:text-white transition-colors">
+                  Cadastre-se grátis
                 </Link>
                 <Link
-                  href={registerHref}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-center gap-2 text-[#f3cf68] hover:text-white text-xs font-semibold py-2 w-full"
+                  href={loginHref}
+                  className="flex items-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold px-4 py-1.5 rounded-full shadow-md hover:shadow-lg transition-all border border-[#ffd866]/30"
                 >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Cadastre-se grátis como membro</span>
+                  <User className="w-4 h-4 text-[#2b060d]" />
+                  <span>Entrar</span>
                 </Link>
               </>
             )}
           </div>
-        </div>
-      )}
-    </header>
 
-    {/* Linha 3: Slider Horizontal de Ícones (Carrossel não-fixo: rola livremente abaixo da barra de busca) */}
-    {!isBusinessProfilePage && (
-      <div
-        className="w-full px-3 overflow-x-auto scrollbar-none py-1.5 bg-[#4b161b] border-b border-[#c9a227]/30 md:hidden"
-        role="region"
-        aria-label={
-          isLodgesSection
-            ? 'Potências Maçônicas'
-            : isEventsSection
-            ? 'Filtrar eventos por origem'
-            : 'Categorias em destaque'
-        }
-      >
-        <div className="flex gap-2.5 w-max">
-          {isLodgesSection
-            ? headerPotencies.map((pot) => {
+        </div>
+
+        {/* Topo Mobile (< md) — Formato idêntico ao App nativo da Conexão Maçônica */}
+        <div className="flex flex-col gap-2 px-3 pt-2 pb-2 md:hidden bg-[#4b161b] text-white border-b border-[#c9a227]/40 shadow-md">
+          {/* Linha 1: Marca + Seletor de Cidades ao lado da Logo + Ações */}
+          <div className="flex items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Link href="/guia" className="inline-flex shrink-0 items-center" aria-label="Conexão Maçônica — início">
+                <Image
+                  src={logoSrc}
+                  alt={appName}
+                  width={160}
+                  height={56}
+                  className="h-8 w-auto object-contain brightness-110"
+                  priority
+                  unoptimized
+                />
+              </Link>
+
+              {/* Seletor de Cidades/Estados no topo ao lado da logo (Web Mobile) */}
+              <div ref={mobilePickerRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCityPickerOpen((prev) => (prev === 'mobile' ? null : 'mobile'))}
+                  aria-expanded={cityPickerOpen === 'mobile'}
+                  aria-label="Filtrar por cidade ou estado"
+                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[#c9a227]/50 bg-white/10 text-xs font-semibold text-[#f3eedd] max-w-[170px] hover:bg-white/15 transition-colors cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#c9a227] shrink-0" />
+                  <span className="truncate">{activeCity || 'Todo o Brasil'}</span>
+                  <span className="text-[#dfbd58] text-[10px] shrink-0">▾</span>
+                </button>
+                {cityPickerOpen === 'mobile' && renderLocationPopover('left')}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {/* Favoritos */}
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="dh-header__icon-btn relative p-1.5"
+                aria-label="Favoritos"
+              >
+                <Heart className={`w-4 h-4 ${favoritesCount > 0 ? 'fill-red-500 text-red-500' : ''}`} />
+                {favoritesCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
+                    {favoritesCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Menu */}
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="dh-header__icon-btn p-1.5 text-white"
+                aria-label="Abrir menu de navegação"
+              >
+                {mobileMenuOpen ? <X className="w-5 h-5 text-[#c9a227]" /> : <Menu className="w-5 h-5 text-white" />}
+              </button>
+            </div>
+          </div>
+
+          {!isBusinessProfilePage && (
+            <>
+              {/* Linha 2: Campo Buscar contextual conforme a página atual */}
+              <DirectoryLiveSearchBox
+                variant="header"
+                searchMode={headerSearchMode}
+                placeholder={headerPlaceholder}
+                selectedCity={activeCity}
+                selectedPotency={isLodgesSection ? currentPotency : undefined}
+                availableCities={citiesToDisplay}
+                categories={headerCategories.map((c) => ({ id: 'id' in c ? c.id : undefined, slug: c.slug, name: c.name }))}
+                initialQuery={searchParams ? (searchParams.get('q') || '') : ''}
+                actionUrl={headerActionUrl}
+              />
+
+              {/* Linha de Navegação Rápida no Mobile: Empresas | Lojas Maçônicas | Benefícios | Eventos */}
+              <nav className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-1 pb-0.5 md:hidden" aria-label="Navegação do Guia">
+                {navLinks.map((link) => {
+                  const active = isLinkActive(link.href, link.exact);
+                  return (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all ${active
+                          ? 'bg-[#c9a227] text-[#2b060d] shadow-sm'
+                          : 'bg-white/10 text-white/90 hover:bg-white/15'
+                        }`}
+                    >
+                      <link.icon className={`w-3.5 h-3.5 ${active ? 'text-[#2b060d]' : 'text-[#c9a227]'}`} />
+                      <span>{link.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Drawer Menu Overlay */}
+        {mobileMenuOpen && (
+          <div className="animate-fadeIn border-b border-[#c9a227]/40 bg-[#4b161b] px-4 py-5 shadow-2xl transition-all md:hidden">
+            <nav className="flex flex-col gap-3 mb-5">
+              {navLinks.map((link) => {
+                const active = isLinkActive(link.href, link.exact);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`text-sm font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-between ${active
+                        ? 'bg-[#C9A227]/20 text-[#f3cf68] border-l-4 border-[#C9A227]'
+                        : 'text-white/80 hover:bg-white/5 hover:text-white'
+                      }`}
+                  >
+                    <span>{link.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
+              <Link
+                href="/anunciar"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-center gap-2 bg-[#C9A227]/15 hover:bg-[#C9A227]/25 text-[#f3cf68] text-xs font-semibold py-2.5 rounded-xl border border-[#C9A227]/50 w-full shadow-sm transition-all"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Anunciar Empresa</span>
+              </Link>
+
+              {viewer ? (
+                <>
+                  <Link
+                    href={viewer.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold py-2.5 rounded-xl shadow-md w-full transition-all border border-[#ffd866]/30"
+                  >
+                    <User className="w-4 h-4 text-[#2b060d]" />
+                    <span>Olá, {viewer.name} — minha conta</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    className="flex items-center justify-center gap-2 text-white/80 hover:text-white text-xs font-semibold py-2 w-full"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sair</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href={loginHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 bg-[#C9A227] hover:bg-[#b89320] text-[#2b060d] text-xs font-bold py-2.5 rounded-xl shadow-md w-full transition-all border border-[#ffd866]/30"
+                  >
+                    <User className="w-4 h-4 text-[#2b060d]" />
+                    <span>Entrar no Portal</span>
+                  </Link>
+                  <Link
+                    href={registerHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 text-[#f3cf68] hover:text-white text-xs font-semibold py-2 w-full"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Cadastre-se grátis como membro</span>
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Linha 3: Slider Horizontal de Ícones (Carrossel não-fixo: rola livremente abaixo da barra de busca) */}
+      {!isBusinessProfilePage && (
+        <div
+          className="w-full px-3 overflow-x-auto scrollbar-none py-1.5 bg-[#4b161b] border-b border-[#c9a227]/30 md:hidden"
+          role="region"
+          aria-label={
+            isLodgesSection
+              ? 'Potências Maçônicas'
+              : isEventsSection
+                ? 'Filtrar eventos por origem'
+                : 'Categorias em destaque'
+          }
+        >
+          <div className="flex gap-2.5 w-max">
+            {isLodgesSection
+              ? headerPotencies.map((pot) => {
                 const canonicalCurrent = canonicalPotencyCode(currentPotency);
                 const isActive =
                   (!pot.code && !canonicalCurrent) ||
@@ -717,16 +712,14 @@ export function DirectoryHeader({
                     key={pot.key || 'all-potencies'}
                     type="button"
                     onClick={() => handlePotencyClick(pot.code)}
-                    className={`flex flex-col items-center gap-1 w-[64px] shrink-0 text-center transition-all ${
-                      isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
-                    }`}
+                    className={`flex flex-col items-center gap-1 w-[64px] shrink-0 text-center transition-all ${isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
+                      }`}
                   >
                     <div
-                      className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${
-                        isActive
+                      className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${isActive
                           ? 'bg-[#c9a227] text-[#2a0a10] ring-2 ring-white shadow-md'
                           : 'bg-[#fffdfa] text-[#4b161b] border border-[#e2d1bd] hover:border-[#c9a227]'
-                      }`}
+                        }`}
                     >
                       <PotencyHeaderIcon code={pot.code} />
                       {pot.code && (
@@ -737,95 +730,88 @@ export function DirectoryHeader({
                       )}
                     </div>
                     <span
-                      className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${
-                        isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
-                      }`}
+                      className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
+                        }`}
                     >
                       {pot.label}
                     </span>
                   </button>
                 );
               })
-            : isEventsSection
-            ? EVENT_HEADER_FILTERS.map((evFilter) => {
-                const isActive =
-                  (evFilter.type === 'all' && (!currentEventType || currentEventType === 'all')) ||
-                  currentEventType === evFilter.type;
-                return (
-                  <button
-                    key={evFilter.key}
-                    type="button"
-                    onClick={() => handleEventTypeClick(evFilter.type)}
-                    className={`flex flex-col items-center gap-1 w-[76px] shrink-0 text-center transition-all ${
-                      isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
-                    }`}
-                  >
-                    <div
-                      className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${
-                        isActive
-                          ? 'bg-[#c9a227] text-[#2a0a10] ring-2 ring-white shadow-md'
-                          : 'bg-[#fffdfa] text-[#4b161b] border border-[#e2d1bd] hover:border-[#c9a227]'
-                      }`}
+              : isEventsSection
+                ? EVENT_HEADER_FILTERS.map((evFilter) => {
+                  const isActive =
+                    (evFilter.type === 'all' && (!currentEventType || currentEventType === 'all')) ||
+                    currentEventType === evFilter.type;
+                  return (
+                    <button
+                      key={evFilter.key}
+                      type="button"
+                      onClick={() => handleEventTypeClick(evFilter.type)}
+                      className={`flex flex-col items-center gap-1 w-[76px] shrink-0 text-center transition-all ${isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
+                        }`}
                     >
-                      <EventHeaderIcon type={evFilter.type} />
-                      {evFilter.type !== 'all' && (
-                        <span
-                          className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#c9a227] border-2 border-[#4b161b]"
-                          title={`Eventos de ${evFilter.label}`}
-                        />
-                      )}
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${
-                        isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
-                      }`}
+                      <div
+                        className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${isActive
+                            ? 'bg-[#c9a227] text-[#2a0a10] ring-2 ring-white shadow-md'
+                            : 'bg-[#fffdfa] text-[#4b161b] border border-[#e2d1bd] hover:border-[#c9a227]'
+                          }`}
+                      >
+                        <EventHeaderIcon type={evFilter.type} />
+                        {evFilter.type !== 'all' && (
+                          <span
+                            className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#c9a227] border-2 border-[#4b161b]"
+                            title={`Eventos de ${evFilter.label}`}
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
+                          }`}
+                      >
+                        {evFilter.label}
+                      </span>
+                    </button>
+                  );
+                })
+                : headerCategories.map((cat) => {
+                  const isActive = currentCat === cat.slug;
+                  const hasCount = ('business_count' in cat && (cat.business_count ?? 0) > 0) || Boolean((cat as any).isCatalog);
+                  return (
+                    <button
+                      key={cat.slug}
+                      type="button"
+                      onClick={() => handleCategoryClick(cat.slug)}
+                      className={`flex flex-col items-center gap-1 w-[60px] shrink-0 text-center transition-all ${isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
+                        }`}
                     >
-                      {evFilter.label}
-                    </span>
-                  </button>
-                );
-              })
-            : headerCategories.map((cat) => {
-                const isActive = currentCat === cat.slug;
-                const hasCount = ('business_count' in cat && (cat.business_count ?? 0) > 0) || Boolean((cat as any).isCatalog);
-                return (
-                  <button
-                    key={cat.slug}
-                    type="button"
-                    onClick={() => handleCategoryClick(cat.slug)}
-                    className={`flex flex-col items-center gap-1 w-[60px] shrink-0 text-center transition-all ${
-                      isActive ? 'scale-105' : 'opacity-90 hover:opacity-100'
-                    }`}
-                  >
-                    <div
-                      className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${
-                        isActive
-                          ? 'bg-[#c9a227] text-[#2a0a10] ring-2 ring-white shadow-md'
-                          : 'bg-[#fffdfa] text-[#4b161b] border border-[#e2d1bd] hover:border-[#c9a227]'
-                      }`}
-                    >
-                      <CategoryIcon slug={cat.slug} name={cat.name} />
-                      {hasCount && (
-                        <span
-                          className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#c9a227] border-2 border-[#4b161b]"
-                          title="Ativo no Catálogo"
-                        />
-                      )}
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${
-                        isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
-                      }`}
-                    >
-                      {cat.name}
-                    </span>
-                  </button>
-                );
-              })}
+                      <div
+                        className={`relative flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition-all ${isActive
+                            ? 'bg-[#c9a227] text-[#2a0a10] ring-2 ring-white shadow-md'
+                            : 'bg-[#fffdfa] text-[#4b161b] border border-[#e2d1bd] hover:border-[#c9a227]'
+                          }`}
+                      >
+                        <CategoryIcon slug={cat.slug} name={cat.name} />
+                        {hasCount && (
+                          <span
+                            className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#c9a227] border-2 border-[#4b161b]"
+                            title="Ativo no Catálogo"
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold leading-tight line-clamp-1 w-full ${isActive ? 'text-[#dfbd58]' : 'text-[#f3eedd]'
+                          }`}
+                      >
+                        {cat.name}
+                      </span>
+                    </button>
+                  );
+                })}
+          </div>
         </div>
-      </div>
-    )}
-  </>
-);
+      )}
+    </>
+  );
 }
 
