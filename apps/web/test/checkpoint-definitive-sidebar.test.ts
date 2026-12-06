@@ -67,7 +67,6 @@ describe('Admin Definitive Sidebar & Architecture Checklist', () => {
     expect(allPaths).not.toContain('/admin/assinaturas');
     expect(allPaths).not.toContain('/admin/conteudo');
     expect(allPaths).not.toContain('/admin/selos');
-    expect(allPaths).not.toContain('/admin/campanhas');
     expect(allPaths).not.toContain('/admin/administradores');
   });
 

@@ -50,6 +50,12 @@ const mockRedemptionsDb: any[] = [
 
 let currentMockUser: any = { id: 'usr_advertiser_member', role: 'member' };
 
+vi.mock('@/lib/advertiser/advertiser-contracting-state', () => ({
+  guardActivePortalMutation: vi.fn().mockImplementation(async () =>
+    currentMockUser ? { ok: true } : { ok: false, message: 'Acesso restrito.' }
+  ),
+}));
+
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(() => {
     return Promise.resolve({
