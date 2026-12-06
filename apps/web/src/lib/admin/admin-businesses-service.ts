@@ -2748,10 +2748,11 @@ export async function updateAdminBusinessDetailsAction(
       }
 
       // Exclui categorias secundárias anteriores deste negócio
-      const { error: deleteSecErr } = await (supabase as any)
+      const safeTenantId = (existing as { tenant_id: string }).tenant_id;
+      const { error: deleteSecErr } = await supabase
         .from('business_categories')
         .delete()
-        .eq('tenant_id', existing.tenant_id)
+        .eq('tenant_id', safeTenantId)
         .eq('business_id', businessId)
         .eq('is_primary', false);
       if (deleteSecErr) {
@@ -2760,12 +2761,12 @@ export async function updateAdminBusinessDetailsAction(
 
       // Insere as novas secundárias
       for (const secId of cleanSecondaryIds) {
-        const { error: upsertSecErr } = await (supabase as any)
+        const { error: upsertSecErr } = await supabase
           .from('business_categories')
           .upsert({
-            tenant_id: existing.tenant_id,
+            tenant_id: safeTenantId,
             business_id: businessId,
-            category_id: secId,
+            category_id: String(secId),
             is_primary: false,
           }, { onConflict: 'business_id,category_id' });
         if (upsertSecErr) {
@@ -4051,15 +4052,15 @@ export async function confirmAdminCommercialTermsAction(
     });
 
     try {
-      const dbAdmin = getAdminServiceClientSafe(supabase);
+      const typedAdmin = createServiceRoleClient() ?? supabase;
       const syncedAmountDue = Number((finalAmountCents / 100).toFixed(2));
-      const { error: invoiceSyncErr } = await (dbAdmin as any)
+      const { error: invoiceSyncErr } = await typedAdmin
         .from('invoices')
         .update({
           amount_due: syncedAmountDue,
           updated_at: new Date().toISOString(),
         })
-        .eq('business_id', biz.id)
+        .eq('business_id', (biz as { id: string }).id)
         .in('status', ['draft', 'open', 'overdue']);
       if (invoiceSyncErr) {
         console.warn('[reviewAdminCommercialTermsAction] Falha ao sincronizar fatura:', invoiceSyncErr.message);
@@ -4123,7 +4124,7 @@ export async function confirmAdminPermutaOrParceriaPaymentAction(
 
     if (isFree) {
       try {
-        const { error: invoicePayErr } = await (supabase as any)
+        const { error: invoicePayErr } = await supabase
           .from('invoices')
           .update({
             status: 'paid',
@@ -4970,8 +4971,8 @@ export async function manageAdminMediaAction(
           .eq('id', primaryCover.id).throwOnError();
 
         if (existingCovers.length > 1) {
-          const duplicateIds = existingCovers.slice(1).map((c: any) => c.id);
-          const { error: dupDelErr } = await (supabase as any)
+          const duplicateIds: string[] = (existingCovers as Array<{ id: string }>).slice(1).map((c) => String(c.id));
+          const { error: dupDelErr } = await supabase
             .from('business_media')
             .delete()
             .in('id', duplicateIds)
@@ -5275,7 +5276,8 @@ export async function updateAdminBusinessPlanAction(
 
       if (existingTerms?.id) {
         const keepPedra = Boolean(existingTerms.is_pedra_fundamental) && newPlanCode === 'acacia';
-        const { error: termsSyncErr } = await (dbAdmin as any)
+        const typedAdmin = createServiceRoleClient() ?? supabase;
+        const { error: termsSyncErr } = await typedAdmin
           .from('business_commercial_terms')
           .update({
             plan_code: newPlanCode,
@@ -5283,7 +5285,7 @@ export async function updateAdminBusinessPlanAction(
             is_pedra_fundamental: keepPedra,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', existingTerms.id);
+          .eq('id', (existingTerms as { id: string }).id);
         if (termsSyncErr) {
           console.warn('[setAdminBusinessPlanTierAction] Falha ao sincronizar termos comerciais:', termsSyncErr.message);
         }
@@ -5542,14 +5544,15 @@ export async function adminCorrectBusinessBillingAction(
 
     // 5. Atualiza commercial_status se coerente com pagamento/pendência
     let nextCommercialStatus = biz.commercial_status || 'pre_cadastro';
+    const typedBizAdmin = createServiceRoleClient() ?? supabase;
     if (input.sync_commercial_status !== false) {
       if (input.invoice_status !== 'paid' && input.subscription_status !== 'active') {
         if (nextCommercialStatus === 'pagamento_confirmado') {
           nextCommercialStatus = 'aguardando_pagamento';
-          const { error: statusDowngradeErr } = await (dbAdmin as any)
+          const { error: statusDowngradeErr } = await typedBizAdmin
             .from('businesses')
             .update({ commercial_status: nextCommercialStatus, updated_at: now })
-            .eq('id', biz.id);
+            .eq('id', (biz as { id: string }).id);
           if (statusDowngradeErr) {
             return { success: false, error: `Falha ao atualizar status comercial: ${statusDowngradeErr.message}` };
           }
@@ -5557,10 +5560,10 @@ export async function adminCorrectBusinessBillingAction(
       } else if (input.invoice_status === 'paid' && input.subscription_status === 'active') {
         if (['contrato_assinado', 'aguardando_pagamento', 'dados_comerciais_conferidos'].includes(nextCommercialStatus)) {
           nextCommercialStatus = 'pagamento_confirmado';
-          const { error: statusConfirmErr } = await (dbAdmin as any)
+          const { error: statusConfirmErr } = await typedBizAdmin
             .from('businesses')
             .update({ commercial_status: nextCommercialStatus, updated_at: now })
-            .eq('id', biz.id);
+            .eq('id', (biz as { id: string }).id);
           if (statusConfirmErr) {
             return { success: false, error: `Falha ao confirmar status comercial: ${statusConfirmErr.message}` };
           }

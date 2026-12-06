@@ -380,11 +380,11 @@ export async function saveStepDataAction(payload: {
 
       const savePaymentPreference = async () => {
         try {
-          const { error: attrErr } = await (adminClient as any)
+          const { error: attrErr } = await adminClient
             .from('business_attributes')
             .upsert(
               {
-                tenant_id: bizRow.tenant_id,
+                tenant_id: (bizRow as { tenant_id: string }).tenant_id,
                 business_id: bizId,
                 attribute_key: 'preferred_payment_method',
                 attribute_value: preferredPaymentMethod,
