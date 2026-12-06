@@ -380,7 +380,7 @@ export async function saveStepDataAction(payload: {
 
       const savePaymentPreference = async () => {
         try {
-          await (adminClient as any)
+          const { error: attrErr } = await (adminClient as any)
             .from('business_attributes')
             .upsert(
               {
@@ -391,6 +391,9 @@ export async function saveStepDataAction(payload: {
               },
               { onConflict: 'business_id,attribute_key' },
             );
+          if (attrErr) {
+            console.warn('[onboarding] Falha ao salvar preferred_payment_method:', attrErr.message);
+          }
         } catch {
           // Não bloqueia o pré-cadastro se o atributo auxiliar falhar
         }

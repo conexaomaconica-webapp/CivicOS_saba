@@ -818,7 +818,7 @@ export async function checkCommercialPaymentStatusAction(token: string): Promise
                 .maybeSingle();
 
               if (openInvoice && openInvoice.status !== 'paid') {
-                await (dbClient as any)
+                const { error: invoiceUpdateErr } = await (dbClient as any)
                   .from('invoices')
                   .update({
                     status: 'paid',
@@ -827,6 +827,9 @@ export async function checkCommercialPaymentStatusAction(token: string): Promise
                     updated_at: confirmedAt,
                   })
                   .eq('id', openInvoice.id);
+                if (invoiceUpdateErr) {
+                  console.warn('[ASAAS_POLL] Falha ao atualizar fatura:', invoiceUpdateErr.message);
+                }
               }
             } catch {
               /* melhor esforço */
@@ -835,7 +838,7 @@ export async function checkCommercialPaymentStatusAction(token: string): Promise
 
           if (latestAttempt?.id) {
             try {
-              await (dbClient as any)
+              const { error: attemptUpdateErr } = await (dbClient as any)
                 .from('payment_attempts')
                 .update({
                   status: 'success',
@@ -848,6 +851,9 @@ export async function checkCommercialPaymentStatusAction(token: string): Promise
                   },
                 })
                 .eq('id', latestAttempt.id);
+              if (attemptUpdateErr) {
+                console.warn('[ASAAS_POLL] Falha ao atualizar payment_attempt:', attemptUpdateErr.message);
+              }
             } catch {
               /* melhor esforço */
             }
