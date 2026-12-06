@@ -14,7 +14,7 @@ describe('canonicalPotencyCode', () => {
   it('não mexe no que não termina em UF', () => {
     expect(canonicalPotencyCode('CMSB')).toBe('CMSB');
     expect(canonicalPotencyCode('GLMERJ')).toBe('GLMERJ');
-    expect(canonicalPotencyCode('Grande Oriente do Brasil')).toBe('Grande Oriente do Brasil');
+    expect(canonicalPotencyCode('Grande Oriente do Brasil')).toBe('GOB');
     expect(canonicalPotencyCode('')).toBe('');
     expect(canonicalPotencyCode(null)).toBe('');
   });

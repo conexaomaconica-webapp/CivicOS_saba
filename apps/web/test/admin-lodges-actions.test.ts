@@ -5,6 +5,11 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }));
 
+let mockAdminServiceClient: unknown = null;
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => mockAdminServiceClient,
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createServerSideClient: vi.fn(),
 }));
@@ -44,6 +49,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
     const mockSupabase = {
       from: vi.fn(),
     };
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,
@@ -86,6 +92,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
       }),
     };
 
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,
@@ -142,6 +149,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
       }),
     };
 
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,
@@ -203,6 +211,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
       }),
     };
 
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,
@@ -246,6 +255,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
       }),
     };
 
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,
@@ -292,6 +302,7 @@ describe('SUÍTE DE TESTES — SERVER ACTIONS DE LOJAS MAÇÔNICAS (ADMIN)', () 
       }),
     };
 
+    mockAdminServiceClient = mockSupabase;
     vi.mocked(assertPlatformAdminAccess).mockResolvedValueOnce({
       supabase: mockSupabase as any,
       user: { id: 'admin-123' } as any,

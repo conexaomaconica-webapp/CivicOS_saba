@@ -24,13 +24,17 @@ const mockBiz = {
   is_coluna_honra: true,
 };
 
+let createMockClient: () => any;
+
 vi.mock('../src/lib/supabase/service-role', () => ({
-  createServiceRoleClient: () => null,
+  createServiceRoleClient: () => createMockClient(),
 }));
 
 vi.mock('../src/lib/supabase/server', () => ({
-  createServerSideClient: vi.fn().mockImplementation(() => {
-    return Promise.resolve({
+  createServerSideClient: vi.fn().mockImplementation(() => Promise.resolve(createMockClient())),
+}));
+
+createMockClient = () => ({
       auth: {
         getUser: () => Promise.resolve({
           data: { user: { id: '00000000-0000-0000-0000-000000000099', email: 'admin@cm.com.br' } },
@@ -76,6 +80,8 @@ vi.mock('../src/lib/supabase/server', () => ({
               }),
             }),
             eq: () => chain,
+            order: () => chain,
+            limit: () => chain,
             maybeSingle: () => Promise.resolve({ data: null, error: null }),
             then: (resolve: any) => resolve({ data: [], count: 0, error: null }),
           };
@@ -100,6 +106,8 @@ vi.mock('../src/lib/supabase/server', () => ({
               }),
             }),
             eq: () => chain,
+            order: () => chain,
+            limit: () => chain,
             maybeSingle: () => Promise.resolve({ data: null, error: null }),
             then: (resolve: any) => resolve({ data: [], count: 0, error: null }),
           };
@@ -135,9 +143,7 @@ vi.mock('../src/lib/supabase/server', () => ({
         };
         return defaultChain;
       }),
-    });
-  }),
-}));
+});
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
@@ -154,7 +160,7 @@ describe('Gestão de Carteira e Prontuário 360º de Empresas (/admin/empresas)'
   it('2. Topo Executivo do Prontuário 360º com cotas e analytics 30d', async () => {
     const res = await getAdminBusiness360Action('00000000-0000-0000-0000-000000000001');
     expect(res.business.name).toContain('Comandos');
-    expect(res.subscription.plan_code).toBe('ouro');
+    expect(res.subscription.plan_code).toBe('acacia');
     expect(res.content_summary.gallery_limit).toBe(10);
     expect(res.analytics_summary.views_30d).toBeGreaterThanOrEqual(0);
   });

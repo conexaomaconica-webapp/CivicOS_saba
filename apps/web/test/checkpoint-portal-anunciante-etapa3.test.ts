@@ -13,6 +13,10 @@ vi.mock('../src/lib/advertiser/advertiser-entitlements', () => ({
   getAdvertiserFeaturesAction: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock('../src/lib/advertiser/advertiser-contracting-state', () => ({
+  guardActivePortalMutation: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 vi.mock('next/headers', () => ({
   cookies: () => Promise.resolve({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }),
 }));

@@ -1,29 +1,39 @@
 #!/usr/bin/env node
 
 /**
- * Script de Lint Incremental — Conexão Maçônica / CivicOS SABA
+ * Script de Lint Incremental com Controle Progressivo de Dívida — Conexão Maçônica / CivicOS SABA
  *
  * Executa o ESLint estrito exclusivamente nos arquivos TypeScript/JavaScript
- * adicionados, modificados ou renomeados no Pull Request em relação à branch base.
+ * adicionados, modificados ou renomeados no Pull Request em relação à branch base,
+ * comparando violações por fingerprint contra a baseline auditável em `scripts/lint-debt-baseline.json`.
  *
  * Princípios e Garantias:
- * 1. Zero novos erros ou violações de regras toleradas.
- * 2. As regras rigorosas do ESLint continuam ativas e inalteradas.
- * 3. O pipeline de CI do GitHub Actions não é bloqueado pelo passivo de lint preexistente da main.
- * 4. Preserva integridade de Typecheck, Test e Build.
- * 5. Monitora alterações em arquivos de infraestrutura (ESLint, TypeScript, dependências, workflows).
+ * 1. Zero novos erros ou warnings tolerados (`--max-warnings=0` equivalente por violação).
+ * 2. As regras rigorosas do ESLint continuam 100% ativas e inalteradas.
+ * 3. Regras críticas de segurança/integridade nunca são aceitas na baseline.
+ * 4. Arquivos novos têm tolerância zero.
+ * 5. Troca 1-por-1 (remover violação antiga e inserir nova) é bloqueada por fingerprint.
+ * 6. Deslocamento de linhas é tratado sem falsos positivos.
+ * 7. Falha segura (fail-closed) se a baseline estiver ausente, corrompida ou adulterada.
  */
 
-import { execSync, spawnSync } from 'child_process';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  evaluateFileAgainstBaseline,
+  loadAndVerifyBaseline,
+  normalizePosixPath,
+  parseGitNameStatusZ,
+  ratchetBaseline,
+} from './lint-baseline.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+const baselinePath = path.join(__dirname, 'lint-debt-baseline.json');
 
-// 1. Identifica referência base (GitHub Actions PR base ou origin/main local)
 function getBaseRef() {
   const args = process.argv.slice(2);
   const baseArgIdx = args.indexOf('--base');
@@ -31,7 +41,6 @@ function getBaseRef() {
     return args[baseArgIdx + 1];
   }
 
-  // No GitHub Actions em contexto de Pull Request:
   if (process.env.GITHUB_BASE_REF) {
     const prBase = process.env.GITHUB_BASE_REF;
     for (const candidate of [`origin/${prBase}`, prBase]) {
@@ -45,7 +54,6 @@ function getBaseRef() {
     return prBase;
   }
 
-  // Em ambiente local ou push:
   for (const candidate of ['origin/main', 'main', 'HEAD~1']) {
     try {
       execSync(`git rev-parse --verify "${candidate}"`, { cwd: rootDir, stdio: 'ignore' });
@@ -58,7 +66,6 @@ function getBaseRef() {
   return 'HEAD';
 }
 
-// 2. Determina o ancestral comum (merge-base)
 function getMergeBase(baseRef) {
   try {
     const stdout = execSync(`git merge-base "${baseRef}" HEAD`, {
@@ -69,24 +76,21 @@ function getMergeBase(baseRef) {
     const hash = stdout.trim();
     if (hash) return hash;
   } catch {
-    // fallback se git merge-base falhar
+    // fallback
   }
   return baseRef;
 }
 
-// 3. Obtém arquivos alterados com NUL-separator (-z) para suporte a espaços e caracteres especiais
 function getChangedFiles(mergeBase) {
   try {
-    // Arquivos modificados/adicionados/renomeados entre mergeBase e working tree (ou HEAD)
     const diffTarget = process.env.CI ? `"${mergeBase}" HEAD` : `"${mergeBase}"`;
-    const stdout = execSync(`git diff -z --name-only --diff-filter=ACMR ${diffTarget}`, {
+    const stdout = execSync(`git diff -z -M --name-status ${diffTarget}`, {
       cwd: rootDir,
       encoding: 'utf-8',
       maxBuffer: 10 * 1024 * 1024,
     });
-    const changed = stdout.split('\0').map((f) => f.trim()).filter(Boolean);
+    const { files, renameMap } = parseGitNameStatusZ(stdout, rootDir);
 
-    // Se estiver em ambiente local, inclui também arquivos untracked novos
     if (!process.env.CI) {
       try {
         const untracked = execSync('git ls-files -z --others --exclude-standard', {
@@ -94,21 +98,20 @@ function getChangedFiles(mergeBase) {
           encoding: 'utf-8',
           maxBuffer: 10 * 1024 * 1024,
         });
-        const untrackedFiles = untracked.split('\0').map((f) => f.trim()).filter(Boolean);
-        changed.push(...untrackedFiles);
+        const untrackedFiles = untracked.split('\0').map((f) => normalizePosixPath(f.trim())).filter(Boolean);
+        files.push(...untrackedFiles);
       } catch {
         // ignora se falhar
       }
     }
 
-    return Array.from(new Set(changed));
+    return { files: Array.from(new Set(files)), renameMap };
   } catch (err) {
     console.error('Falha ao obter arquivos modificados via git diff:', err);
-    return [];
+    return { files: [], renameMap: new Map() };
   }
 }
 
-// 4. Verifica alterações em arquivos críticos de infraestrutura
 function checkCriticalConfigChanges(mergeBase) {
   try {
     const stdout = execSync(`git diff -z --name-only "${mergeBase}" HEAD`, {
@@ -125,23 +128,21 @@ function checkCriticalConfigChanges(mergeBase) {
       'tsconfig.json',
       'apps/web/tsconfig.json',
       '.github/workflows/',
+      'scripts/lint-debt-baseline.json',
+      'scripts/lint-baseline.mjs',
     ];
 
-    const affectedCritical = allChanged.filter((file) =>
+    return allChanged.filter((file) =>
       criticalPatterns.some((pattern) => file === pattern || file.startsWith(pattern))
     );
-
-    return affectedCritical;
   } catch {
     return [];
   }
 }
 
-// 5. Filtra arquivos aplicáveis para o ESLint estrito
 function isLintable(relPath) {
-  const normalized = relPath.replace(/\\/g, '/');
+  const normalized = normalizePosixPath(relPath);
 
-  // Ignora explicitamente arquivos gerados, builds, dependências e lockfiles
   if (
     normalized.endsWith('database.types.ts') ||
     normalized.endsWith('pnpm-lock.yaml') ||
@@ -153,12 +154,9 @@ function isLintable(relPath) {
     return false;
   }
 
-  // Aceita exclusivamente extensões TypeScript e JavaScript
   const validExtensions = ['.ts', '.tsx', '.mjs', '.js', '.jsx'];
-  const hasValidExt = validExtensions.some((ext) => normalized.endsWith(ext));
-  if (!hasValidExt) return false;
+  if (!validExtensions.some((ext) => normalized.endsWith(ext))) return false;
 
-  // Garante existência real no disco (trata arquivos renomeados ou deletados)
   const fullPath = path.resolve(rootDir, relPath);
   if (!fs.existsSync(fullPath)) return false;
   try {
@@ -167,14 +165,11 @@ function isLintable(relPath) {
     return false;
   }
 
-  // O ESLint type-checked requer que o arquivo pertença ao parserOptions.project de um tsconfig.json.
-  // Suporta pacote Web e pacotes/plugins sob o monorepo.
   const isInSource =
     normalized.startsWith('apps/web/src/') ||
     normalized.startsWith('packages/') ||
     normalized.startsWith('plugins/');
 
-  // Arquivos em test/ e e2e/ não fazem parte do parserOptions.project do Next.js e são validados pelo Vitest / Playwright
   if (
     normalized.includes('/test/') ||
     normalized.includes('/e2e/') ||
@@ -189,14 +184,55 @@ function isLintable(relPath) {
   return isInSource;
 }
 
+function runEslintJson(targetFiles) {
+  const eslintBin = path.join(rootDir, 'node_modules/eslint/bin/eslint.js');
+  const envWithHeap = {
+    ...process.env,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --max-old-space-size=4096`.trim(),
+  };
+
+  const res = spawnSync(
+    process.execPath,
+    ['--max-old-space-size=4096', eslintBin, '--max-warnings=0', '--format', 'json', ...targetFiles],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      maxBuffer: 50 * 1024 * 1024,
+      env: envWithHeap,
+    }
+  );
+
+  if (res.error) {
+    throw new Error(`Falha ao executar ESLint: ${res.error.message}`);
+  }
+
+  if (!res.stdout || !res.stdout.trim().startsWith('[')) {
+    if (res.stderr) console.error(res.stderr);
+    throw new Error(`Saída inválida do ESLint (exit ${res.status}): não foi possível obter JSON estruturado.`);
+  }
+
+  return JSON.parse(res.stdout);
+}
+
 function main() {
+  const args = process.argv.slice(2);
+  const doRatchet = args.includes('--ratchet');
+
   console.log('🔍 Executando Lint Incremental — Conexão Maçônica / CivicOS SABA');
+
+  let baseline;
+  try {
+    baseline = loadAndVerifyBaseline(baselinePath);
+    console.log(`🛡️  Baseline verificada (commit base: ${baseline.baseCommit.slice(0, 8)}, integridade SHA-256 OK).`);
+  } catch (err) {
+    console.error(`❌ Falha segura: ${err.message}`);
+    process.exit(1);
+  }
 
   const baseRef = getBaseRef();
   const mergeBase = getMergeBase(baseRef);
   console.log(`📌 Referência base: ${baseRef} (merge-base: ${mergeBase.slice(0, 8)})`);
 
-  // Auditoria de configurações críticas
   const criticalConfigs = checkCriticalConfigChanges(mergeBase);
   if (criticalConfigs.length > 0) {
     console.log(`ℹ️  Alterações em infraestrutura/configuração detectadas (${criticalConfigs.length}):`);
@@ -205,7 +241,7 @@ function main() {
     }
   }
 
-  const changed = getChangedFiles(mergeBase);
+  const { files: changed, renameMap } = getChangedFiles(mergeBase);
   const targetFiles = changed.filter(isLintable);
 
   if (targetFiles.length === 0) {
@@ -214,48 +250,65 @@ function main() {
     process.exit(0);
   }
 
-  console.log(`📋 Validando ${targetFiles.length} arquivo(s) modificado(s) com ESLint estrito (zero tolerância a erros/warnings):`);
+  console.log(`📋 Validando ${targetFiles.length} arquivo(s) modificado(s) com ESLint estrito (--max-warnings=0 + baseline):`);
   for (const file of targetFiles) {
     console.log(`   - ${file}`);
   }
 
-  // Executa eslint via pnpm exec (ou npx como fallback)
-  const isWindows = process.platform === 'win32';
-  const binName = isWindows ? 'pnpm.cmd' : 'pnpm';
-  const eslintArgs = ['exec', 'eslint', '--max-warnings=0', ...targetFiles];
+  console.log('\n⏳ Executando ESLint...');
+  const eslintResults = runEslintJson(targetFiles);
 
-  console.log('\n⏳ Executando ESLint via pnpm exec...');
-  const envWithHeap = {
-    ...process.env,
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --max-old-space-size=4096`.trim(),
-  };
+  const evaluations = [];
+  let totalBlocking = 0;
+  let totalPreExisting = 0;
+  let totalFixed = 0;
 
-  const result = spawnSync(binName, eslintArgs, {
-    cwd: rootDir,
-    stdio: 'inherit',
-    shell: isWindows,
-    env: envWithHeap,
-  });
+  for (const file of targetFiles) {
+    const absTarget = path.resolve(rootDir, file);
+    const resultEntry = eslintResults.find((r) => path.resolve(r.filePath) === absTarget) || { messages: [] };
+    const sourceText = fs.readFileSync(absTarget, 'utf8');
+    const oldFilePath = renameMap.get(normalizePosixPath(file)) || null;
 
-  if (result.error) {
-    // Fallback para npx se pnpm não estiver no path direto do subprocesso
-    console.warn('Fallback para npx eslint devido a erro no spawn do pnpm:', result.error.message);
-    const fallbackResult = spawnSync('npx', ['eslint', '--max-warnings=0', ...targetFiles], {
-      cwd: rootDir,
-      stdio: 'inherit',
-      shell: true,
-      env: envWithHeap,
+    const ev = evaluateFileAgainstBaseline({
+      filePath: file,
+      messages: resultEntry.messages || [],
+      sourceText,
+      baseline,
+      oldFilePath,
     });
-    if (fallbackResult.status !== 0) {
-      console.error(`\n❌ Falha no lint incremental: código de erro ${fallbackResult.status} encontrado.`);
-      process.exit(fallbackResult.status || 1);
+    evaluations.push(ev);
+    totalBlocking += ev.blockingViolations.length;
+    totalPreExisting += ev.preExistingMatched;
+    totalFixed += ev.fixedCount;
+
+    if (ev.blockingViolations.length > 0) {
+      console.error(`\n❌ ${ev.filePath}: ${ev.blockingViolations.length} violação(ões) bloqueante(s) (novas ou críticas):`);
+      for (const v of ev.blockingViolations) {
+        console.error(`   L${v.line}:${v.column} [${v.ruleId || 'syntax'}] (${v.reason}) ${v.message}`);
+      }
+    } else if (ev.preExistingMatched > 0 || ev.fixedCount > 0) {
+      console.log(
+        `   ✓ ${ev.filePath}: 0 novas violações | ${ev.preExistingMatched} preexistente(s) em baseline | ${ev.fixedCount} corrigida(s)`
+      );
+    } else {
+      console.log(`   ✓ ${ev.filePath}: 100% limpo (0 violações)`);
     }
-  } else if (result.status !== 0) {
-    console.error(`\n❌ Falha no lint incremental: código de erro ${result.status} encontrado.`);
-    process.exit(result.status || 1);
   }
 
-  console.log('\n✅ Lint incremental aprovado! Todos os arquivos modificados cumprem 100% das regras.');
+  if (totalBlocking > 0) {
+    console.error(`\n❌ Falha no lint incremental: ${totalBlocking} violação(ões) nova(s) ou crítica(s) encontrada(s).`);
+    process.exit(1);
+  }
+
+  if (doRatchet && totalFixed > 0) {
+    const shrunk = ratchetBaseline(baseline, evaluations);
+    fs.writeFileSync(baselinePath, JSON.stringify(shrunk, null, 2) + '\n', 'utf8');
+    console.log(`\n📉 Ratchet aplicado: ${totalFixed} violação(ões) antiga(s) removida(s) permanentemente da baseline.`);
+  }
+
+  console.log(
+    `\n✅ Lint incremental aprovado! 0 violações novas (${totalPreExisting} preexistente(s) controladas, ${totalFixed} eliminada(s)).`
+  );
   process.exit(0);
 }
 

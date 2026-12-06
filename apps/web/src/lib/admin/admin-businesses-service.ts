@@ -145,7 +145,11 @@ export async function createAdminBusinessCategoryAction(tenantId: string, rawNam
     const existing = (allCategories || []).find((c) => normalizeCategoryKey(c.name) === targetKey);
     if (existing) {
       if (!hasAccentedChars(existing.name) && hasAccentedChars(name)) {
-        await adminClient.from('categories').update({ name }).eq('id', existing.id);
+        const { error: accentErr } = await adminClient.from('categories').update({ name }).eq('id', existing.id);
+        if (accentErr) {
+          console.warn('[ensureAdminCategory] Falha ao atualizar acentuação da categoria:', accentErr.message);
+          return { success: true, category: existing };
+        }
         return { success: true, category: { id: existing.id, name } };
       }
       return { success: true, category: existing };
@@ -2744,23 +2748,30 @@ export async function updateAdminBusinessDetailsAction(
       }
 
       // Exclui categorias secundárias anteriores deste negócio
-      await (supabase as any)
+      const safeTenantId = (existing as { tenant_id: string }).tenant_id;
+      const { error: deleteSecErr } = await supabase
         .from('business_categories')
         .delete()
-        .eq('tenant_id', existing.tenant_id)
+        .eq('tenant_id', safeTenantId)
         .eq('business_id', businessId)
         .eq('is_primary', false);
+      if (deleteSecErr) {
+        return { success: false, error: `Falha ao limpar categorias secundárias: ${deleteSecErr.message}` };
+      }
 
       // Insere as novas secundárias
       for (const secId of cleanSecondaryIds) {
-        await (supabase as any)
+        const { error: upsertSecErr } = await supabase
           .from('business_categories')
           .upsert({
-            tenant_id: existing.tenant_id,
+            tenant_id: safeTenantId,
             business_id: businessId,
-            category_id: secId,
+            category_id: String(secId),
             is_primary: false,
           }, { onConflict: 'business_id,category_id' });
+        if (upsertSecErr) {
+          return { success: false, error: `Falha ao salvar categoria secundária: ${upsertSecErr.message}` };
+        }
       }
     }
 
@@ -4041,16 +4052,19 @@ export async function confirmAdminCommercialTermsAction(
     });
 
     try {
-      const dbAdmin = getAdminServiceClientSafe(supabase);
+      const typedAdmin = createServiceRoleClient() ?? supabase;
       const syncedAmountDue = Number((finalAmountCents / 100).toFixed(2));
-      await (dbAdmin as any)
+      const { error: invoiceSyncErr } = await typedAdmin
         .from('invoices')
         .update({
           amount_due: syncedAmountDue,
           updated_at: new Date().toISOString(),
         })
-        .eq('business_id', biz.id)
+        .eq('business_id', (biz as { id: string }).id)
         .in('status', ['draft', 'open', 'overdue']);
+      if (invoiceSyncErr) {
+        console.warn('[reviewAdminCommercialTermsAction] Falha ao sincronizar fatura:', invoiceSyncErr.message);
+      }
     } catch {
       // Silencia se não houver faturas ou em mocks simplificados
     }
@@ -4110,7 +4124,7 @@ export async function confirmAdminPermutaOrParceriaPaymentAction(
 
     if (isFree) {
       try {
-        await (supabase as any)
+        const { error: invoicePayErr } = await supabase
           .from('invoices')
           .update({
             status: 'paid',
@@ -4121,6 +4135,9 @@ export async function confirmAdminPermutaOrParceriaPaymentAction(
           })
           .eq('business_id', businessId)
           .in('status', ['draft', 'open', 'overdue']);
+        if (invoicePayErr) {
+          console.warn('[confirmAdminPermutaOrParceriaPaymentAction] Falha ao baixar fatura:', invoicePayErr.message);
+        }
       } catch {
         // Silencia caso não existam faturas prévias
       }
@@ -4954,12 +4971,15 @@ export async function manageAdminMediaAction(
           .eq('id', primaryCover.id).throwOnError();
 
         if (existingCovers.length > 1) {
-          const duplicateIds = existingCovers.slice(1).map((c: any) => c.id);
-          await (supabase as any)
+          const duplicateIds: string[] = (existingCovers as Array<{ id: string }>).slice(1).map((c) => String(c.id));
+          const { error: dupDelErr } = await supabase
             .from('business_media')
             .delete()
             .in('id', duplicateIds)
             .eq('business_id', businessId);
+          if (dupDelErr) {
+            console.warn('[manageAdminMediaAction] Falha ao limpar capas duplicadas:', dupDelErr.message);
+          }
         }
       } else {
         await (supabase as any)
@@ -5256,7 +5276,8 @@ export async function updateAdminBusinessPlanAction(
 
       if (existingTerms?.id) {
         const keepPedra = Boolean(existingTerms.is_pedra_fundamental) && newPlanCode === 'acacia';
-        await (dbAdmin as any)
+        const typedAdmin = createServiceRoleClient() ?? supabase;
+        const { error: termsSyncErr } = await typedAdmin
           .from('business_commercial_terms')
           .update({
             plan_code: newPlanCode,
@@ -5264,7 +5285,10 @@ export async function updateAdminBusinessPlanAction(
             is_pedra_fundamental: keepPedra,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', existingTerms.id);
+          .eq('id', (existingTerms as { id: string }).id);
+        if (termsSyncErr) {
+          console.warn('[setAdminBusinessPlanTierAction] Falha ao sincronizar termos comerciais:', termsSyncErr.message);
+        }
       }
     } catch {
       // Silencia em ambientes sem business_commercial_terms
@@ -5520,22 +5544,29 @@ export async function adminCorrectBusinessBillingAction(
 
     // 5. Atualiza commercial_status se coerente com pagamento/pendência
     let nextCommercialStatus = biz.commercial_status || 'pre_cadastro';
+    const typedBizAdmin = createServiceRoleClient() ?? supabase;
     if (input.sync_commercial_status !== false) {
       if (input.invoice_status !== 'paid' && input.subscription_status !== 'active') {
         if (nextCommercialStatus === 'pagamento_confirmado') {
           nextCommercialStatus = 'aguardando_pagamento';
-          await (dbAdmin as any)
+          const { error: statusDowngradeErr } = await typedBizAdmin
             .from('businesses')
             .update({ commercial_status: nextCommercialStatus, updated_at: now })
-            .eq('id', biz.id);
+            .eq('id', (biz as { id: string }).id);
+          if (statusDowngradeErr) {
+            return { success: false, error: `Falha ao atualizar status comercial: ${statusDowngradeErr.message}` };
+          }
         }
       } else if (input.invoice_status === 'paid' && input.subscription_status === 'active') {
         if (['contrato_assinado', 'aguardando_pagamento', 'dados_comerciais_conferidos'].includes(nextCommercialStatus)) {
           nextCommercialStatus = 'pagamento_confirmado';
-          await (dbAdmin as any)
+          const { error: statusConfirmErr } = await typedBizAdmin
             .from('businesses')
             .update({ commercial_status: nextCommercialStatus, updated_at: now })
-            .eq('id', biz.id);
+            .eq('id', (biz as { id: string }).id);
+          if (statusConfirmErr) {
+            return { success: false, error: `Falha ao confirmar status comercial: ${statusConfirmErr.message}` };
+          }
         }
       }
     }

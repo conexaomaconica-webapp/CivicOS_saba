@@ -46,6 +46,7 @@ const tables: Record<string, any[]> = {
   business_categories: [],
   business_masonic_links: [],
   business_responsibles: [],
+  business_commercial_terms: [],
 };
 
 vi.mock('../src/lib/supabase/server', () => ({
@@ -57,6 +58,7 @@ vi.mock('../src/lib/supabase/server', () => ({
         const chain: any = {
           select: () => chain,
           eq: () => chain,
+          in: () => chain,
           order: () => chain,
           maybeSingle: () => Promise.resolve({ data: null, error: null }),
           then: (resolve: any) => resolve({ data: tables[table] ?? [], error: null }),

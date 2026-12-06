@@ -25,6 +25,7 @@ vi.mock('next/headers', () => ({
 const mockBiz = {
   id: '00000000-0000-0000-0000-000000000001',
   tenant_id: '00000000-0000-0000-0000-000000000010',
+  owner_id: 'usr_onboarding_owner',
   name: 'Comandos Terceirização',
   slug: 'comandos-terceirizacao',
   plan_code: 'ouro',
@@ -100,6 +101,10 @@ vi.mock('@supabase/supabase-js', () => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(() => Promise.resolve(createMockSupabaseClient())),
   resolveTenantIdServer: vi.fn().mockResolvedValue('00000000-0000-0000-0000-000000000000'),
+}));
+
+vi.mock('@/lib/supabase/service-role', () => ({
+  createServiceRoleClient: vi.fn().mockImplementation(() => createMockSupabaseClient()),
 }));
 
 import {

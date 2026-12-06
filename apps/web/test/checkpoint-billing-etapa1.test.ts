@@ -10,7 +10,7 @@ describe('BLOCO 7 — ETAPA 1: Gateway Asaas & Webhook Reconciler Canônico', ()
       event: 'PAYMENT_RECEIVED',
       payment: {
         id: 'pay_asaas_1001',
-        externalReference: '00000000-0000-0000-0000-000000000201',
+        externalReference: '00000000-0000-4000-8000-000000000201',
         value: 199.0,
         planCode: 'ouro',
       },
@@ -20,7 +20,7 @@ describe('BLOCO 7 — ETAPA 1: Gateway Asaas & Webhook Reconciler Canônico', ()
     expect(parsed.provider).toBe('asaas');
     expect(parsed.providerEventId).toBe('evt_asaas_test_1001');
     expect(parsed.canonicalEvent).toBe('payment_confirmed');
-    expect(parsed.businessId).toBe('00000000-0000-0000-0000-000000000201');
+    expect(parsed.businessId).toBe('00000000-0000-4000-8000-000000000201');
     expect(parsed.amountCents).toBe(19900);
     expect(parsed.planCode).toBe('ouro');
   });

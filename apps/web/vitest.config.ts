@@ -14,6 +14,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    setupFiles: ['./test/helpers/vitest-setup.ts'],
     exclude: [
       '**/architecture.test.ts',
       '**/shell-boundary.test.ts',

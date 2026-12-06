@@ -49,7 +49,7 @@ describe('Checkpoint 7A — Contrato Público e Sanitização de Benefícios & S
 
     expect(presentation.benefit).toBeNull();
     expect(presentation.services).toHaveLength(2);
-    expect(presentation.services[0]).toEqual({ id: 's1', name: 'Serviço 1', description: null, iconName: null, priceInfo: null });
+    expect(presentation.services[0]).toEqual({ id: 's1', name: 'Serviço 1', description: null, iconName: null, imageUrl: null, priceInfo: null });
   });
 
   it('Sanitiza adequadamente plano Prata (1 benefício sem código VIP, até 5 serviços com descrição)', () => {

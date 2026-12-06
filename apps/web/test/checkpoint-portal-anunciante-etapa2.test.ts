@@ -27,6 +27,10 @@ function table(name: string) {
   return chain;
 }
 
+vi.mock('../src/lib/advertiser/advertiser-contracting-state', () => ({
+  guardActivePortalMutation: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(async () => ({
     from: (name: string) => table(name),
