@@ -8,14 +8,18 @@ export const metadata = {
   title: 'Notificações & Avisos · Portal do Anunciante | Conexão Maçônica',
 };
 
-export default async function AdvertiserNotificationsPage() {
-  let isUserAuthenticated = false;
+export default async function AdvertiserNotificationsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ businessId?: string }>;
+}) {
+  let isUserAuthenticated: boolean;
 
   try {
     const supabase = await createServerSideClient();
     const { data } = await supabase.auth.getUser();
     isUserAuthenticated = Boolean(data?.user);
-  } catch (_e) {
+  } catch {
     isUserAuthenticated = false;
   }
 
@@ -23,7 +27,8 @@ export default async function AdvertiserNotificationsPage() {
     redirect('/login?redirect=%2Fanunciante%2Fnotificacoes');
   }
 
-  const dto = await getAdvertiserNotificationsDTOAction();
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const dto = await getAdvertiserNotificationsDTOAction(resolvedParams?.businessId);
 
   return <AdvertiserNotificationsClient data={dto} />;
 }

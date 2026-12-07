@@ -46,6 +46,14 @@ vi.mock('../src/lib/supabase/service-role', () => ({
 vi.mock('../src/lib/advertiser/advertiser-access', () => ({
   findAdvertiserBusiness: (...args: unknown[]) => mockFindAdvertiserBusiness(...args),
   findOwnBusinessById: (...args: unknown[]) => mockFindOwnBusinessById(...args),
+  resolveAdvertiserPortalContext: async (...args: unknown[]) => ({
+    business: await mockFindAdvertiserBusiness(...args),
+    availableBusinesses: [],
+    requiresSelection: false,
+    isAdminPreview: false,
+    sessionActor: { userId: 'user-1', email: null, role: 'anunciante', isPlatformAdmin: false },
+    advertiserAccount: { userId: 'user-1', name: null, email: null, phone: null, avatarUrl: null, city: null, state: null, source: 'none' },
+  }),
 }));
 
 vi.mock('../src/lib/admin/admin-tenant-context', () => ({

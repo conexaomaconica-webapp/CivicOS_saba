@@ -236,6 +236,62 @@ export async function createAdminAdvertiserAction(
       return { success: false, error: businessError?.message ?? 'Não foi possível criar a empresa.' };
     }
 
+    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
+    try {
+      await (adminClient as any).from('business_responsibles').insert({
+        tenant_id: tenantId,
+        business_id: business.id,
+        name: responsibleName,
+        email: responsibleEmail,
+        phone: phone || null,
+        is_primary: true,
+      });
+    } catch (_respErr) {
+      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
+    }
+
+    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
+    try {
+      await (adminClient as any).from('business_responsibles').insert({
+        tenant_id: tenantId,
+        business_id: business.id,
+        name: responsibleName,
+        email: responsibleEmail,
+        phone: phone || null,
+        is_primary: true,
+      });
+    } catch (_respErr) {
+      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
+    }
+
+    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
+    try {
+      await (adminClient as any).from('business_responsibles').insert({
+        tenant_id: tenantId,
+        business_id: business.id,
+        name: responsibleName,
+        email: responsibleEmail,
+        phone: phone || null,
+        is_primary: true,
+      });
+    } catch (_respErr) {
+      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
+    }
+
+    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
+    try {
+      await (adminClient as any).from('business_responsibles').insert({
+        tenant_id: tenantId,
+        business_id: business.id,
+        name: responsibleName,
+        email: responsibleEmail,
+        phone: phone || null,
+        is_primary: true,
+      });
+    } catch (_respErr) {
+      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
+    }
+
     // Vincula a categoria principal na tabela relacional business_categories
     try {
       await (adminClient as any).from('business_categories').upsert({

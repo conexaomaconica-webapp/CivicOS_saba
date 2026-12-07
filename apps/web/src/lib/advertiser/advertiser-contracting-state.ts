@@ -1,7 +1,7 @@
 import { createServerSideClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { redirect } from 'next/navigation';
-import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
+import { findAdvertiserBusiness, resolveAdvertiserPortalContext } from '@/lib/advertiser/advertiser-access';
 import { resolveSignedBusinessContract } from '@/lib/contracts/contract-signature-status';
 import { deriveCanonicalBillingStatus, type CanonicalBillingStatus } from '@/lib/payment/canonical-billing-status';
 import { getCommercialPlanName, normalizeCanonicalPlanCode } from '@/lib/billing/plans-service';
@@ -44,7 +44,10 @@ export interface AdvertiserContractingState {
   isPortalActive: boolean;
   commercialStatus: string | null;
   publicationStatus: string | null;
-  masonicStatus: 'pending' | 'verified' | 'rejected' | 'none';
+  masonicStatus: 'pending' | 'verified' | 'rejected' | 'expired' | 'none';
+  isAdminPreview?: boolean;
+  advertiserName?: string | null;
+  advertiserAvatarUrl?: string | null;
   hasContractDraft: boolean;
   hasSignedContract: boolean;
   contractId: string | null;
@@ -86,7 +89,7 @@ export interface DeriveContractingStateInput {
   commercialStatus?: string | null;
   publicationStatus?: string | null;
   isActive?: boolean | null;
-  masonicStatus?: 'pending' | 'verified' | 'rejected' | 'none' | null;
+  masonicStatus?: string | null;
   hasContractDraft?: boolean;
   hasSignedContract?: boolean;
   contractId?: string | null;
@@ -96,6 +99,36 @@ export interface DeriveContractingStateInput {
   hasAdministrativeException?: boolean;
   isPedraFundamental?: boolean;
   submittedAt?: string | null;
+}
+
+const VERIFIED_COMMERCIAL_STATUSES = new Set<string>([
+  COMMERCIAL_STATUS.VINCULO_VERIFICADO,
+  COMMERCIAL_STATUS.DADOS_COMERCIAIS_CONFERIDOS,
+  COMMERCIAL_STATUS.CONTRATO_GERADO,
+  COMMERCIAL_STATUS.CONTRATO_ENVIADO,
+  COMMERCIAL_STATUS.CONTRATO_ASSINADO,
+  COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO,
+  COMMERCIAL_STATUS.PAGAMENTO_CONFIRMADO,
+  COMMERCIAL_STATUS.PUBLICADO,
+]);
+
+export function normalizeMasonicLinkStatus(
+  rawStatus?: string | null,
+  commercialStatus?: string | null,
+  publicationStatus?: string | null,
+): 'pending' | 'verified' | 'rejected' | 'expired' | 'none' {
+  const s = (rawStatus || '').trim().toLowerCase();
+  if (s === 'verified' || s === 'approved' || s === 'active') return 'verified';
+  if (s === 'rejected') return 'rejected';
+  if (s === 'expired') return 'expired';
+  if (s === 'pending' || s === 'pending_review' || s === 'in_review' || s === 'draft') return 'pending';
+
+  const pub = (publicationStatus || '').trim().toLowerCase();
+  const comm = (commercialStatus || '').trim().toLowerCase();
+  if (pub === 'published' || VERIFIED_COMMERCIAL_STATUSES.has(comm)) {
+    return 'verified';
+  }
+  return 'none';
 }
 
 /**
@@ -109,7 +142,7 @@ export function deriveAdvertiserContractingState(
   const planName = getCommercialPlanName(planCode);
   const commStatus = (input.commercialStatus || '').trim().toLowerCase() || null;
   const pubStatus = (input.publicationStatus || '').trim().toLowerCase() || null;
-  const masonicStatus = (input.masonicStatus || 'pending') as 'pending' | 'verified' | 'rejected' | 'none';
+  const masonicStatus = normalizeMasonicLinkStatus(input.masonicStatus, commStatus, pubStatus);
   const billingStatus: CanonicalBillingStatus = input.billingStatus || 'not_started';
   const hasSignedContract = Boolean(input.hasSignedContract);
   const hasContractDraft = Boolean(input.hasContractDraft || hasSignedContract);
@@ -323,7 +356,15 @@ export async function resolveAdvertiserContractingState(
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user) return null;
 
-  const business = await findAdvertiserBusiness(supabase, userRes.user.id, preferredBusinessId);
+  const portalCtx =
+    typeof resolveAdvertiserPortalContext === 'function'
+      ? await resolveAdvertiserPortalContext(supabase, userRes.user.id, preferredBusinessId)
+      : {
+          business: await findAdvertiserBusiness(supabase, userRes.user.id, preferredBusinessId),
+          isAdminPreview: false,
+          advertiserAccount: { name: null, avatarUrl: null },
+        };
+  const business = portalCtx.business;
   if (!business?.id) return null;
 
   const reader = (createServiceRoleClient() ?? supabase) as any;
@@ -392,7 +433,7 @@ export async function resolveAdvertiserContractingState(
   const billing = deriveCanonicalBillingStatus({
     invoiceStatus: latestInvoice?.status ?? null,
     paymentStatus: latestPayment?.status ?? null,
-    hasInvoices: Boolean(latestInvoice),
+    hasInvoices: Boolean(latestInvoice || latestPayment),
   });
 
   const hasSignedContract = Boolean(
@@ -403,7 +444,7 @@ export async function resolveAdvertiserContractingState(
     termsRes?.data?.is_courtesy === true || termsRes?.data?.discount_percent === 100,
   );
 
-  return deriveAdvertiserContractingState({
+  const derived = deriveAdvertiserContractingState({
     businessId: business.id,
     tenantId: business.tenant_id,
     businessName: business.name,
@@ -414,7 +455,7 @@ export async function resolveAdvertiserContractingState(
     commercialStatus: business.commercial_status ?? null,
     publicationStatus: business.publication_status ?? null,
     isActive: business.is_active ?? true,
-    masonicStatus: masonicRes?.data?.status ?? business.masonic_validation_status ?? 'pending',
+    masonicStatus: masonicRes?.data?.status ?? business.masonic_validation_status ?? null,
     hasContractDraft: Boolean(pendingContract || contractRes.contract),
     hasSignedContract,
     contractId: contractRes.contract?.id ?? pendingContract?.id ?? null,
@@ -425,6 +466,13 @@ export async function resolveAdvertiserContractingState(
     isPedraFundamental: Boolean(pedraRes?.data?.id),
     submittedAt: business.created_at ?? null,
   });
+
+  return {
+    ...derived,
+    isAdminPreview: portalCtx.isAdminPreview,
+    advertiserName: portalCtx.advertiserAccount.name,
+    advertiserAvatarUrl: portalCtx.advertiserAccount.avatarUrl,
+  };
 }
 
 /**

@@ -2,6 +2,8 @@ import React from 'react';
 import { notFound } from 'next/navigation';
 import { getAdminBusiness360Action } from '@/lib/admin/admin-businesses-service';
 import { getAdminBusinessSeoAction } from '@/app/actions/admin-business-seo';
+import { getAdminAdvertiserAccessAction } from '@/lib/admin/admin-advertiser-access-service';
+import { AdminAdvertiserAccessPanel } from '@/components/admin/AdminAdvertiserAccessPanel';
 import { SmartImportEntryBar } from '@/components/admin/import/SmartImportEntryBar';
 import {
   isAdvertiserSmartImportEnabled,
@@ -35,7 +37,10 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
     if (!dto) {
       notFound();
     }
-    const seo = await getAdminBusinessSeoAction(id);
+    const [seo, advertiserAccessRes] = await Promise.all([
+      getAdminBusinessSeoAction(id),
+      getAdminAdvertiserAccessAction(id),
+    ]);
     const smartImportEnabled =
       isAdvertiserSmartImportEnabled() && isSmartImportAllowedForPilot({ businessId: id });
     const smartImportExcelEnabled = isAdvertiserSmartImportExcelEnabled();
@@ -68,6 +73,11 @@ export default async function AdminEmpresa360Page({ params }: AdminEmpresa360Pag
           />
         ) : null}
         <Company360Client initialData={dto} />
+        {advertiserAccessRes.success && advertiserAccessRes.data ? (
+          <div className="px-4 pb-8">
+            <AdminAdvertiserAccessPanel initialData={advertiserAccessRes.data} />
+          </div>
+        ) : null}
         {seo ? (
           <div className="px-4 pb-10">
             <BusinessSeoPanel data={seo} />

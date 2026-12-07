@@ -1,6 +1,8 @@
 'use server';
 
 import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
+import { resolveAdvertiserPortalContext } from '@/lib/advertiser/advertiser-access';
 
 export interface AdvertiserNotificationItem {
   id: string;
@@ -16,6 +18,8 @@ export interface AdvertiserNotificationItem {
 export interface AdvertiserNotificationsDTO {
   notifications: AdvertiserNotificationItem[];
   unreadCount: number;
+  isAdminPreview?: boolean;
+  businessName?: string | null;
 }
 
 const CATEGORY_BY_EVENT: Record<string, { category: AdvertiserNotificationItem['category']; label: string }> = {
@@ -42,17 +46,37 @@ function formatWhen(iso: string): string {
   return date.toLocaleDateString('pt-BR');
 }
 
-/** Avisos reais do usuário logado (operational_notifications). Sem dados de exemplo. */
-export async function getAdvertiserNotificationsDTOAction(): Promise<AdvertiserNotificationsDTO> {
+/** Avisos reais do anunciante da empresa selecionada (operational_notifications). */
+export async function getAdvertiserNotificationsDTOAction(
+  preferredBusinessId?: string | null
+): Promise<AdvertiserNotificationsDTO> {
   try {
     const supabase = await createServerSideClient();
     const { data: userRes } = await supabase.auth.getUser();
     if (!userRes?.user) return { notifications: [], unreadCount: 0 };
 
-    const { data: rows } = await (supabase as any)
+    const ctx = await resolveAdvertiserPortalContext(supabase, userRes.user.id, preferredBusinessId);
+    const targetRecipientId = ctx.isAdminPreview ? ctx.advertiserAccount.userId : userRes.user.id;
+    if (!targetRecipientId) {
+      return {
+        notifications: [],
+        unreadCount: 0,
+        isAdminPreview: ctx.isAdminPreview,
+        businessName: ctx.business?.name ?? null,
+      };
+    }
+
+    const reader: any = ctx.isAdminPreview ? (createServiceRoleClient() ?? supabase) : supabase;
+    let query = reader
       .from('operational_notifications')
       .select('id, event_type, title, body, action_url, is_read, created_at')
-      .eq('recipient_id', userRes.user.id)
+      .eq('recipient_id', targetRecipientId);
+
+    if (ctx.business?.tenant_id) {
+      query = query.eq('tenant_id', ctx.business.tenant_id);
+    }
+
+    const { data: rows } = await query
       .order('created_at', { ascending: false })
       .limit(50);
 
@@ -73,16 +97,26 @@ export async function getAdvertiserNotificationsDTOAction(): Promise<AdvertiserN
     return {
       notifications,
       unreadCount: notifications.filter((n) => !n.is_read).length,
+      isAdminPreview: ctx.isAdminPreview,
+      businessName: ctx.business?.name ?? null,
     };
   } catch (_e) {
     return { notifications: [], unreadCount: 0 };
   }
 }
 
-/** Marca como lido um aviso do próprio usuário (a função no banco só altera linhas do destinatário). */
+/** Marca como lido um aviso do próprio usuário (bloqueado em pré-visualização admin). */
 export async function markNotificationAsReadAction(notificationId: string): Promise<{ success: boolean }> {
   try {
     const supabase = await createServerSideClient();
+    const { data: userRes } = await supabase.auth.getUser();
+    if (!userRes?.user) return { success: false };
+
+    const ctx = await resolveAdvertiserPortalContext(supabase, userRes.user.id);
+    if (ctx.isAdminPreview) {
+      return { success: false };
+    }
+
     const { data, error } = await (supabase as any).rpc('mark_my_notification_read', { p_notification_id: notificationId });
     return { success: !error && data === true };
   } catch (_e) {
@@ -90,16 +124,22 @@ export async function markNotificationAsReadAction(notificationId: string): Prom
   }
 }
 
-/** Quantidade de avisos não lidos do usuário logado (selo do menu do portal). */
-export async function getAdvertiserUnreadCountAction(): Promise<number> {
+/** Quantidade de avisos não lidos do anunciante. */
+export async function getAdvertiserUnreadCountAction(preferredBusinessId?: string | null): Promise<number> {
   try {
     const supabase = await createServerSideClient();
     const { data: userRes } = await supabase.auth.getUser();
     if (!userRes?.user) return 0;
-    const { count } = await (supabase as any)
+
+    const ctx = await resolveAdvertiserPortalContext(supabase, userRes.user.id, preferredBusinessId);
+    const targetRecipientId = ctx.isAdminPreview ? ctx.advertiserAccount.userId : userRes.user.id;
+    if (!targetRecipientId) return 0;
+
+    const reader: any = ctx.isAdminPreview ? (createServiceRoleClient() ?? supabase) : supabase;
+    const { count } = await reader
       .from('operational_notifications')
       .select('id', { count: 'exact', head: true })
-      .eq('recipient_id', userRes.user.id)
+      .eq('recipient_id', targetRecipientId)
       .eq('is_read', false);
     return count ?? 0;
   } catch {

@@ -12,14 +12,18 @@ export const metadata = {
   title: 'Meu Plano & Assinatura · Portal do Anunciante | Conexão Maçônica',
 };
 
-export default async function AdvertiserPlanPage() {
-  let isUserAuthenticated = false;
+export default async function AdvertiserPlanPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ businessId?: string }>;
+}) {
+  let isUserAuthenticated: boolean;
 
   try {
     const supabase = await createServerSideClient();
     const { data } = await supabase.auth.getUser();
     isUserAuthenticated = Boolean(data?.user);
-  } catch (_e) {
+  } catch {
     isUserAuthenticated = false;
   }
 
@@ -27,7 +31,13 @@ export default async function AdvertiserPlanPage() {
     redirect('/login?redirect=%2Fanunciante%2Fplano');
   }
 
-  const [dto, support] = await Promise.all([getAdvertiserPlanBillingDTOAction(), getPublicSupportContact()]);
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const businessId = resolvedParams?.businessId;
+
+  const [dto, support] = await Promise.all([
+    getAdvertiserPlanBillingDTOAction(businessId),
+    getPublicSupportContact(),
+  ]);
   const features = dto.plan && dto.business ? await getAdvertiserFeaturesAction(dto.business.id) : null;
 
   return <AdvertiserPlanClient data={dto} supportWhatsapp={support.whatsapp} limits={features?.limits ?? null} />;

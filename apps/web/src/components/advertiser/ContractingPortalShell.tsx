@@ -10,6 +10,7 @@ import {
   Layers,
   UserCircle2,
   Bell,
+  ShieldAlert,
 } from 'lucide-react';
 import type { AdvertiserContractingState } from '@/lib/advertiser/advertiser-contracting-state';
 import { resolvePortalTheme, type PortalBrandInput } from '@/lib/tenant/portal-theme';
@@ -29,6 +30,7 @@ export function ContractingPortalShell({
 }: ContractingPortalShellProps) {
   const pathname = usePathname() || '/anunciante';
   const theme = resolvePortalTheme(brand);
+  const headerBg = theme.primary && theme.primary.toLowerCase() !== '#5d1523' ? theme.primary : '#4B161B';
 
   const canAccessContract =
     state.hasContractDraft || state.hasSignedContract || state.status === 'pending_signature';
@@ -52,31 +54,65 @@ export function ContractingPortalShell({
       className="min-h-screen flex flex-col bg-[#F8F5EF] text-[#301015] font-sans"
       style={theme.vars}
     >
-      <header className="sticky top-0 z-30 border-b border-[#DED5C7] bg-white/95 backdrop-blur-md">
+      <header
+        className="sticky top-0 z-30 border-b border-[#C9A227]/35 text-[#F8F5EF] shadow-sm"
+        style={{ backgroundColor: headerBg }}
+      >
+        {state.isAdminPreview && (
+          <div className="border-b border-[#C9A227]/30 bg-black/25 px-4 py-1.5 text-[11px] font-semibold text-[#F8F5EF]">
+            <div className="mx-auto max-w-5xl flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5 text-[#C9A227]" aria-hidden="true" />
+                <span>Pré-visualização administrativa — sua sessão de administrador está preservada</span>
+              </span>
+              <Link href={`/admin/empresas/${state.businessId}`} className="underline text-[#C9A227] hover:text-white shrink-0">
+                Voltar ao Prontuário 360
+              </Link>
+            </div>
+          </div>
+        )}
         <div className="mx-auto max-w-5xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src={theme.logo || '/logoconexao_red.png'}
+              src={theme.logo || '/logoconexao_red_vert.png'}
               alt={brand.name}
               className="h-9 w-auto object-contain shrink-0"
             />
-            <div className="hidden sm:block border-l border-[#DED5C7] pl-3 min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#96751E]">
+            <div className="hidden sm:block border-l border-white/20 pl-3 min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C9A227]">
                 Portal do Anunciante
               </p>
-              <p className="text-xs font-semibold text-[#4B161B] truncate">{state.businessName}</p>
+              <p className="text-xs font-semibold text-white truncate">{state.businessName}</p>
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/50 bg-[#FDFBF7] px-3 py-1 text-[11px] font-bold text-[#5D1523] shrink-0">
-            <span className="w-2 h-2 rounded-full bg-[#C9A227]" aria-hidden="true" />
-            <span>{state.statusLabel}</span>
-          </span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {state.advertiserName && (
+              <div className="hidden md:flex items-center gap-2 rounded-full border border-white/15 bg-black/20 px-2.5 py-1">
+                {state.advertiserAvatarUrl ? (
+                  <img
+                    src={state.advertiserAvatarUrl}
+                    alt={state.advertiserName}
+                    className="h-5 w-5 rounded-full object-cover border border-[#C9A227]/60"
+                  />
+                ) : (
+                  <UserCircle2 className="h-4 w-4 text-[#C9A227]" aria-hidden="true" />
+                )}
+                <span className="max-w-[140px] truncate text-[11px] font-semibold text-[#F8F5EF]">
+                  {state.advertiserName}
+                </span>
+              </div>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/60 bg-black/25 px-3 py-1 text-[11px] font-bold text-[#F8F5EF] shrink-0">
+              <span className="w-2 h-2 rounded-full bg-[#C9A227]" aria-hidden="true" />
+              <span>{state.statusLabel}</span>
+            </span>
+          </div>
         </div>
 
         <nav
           aria-label="Etapas da contratação"
-          className="border-t border-[#F0EBE2] bg-[#FDFBF7] overflow-x-auto"
+          className="border-t border-[#DED5C7] bg-[#FDFBF7] overflow-x-auto"
         >
           <div className="mx-auto max-w-5xl px-4 sm:px-6 flex items-center gap-1 py-1.5">
             {navItems.map((item) => {

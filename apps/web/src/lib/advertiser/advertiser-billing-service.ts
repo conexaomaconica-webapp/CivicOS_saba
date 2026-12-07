@@ -3,7 +3,7 @@
 import { createServerSideClient } from '@/lib/supabase/server';
 import { AsaasPaymentProvider } from '@/lib/payment/asaas-payment-provider';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
+import { findAdvertiserBusiness, resolveAdvertiserPortalContext } from '@/lib/advertiser/advertiser-access';
 import { getSignedContractSnapshotAction } from '@/app/actions/contract-actions';
 import { assertOperationalTenantId } from '@/lib/tenant/tenant-policy';
 import { fetchTenantPlans, getCanonicalPlanByCode, normalizeCanonicalPlanCode, type CommercialPlan } from '@/lib/billing/plans-service';
@@ -25,6 +25,7 @@ export interface AdvertiserInvoiceItem {
 
 export interface AdvertiserPlanBillingDTO {
   is_empty?: boolean;
+  is_admin_preview?: boolean;
   requires_selection?: boolean;
   available_businesses?: Array<{ id: string; name: string }>;
   business: {
@@ -92,27 +93,10 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
 
     const userId = userRes.user.id;
 
-    // 1. Descoberta Canônica de Empresas Autorizadas para o Usuário
-    const { data: ownedBiz } = await supabase
-      .from('businesses')
-      .select('id, name, slug, cnpj, plan_tier, tenant_id')
-      .eq('owner_id', userId);
+    // 1. Resolução Canônica da Empresa (suporta titular, equipe, multiempresa e pré-visualização admin)
+    const portalCtx = await resolveAdvertiserPortalContext(supabase, userId, targetBusinessId);
 
-    const { data: memberBiz } = await supabase
-      .from('business_members')
-      .select('business_id, businesses!inner(id, name, slug, cnpj, plan_tier, tenant_id)')
-      .eq('user_id', userId);
-
-    const allBizMap = new Map<string, any>();
-    (ownedBiz || []).forEach((b) => allBizMap.set(b.id, b));
-    (memberBiz || []).forEach((m) => {
-      if (m.businesses) allBizMap.set(m.businesses.id, m.businesses);
-    });
-
-    const userBusinesses = Array.from(allBizMap.values());
-
-    // Guardrail Multiempresa: 0 empresas -> EMPTY / SAFE
-    if (userBusinesses.length === 0) {
+    if (!portalCtx.business) {
       return {
         is_empty: true,
         business: null,
@@ -121,19 +105,15 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       };
     }
 
-    // Seleção da Empresa
-    let activeBiz = userBusinesses[0];
-    if (targetBusinessId && allBizMap.has(targetBusinessId)) {
-      activeBiz = allBizMap.get(targetBusinessId);
-    } else if (userBusinesses.length > 1 && !targetBusinessId) {
-      // Se houver mais de 1 empresa e nenhuma especificada, retorna opção de seleção sem escolher arbitrariamente
+    const activeBiz = portalCtx.business;
+    if (portalCtx.requiresSelection && portalCtx.availableBusinesses.length > 1 && !targetBusinessId) {
       return {
         requires_selection: true,
-        available_businesses: userBusinesses.map((b) => ({ id: b.id, name: b.name })),
+        available_businesses: portalCtx.availableBusinesses.map((b) => ({ id: b.id, name: b.name })),
         business: {
           id: activeBiz.id,
           name: activeBiz.name,
-          slug: activeBiz.slug,
+          slug: activeBiz.slug || '',
           cnpj: activeBiz.cnpj || '',
         },
         plan: null,
@@ -141,11 +121,12 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       };
     }
 
+    const reader: any = portalCtx.isAdminPreview ? (createServiceRoleClient() ?? supabase) : supabase;
     const businessId = activeBiz.id;
     const tenantId = assertOperationalTenantId(activeBiz.tenant_id, `Empresa ${businessId}`);
 
     // 2. Consulta Canônica de Assinatura & Versão do Plano
-    const { data: subData } = await (supabase as any)
+    const { data: subData } = await reader
       .from('subscriptions')
       .select('id, status, current_period_end, current_period_start, contract_term, plan_versions!inner(id, plan_id, price_annual, plans!inner(code, name))')
       .eq('tenant_id', tenantId)
@@ -166,7 +147,7 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
     const subscriptionMatchesPlan = tierOf(subData?.plan_versions?.plans?.code || planCode) === currentTier;
     let tenantPlans: CommercialPlan[] = [];
     try {
-      tenantPlans = await fetchTenantPlans(supabase as any, tenantId);
+      tenantPlans = await fetchTenantPlans(reader, tenantId);
     } catch {
       tenantPlans = [];
     }
@@ -174,7 +155,7 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
     const nextTier = currentTier === 'bronze' ? 'prata' : currentTier === 'prata' ? 'ouro' : null;
     const nextPlan = nextTier ? tenantPlans.find((p) => p.tier === nextTier) ?? { id: '', ...getCanonicalPlanByCode(nextTier) } : null;
 
-    const { data: pendingUpgradeRow } = await (supabase as any)
+    const { data: pendingUpgradeRow } = await reader
       .from('business_change_requests')
       .select('payload, submitted_at')
       .eq('business_id', businessId)
@@ -184,30 +165,47 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       .limit(1)
       .maybeSingle();
 
-    // 3. Consulta Canônica de Faturas, Pagamentos e Estornos (Refunds)
-    const { data: invoicesData } = await (supabase as any)
-      .from('invoices')
-      .select('id, invoice_number, amount_due, amount_paid, currency, status, due_date, paid_at, payment_method, idempotency_key, created_at')
-      .eq('tenant_id', tenantId)
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
+    // 3. Consulta Canônica de Faturas, Pagamentos (diretos ou por fatura), Termos Comerciais e Estornos
+    const [{ data: invoicesData }, { data: directPaymentsData }, { data: commercialTermsData }] = await Promise.all([
+      reader
+        .from('invoices')
+        .select('id, invoice_number, amount_due, amount_paid, currency, status, due_date, paid_at, payment_method, idempotency_key, created_at')
+        .eq('tenant_id', tenantId)
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: false }),
+      reader
+        .from('payments')
+        .select('id, invoice_id, amount, payment_method, provider_code, provider_transaction_id, status, paid_at, created_at')
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: false }),
+      reader
+        .from('business_commercial_terms')
+        .select('payment_method, amount_cents, is_courtesy, discount_percent, plan_code, updated_at')
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
     const invoiceList = invoicesData || [];
     const invoiceIds = invoiceList.map((inv: any) => inv.id);
 
-    let paymentsList: any[] = [];
+    let paymentsList: any[] = Array.isArray(directPaymentsData) ? [...directPaymentsData] : [];
     if (invoiceIds.length > 0) {
-      const { data: payData } = await (supabase as any)
+      const { data: payData } = await reader
         .from('payments')
         .select('id, invoice_id, amount, payment_method, provider_code, provider_transaction_id, status, paid_at')
         .in('invoice_id', invoiceIds);
-      paymentsList = payData || [];
+      const seenPayIds = new Set(paymentsList.map((p: any) => p.id));
+      for (const p of payData || []) {
+        if (!seenPayIds.has(p.id)) paymentsList.push(p);
+      }
     }
 
     const paymentIds = paymentsList.map((p) => p.id);
     let refundsList: any[] = [];
     if (paymentIds.length > 0) {
-      const { data: refData } = await (supabase as any)
+      const { data: refData } = await reader
         .from('payment_refunds')
         .select('id, payment_id, amount, created_at')
         .in('payment_id', paymentIds);
@@ -267,14 +265,67 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       contractData = undefined;
     }
 
-    const renewalDate = await resolveAdvertiserRenewalDate(supabase, businessId, tenantId, subscriptionMatchesPlan ? subData : null, contractData?.signed_at);
+    const renewalDate = await resolveAdvertiserRenewalDate(reader, businessId, tenantId, subscriptionMatchesPlan ? subData : null, contractData?.signed_at);
+
+    // Se não houver faturas em `invoices`, reconhece pagamentos diretos (ex.: Pix confirmado em `payments` ou baixa administrativa)
+    if (mappedInvoices.length === 0) {
+      const confirmedDirectPay = paymentsList.find((p: any) =>
+        ['paid', 'confirmed', 'received', 'approved'].includes(String(p?.status || '').toLowerCase())
+      );
+      const isAdminConfirmed =
+        ['pagamento_confirmado', 'publicado'].includes(String(activeBiz.commercial_status || '').toLowerCase()) ||
+        Boolean(commercialTermsData?.is_courtesy || commercialTermsData?.discount_percent === 100);
+
+      if (confirmedDirectPay) {
+        const method = confirmedDirectPay.payment_method === 'credit_card' ? 'Cartão de Crédito' : 'PIX';
+        mappedInvoices.push({
+          id: String(confirmedDirectPay.id),
+          invoice_number: confirmedDirectPay.provider_transaction_id || `PIX-${String(confirmedDirectPay.id).slice(0, 8).toUpperCase()}`,
+          due_date: new Date(confirmedDirectPay.paid_at || confirmedDirectPay.created_at || Date.now()).toLocaleDateString('pt-BR'),
+          paid_at: confirmedDirectPay.paid_at ? new Date(confirmedDirectPay.paid_at).toLocaleString('pt-BR') : undefined,
+          amount_cents: Math.round(Number(confirmedDirectPay.amount || 0) * 100) || (commercialTermsData?.amount_cents ?? commercial.annualPriceCents),
+          status: 'paid',
+          status_label: 'Pago',
+          payment_method: method,
+          provider_transaction_id: confirmedDirectPay.provider_transaction_id || undefined,
+          total_refunded_cents: 0,
+        });
+      } else if (isAdminConfirmed) {
+        const rawMethod = commercialTermsData?.payment_method || activeBiz.preferred_payment_method;
+        const formattedMethod =
+          commercialTermsData?.is_courtesy || rawMethod === 'parceria' || rawMethod === 'permuta_100'
+            ? 'Cortesia / Permuta'
+            : rawMethod === 'credit_card'
+              ? 'Cartão de Crédito'
+              : 'PIX';
+        mappedInvoices.push({
+          id: `admin-confirmed-${businessId}`,
+          invoice_number: 'CONFIRMACAO-ADMIN',
+          due_date: new Date(commercialTermsData?.updated_at || activeBiz.updated_at || Date.now()).toLocaleDateString('pt-BR'),
+          paid_at: commercialTermsData?.updated_at ? new Date(commercialTermsData.updated_at).toLocaleString('pt-BR') : undefined,
+          amount_cents: Number(commercialTermsData?.amount_cents ?? commercial.annualPriceCents),
+          status: 'paid',
+          status_label: 'Confirmado',
+          payment_method: formattedMethod,
+          total_refunded_cents: 0,
+        });
+      }
+    }
 
     // Último Método de Pagamento Usado
     const lastPaidInvoice = mappedInvoices.find((i) => i.status === 'paid' || i.status === 'refunded');
-    const paymentMethodSummary = lastPaidInvoice ? lastPaidInvoice.payment_method : 'Não informado';
+    const fallbackTermMethod =
+      commercialTermsData?.payment_method === 'pix'
+        ? 'PIX'
+        : commercialTermsData?.payment_method === 'credit_card'
+          ? 'Cartão de Crédito'
+          : null;
+    const paymentMethodSummary = lastPaidInvoice
+      ? lastPaidInvoice.payment_method
+      : fallbackTermMethod || 'Não informado';
 
     const hasConfirmedInvoice = mappedInvoices.some((i) => i.status === 'paid');
-    const isPlanActive = subData ? subData.status === 'active' : hasConfirmedInvoice;
+    const isPlanActive = subData ? subData.status === 'active' || hasConfirmedInvoice : hasConfirmedInvoice;
 
     const overallBillingStatus = deriveCanonicalBillingStatus({
       invoiceStatus: mappedInvoices[0]?.status,
@@ -284,6 +335,7 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
 
     return {
       is_empty: false,
+      is_admin_preview: portalCtx.isAdminPreview,
       business: {
         id: businessId,
         name: activeBiz.name,

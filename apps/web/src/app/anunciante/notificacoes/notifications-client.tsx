@@ -80,10 +80,10 @@ export default function AdvertiserNotificationsClient({ data }: { data: Advertis
                   <span className="text-[11px] font-mono text-stone-400">{notif.created_at}</span>
                 </div>
 
-                {!notif.is_read && (
+                {!notif.is_read && !data.isAdminPreview && (
                   <button
                     type="button"
-                    onClick={() => handleMarkAsRead(notif.id)}
+                    onClick={() => void handleMarkAsRead(notif.id)}
                     className="text-[11px] text-amber-900 font-bold hover:underline"
                   >
                     Marcar como lida
