@@ -13,7 +13,11 @@ export const metadata = {
   title: 'Visão Geral · Portal do Anunciante | Conexão Maçônica',
 };
 
-export default async function AdvertiserDashboardPage() {
+export default async function AdvertiserDashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ businessId?: string }>;
+}) {
   let isUserAuthenticated = false;
   let userId: string | undefined = undefined;
 
@@ -30,9 +34,12 @@ export default async function AdvertiserDashboardPage() {
     redirect('/login?redirect=%2Fanunciante');
   }
 
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const businessId = resolvedParams?.businessId;
+
   const [dto, contractingState] = await Promise.all([
     getAdvertiserDashboardDTOAction(userId),
-    resolveAdvertiserContractingState(),
+    resolveAdvertiserContractingState(businessId),
   ]);
   if (!dto.business.id) redirect(await resolveNoBusinessRedirectPath());
 

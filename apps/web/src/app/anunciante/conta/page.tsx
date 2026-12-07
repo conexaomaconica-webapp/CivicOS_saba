@@ -16,6 +16,18 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
+function formatSupportWhatsapp(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  const local = digits.startsWith('55') && digits.length >= 12 ? digits.slice(2) : digits;
+  if (local.length === 11) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}`;
+  }
+  if (local.length === 10) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`;
+  }
+  return raw;
+}
+
 /**
  * Dados pessoais e senha do operador da conta + canais de suporte.
  * Em pré-visualização administrativa, exibe os dados do anunciante titular da empresa
@@ -33,10 +45,9 @@ export default async function AdvertiserAccountPage({
   } = await supabase.auth.getUser();
   if (!user) redirect('/login?redirect=%2Fanunciante%2Fconta');
 
-  const [ctx, support] = await Promise.all([
-    resolveAdvertiserPortalContext(supabase, user.id, businessId),
-    getPublicSupportContact(),
-  ]);
+  const ctx = await resolveAdvertiserPortalContext(supabase, user.id, businessId);
+  const support = await getPublicSupportContact(ctx.business?.tenant_id ?? null);
+  const supportWhatsappDisplay = formatSupportWhatsapp(support.whatsapp);
 
   const avatarReader = ctx.isAdminPreview ? (createServiceRoleClient() ?? supabase) : supabase;
 
@@ -119,7 +130,7 @@ export default async function AdvertiserAccountPage({
           <div className="flex flex-wrap gap-3 text-xs">
             {support.whatsapp && (
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#DED5C7] bg-[#FDFBF7] px-3 py-2 font-semibold text-[#301015]">
-                <MessageCircle className="h-4 w-4 text-[#4B161B]" /> WhatsApp: {support.whatsapp}
+                <MessageCircle className="h-4 w-4 text-[#4B161B]" /> WhatsApp: {supportWhatsappDisplay}
               </span>
             )}
             {support.email && (
@@ -179,7 +190,7 @@ export default async function AdvertiserAccountPage({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#4B161B] px-4 py-2 font-bold text-[#F8F5EF] hover:bg-[#5D1523]"
             >
-              <MessageCircle className="h-4 w-4 text-[#C9A227]" /> Falar no WhatsApp ({support.whatsapp})
+              <MessageCircle className="h-4 w-4 text-[#C9A227]" /> Falar no WhatsApp ({supportWhatsappDisplay})
             </a>
           )}
           {support.email && (

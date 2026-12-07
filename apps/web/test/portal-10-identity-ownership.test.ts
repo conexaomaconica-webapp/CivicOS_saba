@@ -155,6 +155,7 @@ import {
 } from '@/lib/advertiser/advertiser-contracting-state';
 import { getAdvertiserPlanBillingDTOAction } from '@/lib/advertiser/advertiser-billing-service';
 import { getAdvertiserNotificationsDTOAction, markNotificationAsReadAction } from '@/lib/advertiser/advertiser-notifications-service';
+import { deriveCanonicalBillingStatus } from '@/lib/payment/canonical-billing-status';
 
 describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Isolamento', () => {
   beforeEach(() => {
@@ -174,7 +175,7 @@ describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Is
     state.profilesById = {};
   });
 
-  it('Cenário 1 & 4: empresa com vínculo approved e pagamento Pix direto é reconhecida em contratação, pagamentos e plano', async () => {
+  it('Cenário 1 & 4: empresa com vínculo approved e pagamento Pix vinculado via invoice_id é reconhecida em contratação, pagamentos e plano', async () => {
     const biz = {
       id: 'biz-pix-1',
       tenant_id: TENANT_ID,
@@ -190,18 +191,78 @@ describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Is
     state.allBusinesses = [biz];
     state.masonicLink = { status: 'approved' };
     state.contractRes = { contract: { id: 'ctr-1', status: 'signed' }, acceptance: { id: 'acc-1' } };
-    state.payments = [{ id: 'pay-pix-1', amount: 1200, payment_method: 'pix', status: 'paid', paid_at: new Date().toISOString() }];
+    state.invoices = [
+      {
+        id: 'inv-pix-1',
+        business_id: 'biz-pix-1',
+        invoice_number: 'INV-PIX-1',
+        amount_due: 1200,
+        amount_paid: 1200,
+        status: 'paid',
+        payment_method: 'pix',
+        paid_at: new Date().toISOString(),
+      },
+    ];
+    state.payments = [
+      {
+        id: 'pay-pix-1',
+        invoice_id: 'inv-pix-1',
+        amount: 1200,
+        payment_method: 'pix',
+        status: 'paid',
+        paid_at: new Date().toISOString(),
+      },
+    ];
 
     const contractState = await resolveAdvertiserContractingState();
     expect(contractState?.masonicStatus).toBe('verified');
     expect(contractState?.billingStatus).toBe('paid');
     expect(contractState?.isPortalActive).toBe(true);
+    expect(contractState?.status).toBe('active');
+    expect(contractState?.steps[3]?.state).toBe('completed');
 
     const billing = await getAdvertiserPlanBillingDTOAction();
     expect(billing.is_empty).toBe(false);
     expect(billing.business?.id).toBe('biz-pix-1');
     expect(billing.plan?.payment_method_summary).toBe('PIX');
     expect(billing.invoices[0]?.status).toBe('paid');
+  });
+
+  it('Cenário 4b: fatura Pix com status paid e publication_status draft (sem registro em payments) marca etapa 4 como concluída', async () => {
+    const biz = {
+      id: 'biz-pix-only',
+      tenant_id: TENANT_ID,
+      owner_id: 'usr-adv-1',
+      name: 'Empresa Pix Draft Ltda',
+      slug: 'empresa-pix-draft',
+      plan_tier: 'acacia',
+      commercial_status: 'aguardando_pagamento',
+      publication_status: 'draft',
+      is_active: true,
+    };
+    state.ownedBusinesses = [biz];
+    state.allBusinesses = [biz];
+    state.masonicLink = { status: 'approved' };
+    state.contractRes = { contract: { id: 'ctr-2', status: 'signed' }, acceptance: null };
+    state.invoices = [
+      {
+        id: 'inv-pix-only',
+        business_id: 'biz-pix-only',
+        invoice_number: 'INV-PIX-ONLY',
+        amount_due: 1200,
+        amount_paid: 1200,
+        status: 'paid',
+        payment_method: 'pix',
+        paid_at: new Date().toISOString(),
+      },
+    ];
+    state.payments = [];
+
+    const contractState = await resolveAdvertiserContractingState();
+    expect(contractState?.billingStatus).toBe('paid');
+    expect(contractState?.status).toBe('active');
+    expect(contractState?.steps[3]?.state).toBe('completed');
+    expect(deriveCanonicalBillingStatus({ invoiceStatus: 'open', paymentStatus: 'confirmed', hasInvoices: true }).status).toBe('paid');
   });
 
   it('Cenário 5 & 9: admin em pré-visualização preserva sessão admin e exibe identidade real do anunciante (nunca dados do admin)', async () => {

@@ -40,8 +40,10 @@ export function deriveCanonicalBillingStatus(params: {
     };
   }
 
-  // 3. Pagamento Confirmado / Liquidado (Strict Check: invoices.status = paid OU payments.status = succeeded)
-  if (invoiceStatus === 'paid' || paymentStatus === 'succeeded' || paymentStatus === 'paid') {
+  // 3. Pagamento Confirmado / Liquidado (Strict Check: invoices.status = paid OU payments.status confirmado)
+  const normInv = (invoiceStatus || '').trim().toLowerCase();
+  const normPay = (paymentStatus || '').trim().toLowerCase();
+  if (normInv === 'paid' || ['succeeded', 'paid', 'confirmed', 'received', 'approved'].includes(normPay)) {
     return {
       status: 'paid',
       label: 'Pagamento confirmado',

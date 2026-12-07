@@ -69,8 +69,7 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
       { data: respRow },
       { data: masonicRow },
       contractRes,
-      { data: invoiceRow },
-      { data: paymentRow },
+      { data: invoicesData },
       { data: termsRow },
       { data: inviteAttrRow },
       { data: auditRows },
@@ -92,21 +91,12 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
       resolveSignedBusinessContract(reader, businessId),
       reader
         .from('invoices')
-        .select('status')
+        .select('id, status')
         .eq('business_id', businessId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      reader
-        .from('payments')
-        .select('status')
-        .eq('business_id', businessId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .order('created_at', { ascending: false }),
       reader
         .from('business_commercial_terms')
-        .select('is_courtesy, discount_percent')
+        .select('payment_method, amount_cents, commercial_modality')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .limit(1)
@@ -196,13 +186,51 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
         ? 'awaiting_signature'
         : 'not_generated';
 
+    const invoiceList: any[] = Array.isArray(invoicesData)
+      ? invoicesData
+      : invoicesData
+        ? [invoicesData]
+        : [];
+    const paidInvoice = invoiceList.find(
+      (inv) => String(inv?.status || '').trim().toLowerCase() === 'paid',
+    );
+    const invoiceRow = paidInvoice ?? invoiceList[0] ?? null;
+
+    const invoiceIds = invoiceList.map((inv) => inv?.id).filter(Boolean);
+    let paymentList: any[] = [];
+    if (invoiceIds.length > 0) {
+      const { data: paymentsData } = await reader
+        .from('payments')
+        .select('status')
+        .in('invoice_id', invoiceIds)
+        .order('created_at', { ascending: false });
+      paymentList = Array.isArray(paymentsData)
+        ? paymentsData
+        : paymentsData
+          ? [paymentsData]
+          : [];
+    }
+    const paidPayment = paymentList.find((p) =>
+      ['succeeded', 'paid', 'confirmed', 'received', 'approved'].includes(
+        String(p?.status || '').trim().toLowerCase(),
+      ),
+    );
+    const paymentRow = paidPayment ?? paymentList[0] ?? null;
+
     const billing = deriveCanonicalBillingStatus({
       invoiceStatus: invoiceRow?.status ?? null,
       paymentStatus: paymentRow?.status ?? null,
       hasInvoices: Boolean(invoiceRow || paymentRow),
     });
 
-    const hasException = Boolean(termsRow?.is_courtesy || termsRow?.discount_percent === 100);
+    const termsAny = termsRow as any;
+    const rawModality = String(termsAny?.commercial_modality || termsAny?.payment_method || '').toLowerCase();
+    const hasException = Boolean(
+      termsAny?.is_courtesy === true ||
+        termsAny?.discount_percent === 100 ||
+        ['permuta_100', 'parceria', 'cortesia'].includes(rawModality) ||
+        (typeof termsAny?.amount_cents === 'number' && termsAny.amount_cents === 0),
+    );
     const portalEligible =
       accountStatus === 'linked' &&
       (biz.publication_status === 'published' ||

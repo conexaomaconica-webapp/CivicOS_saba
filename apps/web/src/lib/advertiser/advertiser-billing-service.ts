@@ -165,8 +165,8 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       .limit(1)
       .maybeSingle();
 
-    // 3. Consulta Canônica de Faturas, Pagamentos (diretos ou por fatura), Termos Comerciais e Estornos
-    const [{ data: invoicesData }, { data: directPaymentsData }, { data: commercialTermsData }] = await Promise.all([
+    // 3. Consulta Canônica de Faturas, Termos Comerciais e Pagamentos (via invoice_id)
+    const [{ data: invoicesData }, { data: commercialTermsData }] = await Promise.all([
       reader
         .from('invoices')
         .select('id, invoice_number, amount_due, amount_paid, currency, status, due_date, paid_at, payment_method, idempotency_key, created_at')
@@ -174,13 +174,8 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
         .eq('business_id', businessId)
         .order('created_at', { ascending: false }),
       reader
-        .from('payments')
-        .select('id, invoice_id, amount, payment_method, provider_code, provider_transaction_id, status, paid_at, created_at')
-        .eq('business_id', businessId)
-        .order('created_at', { ascending: false }),
-      reader
         .from('business_commercial_terms')
-        .select('payment_method, amount_cents, is_courtesy, discount_percent, plan_code, updated_at')
+        .select('payment_method, amount_cents, commercial_modality, plan_code, updated_at')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .limit(1)
@@ -190,15 +185,18 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
     const invoiceList = invoicesData || [];
     const invoiceIds = invoiceList.map((inv: any) => inv.id);
 
-    let paymentsList: any[] = Array.isArray(directPaymentsData) ? [...directPaymentsData] : [];
+    const paymentsList: any[] = [];
     if (invoiceIds.length > 0) {
       const { data: payData } = await reader
         .from('payments')
         .select('id, invoice_id, amount, payment_method, provider_code, provider_transaction_id, status, paid_at')
         .in('invoice_id', invoiceIds);
-      const seenPayIds = new Set(paymentsList.map((p: any) => p.id));
+      const seenPayIds = new Set<string>();
       for (const p of payData || []) {
-        if (!seenPayIds.has(p.id)) paymentsList.push(p);
+        if (!seenPayIds.has(p.id)) {
+          seenPayIds.add(p.id);
+          paymentsList.push(p);
+        }
       }
     }
 
@@ -272,9 +270,17 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       const confirmedDirectPay = paymentsList.find((p: any) =>
         ['paid', 'confirmed', 'received', 'approved'].includes(String(p?.status || '').toLowerCase())
       );
+      const termsAny = commercialTermsData as any;
+      const rawTermsModality = String(termsAny?.commercial_modality || termsAny?.payment_method || '').toLowerCase();
+      const isCourtesyOrFree = Boolean(
+        termsAny?.is_courtesy === true ||
+          termsAny?.discount_percent === 100 ||
+          ['permuta_100', 'parceria', 'cortesia'].includes(rawTermsModality) ||
+          (typeof termsAny?.amount_cents === 'number' && termsAny.amount_cents === 0),
+      );
       const isAdminConfirmed =
         ['pagamento_confirmado', 'publicado'].includes(String(activeBiz.commercial_status || '').toLowerCase()) ||
-        Boolean(commercialTermsData?.is_courtesy || commercialTermsData?.discount_percent === 100);
+        isCourtesyOrFree;
 
       if (confirmedDirectPay) {
         const method = confirmedDirectPay.payment_method === 'credit_card' ? 'Cartão de Crédito' : 'PIX';
@@ -293,7 +299,7 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
       } else if (isAdminConfirmed) {
         const rawMethod = commercialTermsData?.payment_method || activeBiz.preferred_payment_method;
         const formattedMethod =
-          commercialTermsData?.is_courtesy || rawMethod === 'parceria' || rawMethod === 'permuta_100'
+          isCourtesyOrFree || rawMethod === 'parceria' || rawMethod === 'permuta_100'
             ? 'Cortesia / Permuta'
             : rawMethod === 'credit_card'
               ? 'Cartão de Crédito'

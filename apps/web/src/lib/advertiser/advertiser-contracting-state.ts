@@ -304,7 +304,7 @@ export function deriveAdvertiserContractingState(
   const step4State: ContractingStepState =
     status === 'rejected' || status === 'cancelled' || status === 'suspended'
       ? 'blocked'
-      : status === 'active'
+      : status === 'active' || isPaid
         ? 'completed'
         : status === 'pending_payment' || status === 'payment_processing' || status === 'expired'
           ? 'current'
@@ -369,7 +369,7 @@ export async function resolveAdvertiserContractingState(
 
   const reader = (createServiceRoleClient() ?? supabase) as any;
 
-  const [masonicRes, contractRes, invoiceRes, paymentRes, termsRes, pedraRes] = await Promise.all([
+  const [masonicRes, contractRes, invoiceRes, termsRes, pedraRes] = await Promise.all([
     reader
       .from('business_masonic_links')
       .select('status')
@@ -380,21 +380,12 @@ export async function resolveAdvertiserContractingState(
     resolveSignedBusinessContract(reader, business.id),
     reader
       .from('invoices')
-      .select('id, status, payment_url, paid_at, created_at')
+      .select('id, status, paid_at, payment_method, created_at')
       .eq('business_id', business.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    reader
-      .from('payments')
-      .select('id, status, created_at')
-      .eq('business_id', business.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .order('created_at', { ascending: false }),
     reader
       .from('business_commercial_terms')
-      .select('is_courtesy, discount_percent')
+      .select('payment_method, amount_cents, commercial_modality')
       .eq('business_id', business.id)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -428,20 +419,71 @@ export async function resolveAdvertiserContractingState(
     pendingContract = signedDetails ?? null;
   }
 
-  const latestInvoice = invoiceRes?.data ?? null;
-  const latestPayment = paymentRes?.data ?? null;
+  const invoiceRows: any[] = Array.isArray(invoiceRes?.data)
+    ? invoiceRes.data
+    : invoiceRes?.data
+      ? [invoiceRes.data]
+      : [];
+  const paidInvoice = invoiceRows.find(
+    (inv) => String(inv?.status || '').trim().toLowerCase() === 'paid',
+  );
+  const latestInvoice = paidInvoice ?? invoiceRows[0] ?? null;
+
+  const invoiceIds = invoiceRows.map((inv) => inv?.id).filter(Boolean);
+  let paymentRows: any[] = [];
+  if (invoiceIds.length > 0) {
+    const payRes = await reader
+      .from('payments')
+      .select('id, invoice_id, status, created_at')
+      .in('invoice_id', invoiceIds)
+      .order('created_at', { ascending: false });
+    paymentRows = Array.isArray(payRes?.data)
+      ? payRes.data
+      : payRes?.data
+        ? [payRes.data]
+        : [];
+  }
+  const paidPayment = paymentRows.find((p) =>
+    ['succeeded', 'paid', 'confirmed', 'received', 'approved'].includes(
+      String(p?.status || '').trim().toLowerCase(),
+    ),
+  );
+  const latestPayment = paidPayment ?? paymentRows[0] ?? null;
+
   const billing = deriveCanonicalBillingStatus({
     invoiceStatus: latestInvoice?.status ?? null,
     paymentStatus: latestPayment?.status ?? null,
     hasInvoices: Boolean(latestInvoice || latestPayment),
   });
 
+  let paymentUrl: string | null = (latestInvoice as any)?.payment_url ?? null;
+  if (!paymentUrl && billing.status !== 'paid' && latestInvoice?.id) {
+    try {
+      const { data: attemptRow } = await reader
+        .from('payment_attempts')
+        .select('payload_received')
+        .eq('invoice_id', latestInvoice.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const payload = attemptRow?.payload_received as Record<string, any> | null | undefined;
+      paymentUrl = payload?.invoiceUrl || payload?.bankSlipUrl || payload?.init_point || null;
+    } catch {
+      paymentUrl = null;
+    }
+  }
+
   const hasSignedContract = Boolean(
     contractRes.acceptance || contractRes.contract?.status === 'signed',
   );
 
+  const termsData = termsRes?.data as any;
+  const rawModality = String(termsData?.commercial_modality || termsData?.payment_method || '').toLowerCase();
   const hasAdministrativeException = Boolean(
-    termsRes?.data?.is_courtesy === true || termsRes?.data?.discount_percent === 100,
+    termsData?.is_courtesy === true ||
+      termsData?.discount_percent === 100 ||
+      ['permuta_100', 'parceria', 'cortesia'].includes(rawModality) ||
+      (typeof termsData?.amount_cents === 'number' && termsData.amount_cents === 0),
   );
 
   const derived = deriveAdvertiserContractingState({
@@ -461,7 +503,7 @@ export async function resolveAdvertiserContractingState(
     contractId: contractRes.contract?.id ?? pendingContract?.id ?? null,
     contractPublicToken: pendingContract?.public_token ?? null,
     billingStatus: billing.status,
-    paymentUrl: latestInvoice?.payment_url ?? null,
+    paymentUrl,
     hasAdministrativeException,
     isPedraFundamental: Boolean(pedraRes?.data?.id),
     submittedAt: business.created_at ?? null,
