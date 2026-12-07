@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import type { AdvertiserFeature, AdvertiserFeatures } from '@/lib/advertiser/advertiser-entitlements';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 interface NavItem {
   label: string;
@@ -90,8 +91,10 @@ const ADVERTISER_NAV_GROUPS: NavigationGroup[] = [
 export interface AdvertiserSidebarProps {
   isMobileOpen?: boolean;
   onMobileClose?: () => void;
+  businessId?: string;
   businessName: string;
   businessSlug: string;
+  isPublished?: boolean;
   /** Logomarca da própria empresa, exibida logo abaixo da marca da plataforma. */
   businessLogo?: string | null;
   unreadNotificationsCount?: number;
@@ -105,8 +108,10 @@ export interface AdvertiserSidebarProps {
 export function AdvertiserSidebar({
   isMobileOpen = false,
   onMobileClose,
+  businessId,
   businessName,
   businessSlug,
+  isPublished = true,
   businessLogo = null,
   unreadNotificationsCount = 0,
   features,
@@ -115,6 +120,7 @@ export function AdvertiserSidebar({
 }: AdvertiserSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const guideHref = buildAdvertiserGuideHref({ slug: businessSlug, businessId, isPublished });
 
   // Gaveta do celular: fecha ao navegar, trava a rolagem do fundo e aceita ESC.
   useEffect(() => {
@@ -192,13 +198,13 @@ export function AdvertiserSidebar({
       {/* AÇÃO RÁPIDA: VER ANÚNCIO NO GUIA */}
       <div className="p-3">
         <Link
-          href={`/guia/${businessSlug}`}
+          href={guideHref}
           target="_blank"
           onClick={() => onMobileClose?.()}
           className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#C9A227]/40 bg-[#3B0B14]/60 px-3 py-2 text-xs font-bold text-[#C9A227] transition-all hover:bg-[#3B0B14]"
         >
           <Eye className="h-4 w-4 text-[#C9A227]" />
-          <span>Ver meu anúncio no Guia</span>
+          <span>{isPublished ? 'Ver meu anúncio no Guia' : 'Pré-visualizar e aprovar anúncio'}</span>
         </Link>
       </div>
 

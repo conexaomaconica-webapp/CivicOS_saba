@@ -20,6 +20,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { ImageZoomModal } from '@/components/public/business/shared/ImageZoomModal';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 import {
   AdvertiserContentDTO,
   AdvertiserServiceItem,
@@ -356,7 +357,11 @@ export default function AdvertiserServicesClient({ data }: { data: AdvertiserCon
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
                   <Link
-                    href={`/guia/${business.slug || '#'}?preview=true`}
+                    href={buildAdvertiserGuideHref({
+                      slug: business.slug,
+                      businessId: business.id,
+                      isPublished: business.is_published,
+                    })}
                     target="_blank"
                     className="p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors text-[11px] font-bold flex items-center gap-1"
                     title="Visualizar como fica no anúncio do Guia"

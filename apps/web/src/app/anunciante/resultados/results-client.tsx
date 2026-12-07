@@ -28,6 +28,7 @@ import {
 } from '@/lib/advertiser/advertiser-results-service';
 import { CONNECTION_ORIGIN_LABELS, CONNECTION_VALUE_LABELS } from '@/lib/connections/labels';
 import type { ConnectionOrigin, ConnectionValueRange } from '@/app/actions/connections';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 function InstagramIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
@@ -296,12 +297,16 @@ export default function AdvertiserResultsClient({ initialData }: { initialData: 
           </p>
           <div className="pt-2 flex justify-center gap-3">
             <Link
-              href={`/guia/${business.slug}`}
+              href={buildAdvertiserGuideHref({
+                slug: business.slug,
+                businessId: business.id,
+                isPublished: business.is_published,
+              })}
               target="_blank"
               className="px-4 py-2 bg-[#3B0B14] text-[#C9A227] text-xs font-bold rounded-xl border border-[#C9A227]/40 inline-flex items-center gap-2 hover:bg-[#2b060d] transition-colors"
             >
               <Eye className="w-4 h-4" />
-              <span>Ver meu anúncio no Guia</span>
+              <span>{business.is_published ? 'Ver meu anúncio no Guia' : 'Pré-visualizar e aprovar anúncio'}</span>
             </Link>
           </div>
         </div>

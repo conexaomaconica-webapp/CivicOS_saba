@@ -75,6 +75,7 @@ export interface AdvertiserProfileDTO {
     id: string;
     name: string;
     slug: string;
+    is_published?: boolean;
     legal_name?: string;
     document_number?: string;
     category: string;
@@ -192,6 +193,7 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
         id: businessId,
         name: b?.name || '',
         slug: b?.slug || '',
+        is_published: b?.publication_status === 'published',
         legal_name: b?.legal_name ?? '',
         document_number: b?.cnpj_cpf ?? b?.cnpj ?? '',
         category: b?.category ?? '',
@@ -233,6 +235,7 @@ export async function getAdvertiserProfileDataAction(): Promise<AdvertiserProfil
         id: '',
         name: '',
         slug: '',
+        is_published: false,
         legal_name: '',
         document_number: '',
         category: '',
@@ -701,7 +704,7 @@ export async function uploadAdvertiserAssetAction(formData: FormData): Promise<{
           .from('business_responsibles')
           .update({ avatar_url: publicUrl, updated_at: new Date().toISOString() })
           .eq('business_id', businessId);
-      } catch (_e) {}
+      } catch (_e) { }
 
       safeRevalidatePath(`/admin/empresas/${businessId}`);
       safeRevalidatePath('/admin/empresas');

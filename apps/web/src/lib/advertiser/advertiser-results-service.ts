@@ -31,6 +31,7 @@ export interface AdvertiserResultsDTO {
     id: string;
     name: string;
     slug: string;
+    is_published?: boolean;
   };
   kpis: {
     totalOfficialViews?: number;
@@ -369,6 +370,7 @@ export async function getAdvertiserResultsDTOAction(
         id: businessId,
         name: b.name,
         slug: b.slug,
+        is_published: b.publication_status === 'published',
       },
       kpis: {
         ...agg.kpis,
@@ -399,6 +401,7 @@ export async function getAdvertiserResultsDTOAction(
         id: '00000000-0000-0000-0000-000000000000',
         name: 'Sua Empresa',
         slug: 'sua-empresa',
+        is_published: false,
       },
       kpis: {
         views: 0,

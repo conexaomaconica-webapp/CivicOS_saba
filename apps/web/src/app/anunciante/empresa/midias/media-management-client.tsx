@@ -6,6 +6,7 @@ import type { ChangeRequestItem } from '@/lib/advertiser/change-requests-service
 import { PendingChangesNotice } from '@/components/advertiser/PendingChangesNotice';
 import { ImageFramingModal } from '@/components/advertiser/ImageFramingModal';
 import type { FramingKind } from '@/lib/media/image-framing';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 import Link from 'next/link';
 import {
   Image as ImageIcon,
@@ -200,12 +201,16 @@ export default function AdvertiserMediaManagementClient({
         </div>
 
         <Link
-          href={`/guia/${business.slug}`}
+          href={buildAdvertiserGuideHref({
+            slug: business.slug,
+            businessId: business.id,
+            isPublished: business.is_published,
+          })}
           target="_blank"
           className="px-4 py-2.5 bg-[#3B0B14] hover:bg-[#520f1c] text-[#C9A227] text-xs font-bold rounded-2xl border border-[#C9A227]/40 transition-all flex items-center gap-2 self-start sm:self-auto shadow-md"
         >
           <Eye className="w-4 h-4 text-[#C9A227]" />
-          <span>Ver como minha empresa aparece no Guia</span>
+          <span>{business.is_published ? 'Ver como minha empresa aparece no Guia' : 'Pré-visualizar e aprovar no Guia'}</span>
         </Link>
       </div>
 

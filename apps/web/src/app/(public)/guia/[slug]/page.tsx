@@ -26,6 +26,8 @@ import {
 } from '@/lib/seo/business-seo';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { createServiceRoleClient } from '@/lib/supabase/service-role';
+import { getPublicSupportContact } from '@/lib/directory/support-contact-server';
 import type { Database } from '@/types/database.types';
 
 import { getInstitutionalRecognitionsAction } from '@/app/actions/institutional-recognitions';
@@ -231,6 +233,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
               if (bFlags.is_verified !== undefined) detailObj.is_verified = Boolean(bFlags.is_verified);
               if (bFlags.plan_tier || bFlags.plan_code) detailObj.effective_plan_code = bFlags.plan_tier || bFlags.plan_code;
               if (bFlags.publication_status) (detailObj as any).publication_status = bFlags.publication_status;
+              if (bFlags.tenant_id) (detailObj as any).tenant_id = bFlags.tenant_id;
             }
           } catch (_e) {}
 
@@ -348,6 +351,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
         (presentation as any).clientApprovedAt = (detailObj as any).client_approved_at || null;
         (presentation as any).clientApprovedBy = (detailObj as any).client_approved_by || null;
         (presentation as any).isClientApproved = Boolean((detailObj as any).client_approved_at);
+        (presentation as any).tenantId = (detailObj as any).tenant_id || null;
         return presentation;
       }
     } catch {
@@ -615,6 +619,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
     (presentation as any).clientApprovedAt = clientApprovedAt;
     (presentation as any).clientApprovedBy = clientApprovedBy;
     (presentation as any).isClientApproved = Boolean(clientApprovedAt);
+    (presentation as any).tenantId = bObj.tenant_id || null;
     return presentation;
 
   } catch {
@@ -764,7 +769,8 @@ export default async function CompanyDetailsPage(props: Props & { searchParams?:
   // Redirecionamento canônico caso a requisição venha com UUID de business_id
   if (UUID_REGEX.test(slug)) {
     const supabase = await createServerSideClient();
-    const { data: dbBiz } = await supabase
+    const uuidReader = isPreview ? (createServiceRoleClient() ?? supabase) : supabase;
+    const { data: dbBiz } = await uuidReader
       .from('businesses')
       .select('slug')
       .eq('id', slug)
@@ -823,6 +829,11 @@ export default async function CompanyDetailsPage(props: Props & { searchParams?:
     ratingCount: business.reviews.count,
   });
 
+  const previewSupport =
+    business.publicationStatus !== 'published'
+      ? await getPublicSupportContact((business as any).tenantId ?? null)
+      : null;
+
   return (
     <FavoritesProvider>
       {/* Barra de pré-visualização para aprovação: exibida exclusivamente em empresas que ainda não foram publicadas */}
@@ -834,6 +845,7 @@ export default async function CompanyDetailsPage(props: Props & { searchParams?:
           isClientApproved={Boolean((business as any).isClientApproved || (business as any).clientApprovedAt)}
           clientApprovedAt={(business as any).clientApprovedAt}
           clientApprovedBy={(business as any).clientApprovedBy}
+          supportWhatsapp={previewSupport?.whatsapp}
         />
       )}
       <StructuredData schema={breadcrumbSchema} />

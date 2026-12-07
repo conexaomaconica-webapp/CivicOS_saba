@@ -156,6 +156,7 @@ import {
 import { getAdvertiserPlanBillingDTOAction } from '@/lib/advertiser/advertiser-billing-service';
 import { getAdvertiserNotificationsDTOAction, markNotificationAsReadAction } from '@/lib/advertiser/advertiser-notifications-service';
 import { deriveCanonicalBillingStatus } from '@/lib/payment/canonical-billing-status';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Isolamento', () => {
   beforeEach(() => {
@@ -364,6 +365,24 @@ describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Is
     expect(isRouteAllowedDuringContracting('/anunciante/pagamentos')).toBe(true);
     expect(isRouteAllowedDuringContracting('/anunciante/empresa')).toBe(false);
     expect(isRouteAllowedDuringContracting('/anunciante/conteudo/servicos')).toBe(false);
+  });
+
+  it('Cenário 13: buildAdvertiserGuideHref abre modo preview & aprovação quando empresa não está publicada', () => {
+    expect(buildAdvertiserGuideHref({ slug: 'minha-empresa', isPublished: false })).toBe(
+      '/guia/minha-empresa?preview=true',
+    );
+    expect(buildAdvertiserGuideHref({ slug: '', businessId: 'biz-uuid-123', isPublished: false })).toBe(
+      '/guia/biz-uuid-123?preview=true',
+    );
+    expect(buildAdvertiserGuideHref({ slug: 'minha-empresa', isPublished: true })).toBe(
+      '/guia/minha-empresa',
+    );
+    expect(buildAdvertiserGuideHref({ slug: 'minha-empresa', publicationStatus: 'draft' })).toBe(
+      '/guia/minha-empresa?preview=true',
+    );
+    expect(buildAdvertiserGuideHref({ slug: 'minha-empresa', publicationStatus: 'published' })).toBe(
+      '/guia/minha-empresa',
+    );
   });
 });
 

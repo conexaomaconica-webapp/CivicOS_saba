@@ -18,6 +18,7 @@ import {
   AdvertiserEventItem,
   saveAdvertiserEventAction,
 } from '@/lib/advertiser/advertiser-content-service';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 export default function AdvertiserEventsClient({ data }: { data: AdvertiserContentDTO }) {
   const { business, quotas, events: initialEvents } = data;
@@ -202,7 +203,11 @@ export default function AdvertiserEventsClient({ data }: { data: AdvertiserConte
               )}
 
               <Link
-                href={`/guia/${business.slug}`}
+                href={buildAdvertiserGuideHref({
+                  slug: business.slug,
+                  businessId: business.id,
+                  isPublished: business.is_published,
+                })}
                 target="_blank"
                 className="p-1.5 text-stone-500 hover:text-stone-900 rounded text-[11px] font-bold flex items-center gap-1"
               >

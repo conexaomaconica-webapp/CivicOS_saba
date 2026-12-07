@@ -6,28 +6,34 @@ import Link from 'next/link';
 import { AdvertiserSidebar } from '@/components/advertiser/AdvertiserSidebar';
 import type { AdvertiserFeatures } from '@/lib/advertiser/advertiser-entitlements';
 import { resolvePortalTheme, type PortalBrandInput } from '@/lib/tenant/portal-theme';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 interface AdvertiserLayoutWrapperProps {
   children: React.ReactNode;
+  businessId?: string;
   businessName: string;
   businessSlug: string;
+  isPublished?: boolean;
   businessLogo?: string | null;
   features: AdvertiserFeatures | null;
   unreadCount: number;
   brand: PortalBrandInput;
 }
 
-export function AdvertiserLayoutWrapper({ children, businessName, businessSlug, businessLogo = null, features, unreadCount, brand }: AdvertiserLayoutWrapperProps) {
+export function AdvertiserLayoutWrapper({ children, businessId, businessName, businessSlug, isPublished = true, businessLogo = null, features, unreadCount, brand }: AdvertiserLayoutWrapperProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const theme = resolvePortalTheme(brand);
+  const guideHref = buildAdvertiserGuideHref({ slug: businessSlug, businessId, isPublished });
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FDFBF7] font-sans text-[#1f1914] md:flex-row" style={theme.vars as React.CSSProperties}>
       <AdvertiserSidebar
         isMobileOpen={isMobileMenuOpen}
         onMobileClose={() => setIsMobileMenuOpen(false)}
+        businessId={businessId}
         businessName={businessName}
         businessSlug={businessSlug}
+        isPublished={isPublished}
         businessLogo={businessLogo}
         unreadNotificationsCount={unreadCount}
         features={features}
@@ -55,12 +61,12 @@ export function AdvertiserLayoutWrapper({ children, businessName, businessSlug, 
           </div>
 
           <Link
-            href={`/guia/${businessSlug}`}
+            href={guideHref}
             target="_blank"
             className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-[#C9A227]/50 bg-black/20 px-3 text-xs font-bold text-[#C9A227]"
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>Meu anúncio</span>
+            <span>{isPublished ? 'Meu anúncio' : 'Prévia e aprovar'}</span>
           </Link>
         </header>
 

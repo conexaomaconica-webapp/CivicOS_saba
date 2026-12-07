@@ -48,8 +48,10 @@ export default async function AdvertiserLayout({ children }: { children: React.R
 
   return (
     <AdvertiserLayoutWrapper
+      businessId={data.business.id}
       businessName={data.business.name}
       businessSlug={data.business.slug}
+      isPublished={data.business.is_published}
       businessLogo={
         data.business.logo_url && data.business.logo_url !== resolveLogoUrl(null)
           ? data.business.logo_url

@@ -20,9 +20,15 @@ import {
   Calendar,
 } from 'lucide-react';
 import { AdvertiserDashboardDTO } from '@/lib/advertiser/advertiser-portal-service';
+import { buildAdvertiserGuideHref } from '@/lib/advertiser/advertiser-guide-link';
 
 export default function AdvertiserHomeClient({ data }: { data: AdvertiserDashboardDTO }) {
   const { business, results30d, quotas, attention_alerts } = data;
+  const guideHref = buildAdvertiserGuideHref({
+    slug: business.slug,
+    businessId: business.id,
+    isPublished: business.is_published,
+  });
 
   return (
     <div className="space-y-6 text-left">
@@ -33,7 +39,13 @@ export default function AdvertiserHomeClient({ data }: { data: AdvertiserDashboa
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border ${
+                  business.is_published
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                    : 'bg-amber-500/20 text-amber-200 border-amber-500/40'
+                }`}
+              >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {business.publication_status_label}
               </span>
@@ -60,12 +72,12 @@ export default function AdvertiserHomeClient({ data }: { data: AdvertiserDashboa
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <Link
-              href={`/guia/${business.slug}`}
+              href={guideHref}
               target="_blank"
               className="px-4 py-2.5 bg-[#3B0B14] hover:bg-[#520f1c] text-[#C9A227] text-xs font-bold rounded-2xl border border-[#C9A227]/40 transition-all flex items-center gap-2 cursor-pointer shadow-md"
             >
               <Eye className="w-4 h-4 text-[#C9A227]" />
-              <span>Ver meu anúncio</span>
+              <span>{business.is_published ? 'Ver meu anúncio' : 'Pré-visualizar e aprovar'}</span>
             </Link>
 
             <Link

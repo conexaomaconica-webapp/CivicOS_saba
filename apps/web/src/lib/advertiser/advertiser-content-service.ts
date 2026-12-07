@@ -120,6 +120,7 @@ export interface AdvertiserContentDTO {
     id: string;
     name: string;
     slug: string | null;
+    is_published?: boolean;
     plan_code: string;
     plan_name: string;
   };
@@ -294,6 +295,7 @@ export async function getAdvertiserContentDataAction(): Promise<AdvertiserConten
       id: businessId,
       name: b.name,
       slug: b.slug,
+      is_published: b.publication_status === 'published',
       plan_code: plan?.planCode ?? '',
       plan_name: plan ? `Plano ${plan.planName}` : 'Plano não identificado',
     },

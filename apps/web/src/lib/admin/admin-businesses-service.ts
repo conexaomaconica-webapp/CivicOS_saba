@@ -327,13 +327,13 @@ export async function uploadAdminResponsibleAvatarAction(formData: FormData): Pr
     const responsibleWrite = currentResponsible
       ? await (adminClient as any).from('business_responsibles').update({ avatar_url: publicUrl, updated_at: new Date().toISOString() }).eq('id', currentResponsible.id)
       : await (adminClient as any).from('business_responsibles').insert({
-          tenant_id: business.tenant_id,
-          business_id: businessId,
-          name: business.name,
-          business_role: 'Proprietário',
-          avatar_url: publicUrl,
-          updated_at: new Date().toISOString(),
-        });
+        tenant_id: business.tenant_id,
+        business_id: businessId,
+        name: business.name,
+        business_role: 'Proprietário',
+        avatar_url: publicUrl,
+        updated_at: new Date().toISOString(),
+      });
     if (responsibleWrite.error) {
       await adminClient.storage.from('business-assets').remove([storagePath]);
       return { success: false, error: `Falha ao salvar foto do responsável: ${responsibleWrite.error.message}` };
@@ -1893,8 +1893,8 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
         typeof bizViewRow?.views_count === 'number' && Number.isFinite(bizViewRow.views_count)
           ? bizViewRow.views_count
           : typeof exactAllTimeViews === 'number'
-          ? exactAllTimeViews
-          : 0;
+            ? exactAllTimeViews
+            : 0;
 
       analytics_summary = {
         total_views: totalOfficial,
@@ -3207,7 +3207,8 @@ export async function verifyAdminMasonicLinkAction(
       };
     }
 
-    await (supabase as any).from('admin_audit_logs').insert({   tenant_id: biz.tenant_id,
+    await (supabase as any).from('admin_audit_logs').insert({
+      tenant_id: biz.tenant_id,
       actor_id: user.id,
       action: `VERIFY_MASONIC_LINK_${newStatus.toUpperCase()}`,
       entity_type: 'business_masonic_link',
@@ -3265,10 +3266,10 @@ export async function upsertAdminMasonicLinkAction(
         .maybeSingle(),
       payload.lodge_name.trim()
         ? (supabase as any)
-            .from('business_responsibles')
-            .select('id')
-            .eq('business_id', businessId)
-            .maybeSingle()
+          .from('business_responsibles')
+          .select('id')
+          .eq('business_id', businessId)
+          .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
     ]);
 
@@ -3894,8 +3895,8 @@ export async function confirmAdminCommercialTermsAction(
     const installmentAmountCents = isFreeModality
       ? 0
       : (input.installment_amount_cents && input.installment_amount_cents > 0
-          ? input.installment_amount_cents
-          : Math.round(finalAmountCents / installmentsCount));
+        ? input.installment_amount_cents
+        : Math.round(finalAmountCents / installmentsCount));
 
     const planName = input.is_pedra_fundamental
       ? 'Plano Acácia (Pedra Fundamental)'
@@ -4854,18 +4855,22 @@ export async function manageAdminMediaAction(
             : result.error.message,
         };
       }
-      await (supabase as any).from('admin_audit_logs').insert({ tenant_id: biz.tenant_id, actor_id: user.id,
+      await (supabase as any).from('admin_audit_logs').insert({
+        tenant_id: biz.tenant_id, actor_id: user.id,
         action: 'SET_BUSINESS_VIDEO', entity_type: 'business_media', entity_id: existing?.id || businessId,
-        before_value: existing || null, after_value: values, reason: 'Vídeo institucional atualizado via Admin 360º' });
+        before_value: existing || null, after_value: values, reason: 'Vídeo institucional atualizado via Admin 360º'
+      });
     } else if (action === 'delete_video') {
       const { data: existing } = await (supabase as any).from('business_media').select('*')
         .eq('business_id', businessId).eq('media_type', 'video').maybeSingle();
       if (existing) {
         const { error } = await (supabase as any).from('business_media').delete().eq('id', existing.id).eq('business_id', businessId);
         if (error) return { success: false, error: error.message };
-        await (supabase as any).from('admin_audit_logs').insert({ tenant_id: biz.tenant_id, actor_id: user.id,
+        await (supabase as any).from('admin_audit_logs').insert({
+          tenant_id: biz.tenant_id, actor_id: user.id,
           action: 'DELETE_BUSINESS_VIDEO', entity_type: 'business_media', entity_id: existing.id,
-          before_value: existing, reason: 'Vídeo institucional removido via Admin 360º' });
+          before_value: existing, reason: 'Vídeo institucional removido via Admin 360º'
+        });
       }
     } else if (action === 'update_logo') {
       if (payload.url) {
@@ -5802,11 +5807,13 @@ export async function approveBusinessByClientAction(params: {
         },
         actor_id: 'client_preview_link',
       });
-    } catch (_auditErr) {}
+    } catch (_auditErr) { }
 
     revalidatePath(`/admin/empresas/${biz.id}`);
     revalidatePath('/admin/empresas');
     revalidatePath('/admin/aprovacoes');
+    revalidatePath('/anunciante', 'layout');
+    revalidatePath('/anunciante');
     revalidatePath('/guia');
     revalidatePath('/guia/empresas');
     revalidatePath('/guia/beneficios');
