@@ -99,7 +99,7 @@ export function ExpansionFinalCTA({
               }}
               className="inline-flex items-center justify-center gap-2 rounded-full border border-[#C9A227]/60 bg-[#301015]/60 hover:bg-[#301015] px-6 py-3.5 text-sm font-bold text-[#F8F5EF] transition-colors cursor-pointer"
             >
-              <span>Seja um gestor regional</span>
+              <span>Ser Representante na região</span>
             </button>
 
             <Link

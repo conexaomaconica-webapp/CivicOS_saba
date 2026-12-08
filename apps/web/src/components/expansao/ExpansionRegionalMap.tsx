@@ -57,9 +57,8 @@ export function ExpansionRegionalMap({
             </div>
 
             <div
-              className={`w-full mx-auto relative flex items-center justify-center ${
-                config.conceptualMapImageUrl ? 'max-w-[440px]' : 'aspect-square max-w-[360px]'
-              }`}
+              className={`w-full mx-auto relative flex items-center justify-center ${config.conceptualMapImageUrl ? 'max-w-[440px]' : 'aspect-square max-w-[360px]'
+                }`}
             >
               {config.conceptualMapImageUrl ? (
                 /\.(mp4|webm|mov)(\?|$)/i.test(config.conceptualMapImageUrl) ? (
@@ -81,66 +80,66 @@ export function ExpansionRegionalMap({
                   />
                 )
               ) : (
-              <svg
-                viewBox={BAHIA_IBGE_VIEWBOX}
-                role="img"
-                aria-label="Mapa vetorial do Estado da Bahia com origem conceitual em Feira de Santana"
-                className="w-full h-full overflow-visible"
-              >
-                <g transform="scale(0.0001,-0.0001)">
-                  <path
-                    d={BAHIA_IBGE_PATH}
-                    fill="#4B161B"
-                    stroke="#C9A227"
-                    strokeWidth={450}
-                    strokeLinejoin="round"
-                  />
-                </g>
-
-                {/* Linhas conceituais de expansão a partir de Feira de Santana */}
-                {conceptualPoles.map((pole) => (
-                  <g key={pole.id}>
-                    <line
-                      x1={originCoords.x}
-                      y1={originCoords.y}
-                      x2={pole.x}
-                      y2={pole.y}
+                <svg
+                  viewBox={BAHIA_IBGE_VIEWBOX}
+                  role="img"
+                  aria-label="Mapa vetorial do Estado da Bahia com origem conceitual em Feira de Santana"
+                  className="w-full h-full overflow-visible"
+                >
+                  <g transform="scale(0.0001,-0.0001)">
+                    <path
+                      d={BAHIA_IBGE_PATH}
+                      fill="#4B161B"
                       stroke="#C9A227"
-                      strokeOpacity={0.55}
-                      strokeWidth={0.045}
-                      strokeDasharray="0.14 0.14"
-                      className="motion-safe:animate-pulse"
-                    />
-                    <circle
-                      cx={pole.x}
-                      cy={pole.y}
-                      r={0.14}
-                      fill="#F8F5EF"
-                      fillOpacity={0.85}
-                      stroke="#C9A227"
-                      strokeWidth={0.04}
+                      strokeWidth={450}
+                      strokeLinejoin="round"
                     />
                   </g>
-                ))}
 
-                {/* Ponto de origem: Feira de Santana */}
-                <circle
-                  cx={originCoords.x}
-                  cy={originCoords.y}
-                  r={0.34}
-                  fill="#C9A227"
-                  fillOpacity={0.28}
-                  className="motion-safe:animate-ping"
-                />
-                <circle
-                  cx={originCoords.x}
-                  cy={originCoords.y}
-                  r={0.21}
-                  fill="#C9A227"
-                  stroke="#301015"
-                  strokeWidth={0.05}
-                />
-              </svg>
+                  {/* Linhas conceituais de expansão a partir de Feira de Santana */}
+                  {conceptualPoles.map((pole) => (
+                    <g key={pole.id}>
+                      <line
+                        x1={originCoords.x}
+                        y1={originCoords.y}
+                        x2={pole.x}
+                        y2={pole.y}
+                        stroke="#C9A227"
+                        strokeOpacity={0.55}
+                        strokeWidth={0.045}
+                        strokeDasharray="0.14 0.14"
+                        className="motion-safe:animate-pulse"
+                      />
+                      <circle
+                        cx={pole.x}
+                        cy={pole.y}
+                        r={0.14}
+                        fill="#F8F5EF"
+                        fillOpacity={0.85}
+                        stroke="#C9A227"
+                        strokeWidth={0.04}
+                      />
+                    </g>
+                  ))}
+
+                  {/* Ponto de origem: Feira de Santana */}
+                  <circle
+                    cx={originCoords.x}
+                    cy={originCoords.y}
+                    r={0.34}
+                    fill="#C9A227"
+                    fillOpacity={0.28}
+                    className="motion-safe:animate-ping"
+                  />
+                  <circle
+                    cx={originCoords.x}
+                    cy={originCoords.y}
+                    r={0.21}
+                    fill="#C9A227"
+                    stroke="#301015"
+                    strokeWidth={0.05}
+                  />
+                </svg>
               )}
             </div>
 
@@ -162,7 +161,7 @@ export function ExpansionRegionalMap({
               Uma conexão que começa na Bahia e não tem fronteiras.
             </h2>
             <p className="text-lg font-serif font-semibold text-[#C9A227]">
-              Seja um gestor regional da Conexão Maçônica.
+              Ser Representante na região da Conexão Maçônica.
             </p>
             <p className="text-sm sm:text-base text-[#F8F5EF]/85 leading-relaxed">
               Estamos estruturando a rede de representação regional em cidades estratégicas da Bahia. As condições de atuação são apresentadas individualmente pela equipe central, sem modelo de franquia, sem promessas financeiras e sem exclusividade territorial automática.

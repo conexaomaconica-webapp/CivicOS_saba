@@ -45,8 +45,8 @@ export function ExpansionHeader({ onSelectManagerCta }: ExpansionHeaderProps) {
   return (
     <header
       className={`sticky top-0 z-40 w-full transition-colors duration-200 border-b ${scrolled
-          ? 'bg-[#301015]/95 backdrop-blur-md border-[#C9A227]/30 shadow-lg'
-          : 'bg-[#301015] border-[#C9A227]/20'
+        ? 'bg-[#301015]/95 backdrop-blur-md border-[#C9A227]/30 shadow-lg'
+        : 'bg-[#301015] border-[#C9A227]/20'
         }`}
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -79,7 +79,7 @@ export function ExpansionHeader({ onSelectManagerCta }: ExpansionHeaderProps) {
             onClick={handleManagerClick}
             className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#C9A227] hover:bg-[#d8b136] px-4 py-2 text-xs font-bold text-[#301015] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <span>Seja um gestor regional</span>
+            <span>Ser Representante na região</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
 
@@ -114,7 +114,7 @@ export function ExpansionHeader({ onSelectManagerCta }: ExpansionHeaderProps) {
             onClick={handleManagerClick}
             className="w-full mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#C9A227] px-4 py-3 text-xs font-bold text-[#301015] cursor-pointer"
           >
-            <span>Seja um gestor regional</span>
+            <span>Ser Representante na região</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

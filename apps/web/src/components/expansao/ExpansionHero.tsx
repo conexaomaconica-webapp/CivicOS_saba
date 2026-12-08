@@ -75,7 +75,7 @@ export function ExpansionHero({ config, onSelectManagerCta }: ExpansionHeroProps
             }}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full border border-[#C9A227]/60 bg-[#301015]/60 hover:bg-[#301015] px-7 py-3.5 text-sm font-bold text-[#F8F5EF] transition-colors cursor-pointer"
           >
-            <span>Seja um gestor regional</span>
+            <span>Ser Representante na região</span>
             <ArrowRight className="w-4 h-4 text-[#C9A227]" />
           </button>
         </div>
