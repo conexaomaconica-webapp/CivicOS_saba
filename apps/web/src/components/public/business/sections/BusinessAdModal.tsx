@@ -90,7 +90,7 @@ export function BusinessAdModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[520px] max-h-[90vh] bg-[#fffdfa] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-[#e8dbcc]">
+      <div className="w-full max-w-[520px] max-h-[90vh] max-h-[90dvh] bg-[#fffdfa] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-[#e8dbcc]">
         {/* Cabeçalho do Modal */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#e8dbcc] bg-[#fffdfa] shrink-0">
           <h3 className="font-serif font-bold text-lg text-[#4B161B] flex items-center gap-2 m-0">
@@ -108,17 +108,17 @@ export function BusinessAdModal({
         </div>
 
         {/* Corpo Rolável do Anúncio */}
-        <div className="p-4 overflow-y-auto space-y-4">
+        <div className="p-4 flex-1 min-h-0 overflow-y-auto space-y-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           {/* Arte / Capa da Empresa */}
           <div
-            className="relative w-full rounded-2xl overflow-hidden shadow-md border border-[#e3d5c5] bg-[#2b060d]"
+            className="relative w-full shrink-0 min-h-[180px] rounded-2xl overflow-hidden shadow-md border border-[#e3d5c5] bg-[#2b060d]"
             style={media.cover?.backgroundColor ? { backgroundColor: media.cover.backgroundColor } : undefined}
           >
             <img
               src={flyerUrl}
               alt={`Anúncio de ${identity.name}`}
               style={getMediaFramingStyle(media.cover, '50% 50%')}
-              className={`w-full max-h-[260px] ${
+              className={`w-full h-auto min-h-[180px] max-h-[260px] ${
                 media.cover?.fitMode === 'contain' ? 'object-contain' : 'object-cover'
               } block`}
             />

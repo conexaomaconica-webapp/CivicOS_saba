@@ -2270,7 +2270,7 @@ function MemberLoginModal({
   onLoginSuccess: (
     user: MobileMemberUser,
     session: MobileAuthSessionTokens,
-    meta?: { viaBiometric?: boolean },
+    meta?: { viaBiometric?: boolean; requestBiometricEnroll?: boolean },
   ) => void;
 }) {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
@@ -2296,6 +2296,7 @@ function MemberLoginModal({
   });
   const [hasSavedBiometric, setHasSavedBiometric] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
+  const [enrollBiometricOnLogin, setEnrollBiometricOnLogin] = useState(true);
   const modalCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -2441,7 +2442,9 @@ function MemberLoginModal({
     }
 
     blurModalInputs();
-    onLoginSuccess(loginRes.user, loginRes.session);
+    onLoginSuccess(loginRes.user, loginRes.session, {
+      requestBiometricEnroll: biometricAvailability.available && !hasSavedBiometric && enrollBiometricOnLogin,
+    });
   };
 
   const handleBiometricLogin = async () => {
@@ -2621,6 +2624,27 @@ function MemberLoginModal({
                 cursor: 'pointer',
               }}
             >
+              <span>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#4b161b"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  width="18"
+                  height="18"
+                  style={{ display: 'block', verticalAlign: 'middle' }}
+                >
+                  <path d="M7 3H5a2 2 0 0 0-2 2v2" />
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <path d="M17 21h2a2 2 0 0 0 2-2v-2" />
+                  <path d="M9 10v1" />
+                  <path d="M15 10v1" />
+                  <path d="M9.5 15a3.5 3.5 0 0 0 5 0" />
+                </svg>
+              </span>
               <span>{biometricLoading ? `Validando ${biometricAvailability.label}...` : `Entrar com ${biometricAvailability.label}`}</span>
             </button>
             <div style={{ textAlign: 'center', fontSize: '0.72rem', color: '#78716c', marginTop: 8 }}>
@@ -2835,6 +2859,40 @@ function MemberLoginModal({
                 </label>
               </div>
             </>
+          )}
+
+          {mode === 'login' && biometricAvailability.available && !hasSavedBiometric && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 9,
+                margin: '4px 0 12px',
+                padding: '10px 12px',
+                borderRadius: 12,
+                border: '1px solid #e7d8c3',
+                background: '#fbf7ef',
+                color: '#4b161b',
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={enrollBiometricOnLogin}
+                onChange={(e) => setEnrollBiometricOnLogin(e.target.checked)}
+                disabled={loading}
+                style={{ marginTop: 2 }}
+              />
+              <span style={{ lineHeight: 1.38 }}>
+                <strong style={{ display: 'block', fontSize: '0.8rem' }}>
+                  Ativar {biometricAvailability.label} para os próximos acessos
+                </strong>
+                <span style={{ color: '#6b5f58', fontSize: '0.72rem' }}>
+                  Ao reabrir o app, você poderá entrar com 1 toque sem digitar a senha.
+                </span>
+              </span>
+            </label>
           )}
 
           {error && (
@@ -3611,8 +3669,9 @@ function AnuncioModal({
   const anuncioPhotoMedia = (detail.media ?? []).filter(
     (m) => m.media_type !== 'video' && isSafeImageCoverUrl(m.url)
   );
+  const isCustomCover = isSafeImageCoverUrl(detail.cover_url);
   const flyerUrl =
-    (isSafeImageCoverUrl(detail.cover_url) ? detail.cover_url : null) ||
+    (isCustomCover ? detail.cover_url : null) ||
     anuncioPhotoMedia[0]?.url ||
     null;
 
@@ -3718,12 +3777,25 @@ function AnuncioModal({
 
         <div className="anuncio-body">
           {/* Capa / Flyer Comercial */}
-          <div className="anuncio-flyer-wrapper">
+          <div
+            className="anuncio-flyer-wrapper"
+            style={isCustomCover && detail.cover_background_color ? { background: detail.cover_background_color } : undefined}
+          >
             {flyerUrl ? (
               <img
                 src={flyerUrl}
                 alt={`Anúncio ${detail.business_name}`}
                 className="anuncio-flyer-img"
+                style={
+                  isCustomCover
+                    ? {
+                        objectFit: detail.cover_fit_mode === 'contain' ? 'contain' : 'cover',
+                        objectPosition: `center ${typeof detail.cover_offset_y === 'number' ? detail.cover_offset_y : 50}%`,
+                        transform: typeof detail.cover_zoom === 'number' && detail.cover_zoom > 100 ? `scale(${detail.cover_zoom / 100})` : undefined,
+                        transformOrigin: `center ${typeof detail.cover_offset_y === 'number' ? detail.cover_offset_y : 50}%`,
+                      }
+                    : undefined
+                }
               />
             ) : (
               <div
@@ -6429,6 +6501,9 @@ function EmptyScreen({
   onChangeEventTypeFilter,
   searchQuery = '',
   onSelectBusiness,
+  quickBiometricLabel = null,
+  quickBiometricLoading = false,
+  onQuickBiometricLogin,
 }: {
   route: Exclude<Route, 'inicio' | 'empresas'>;
   favorites?: string[];
@@ -6454,6 +6529,9 @@ function EmptyScreen({
   onChangeEventTypeFilter?: (filter: 'all' | 'empresas' | 'lojas') => void;
   searchQuery?: string;
   onSelectBusiness?: (slug: string) => void;
+  quickBiometricLabel?: string | null;
+  quickBiometricLoading?: boolean;
+  onQuickBiometricLogin?: () => void;
 }) {
   const [eventsList, setEventsList] = useState<MobileEventItem[]>(DEFAULT_COMMUNITY_EVENTS);
   const [loadingEvents, setLoadingEvents] = useState(false);
@@ -6485,6 +6563,27 @@ function EmptyScreen({
               <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#57534e' }}>
                 Entre ou cadastre-se para acessar seus favoritos sincronizados, benefícios, indicações e segurança da conta.
               </p>
+              {quickBiometricLabel && onQuickBiometricLogin && (
+                <button
+                  type="button"
+                  disabled={quickBiometricLoading}
+                  onClick={onQuickBiometricLogin}
+                  style={{
+                    width: '100%',
+                    minHeight: 44,
+                    marginBottom: 8,
+                    borderRadius: 12,
+                    border: '1.5px solid #c9a227',
+                    background: '#fbf5e6',
+                    color: '#4b161b',
+                    fontSize: '0.86rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {quickBiometricLoading ? `Validando ${quickBiometricLabel}...` : `Entrar com ${quickBiometricLabel}`}
+                </button>
+              )}
               <Button
                 className="action-button"
                 onClick={onOpenMemberLogin}
@@ -7099,13 +7198,35 @@ function EmptyScreen({
                 )}
               </div>
             ) : (
-              <Button
-                className="action-button"
-                onClick={onOpenMemberLogin}
-                style={{ width: '100%', marginTop: 0, minHeight: 42, fontSize: '0.85rem' }}
-              >
-                Entrar ou Cadastrar Membro
-              </Button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {quickBiometricLabel && onQuickBiometricLogin && (
+                  <button
+                    type="button"
+                    disabled={quickBiometricLoading}
+                    onClick={onQuickBiometricLogin}
+                    style={{
+                      width: '100%',
+                      minHeight: 44,
+                      borderRadius: 12,
+                      border: '1.5px solid #c9a227',
+                      background: '#fbf5e6',
+                      color: '#4b161b',
+                      fontSize: '0.86rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {quickBiometricLoading ? `Validando ${quickBiometricLabel}...` : `Entrar com ${quickBiometricLabel}`}
+                  </button>
+                )}
+                <Button
+                  className="action-button"
+                  onClick={onOpenMemberLogin}
+                  style={{ width: '100%', marginTop: 0, minHeight: 42, fontSize: '0.85rem' }}
+                >
+                  Entrar ou Cadastrar Membro
+                </Button>
+              </div>
             )}
           </div>
 
@@ -10674,6 +10795,11 @@ export function App() {
     session: MobileAuthSessionTokens;
     availability: BiometricAvailability;
   } | null>(null);
+  const [quickBiometricState, setQuickBiometricState] = useState<{
+    ready: boolean;
+    label: string;
+    loading: boolean;
+  }>({ ready: false, label: 'Face ID', loading: false });
   const [openShareAfterLogin, setOpenShareAfterLogin] = useState(false);
   const [pendingExperienceCompanySlug, setPendingExperienceCompanySlug] = useState<string | null>(null);
   const [activeVoucherModal, setActiveVoucherModal] = useState<MobileBenefitRedemption | null>(null);
@@ -10726,7 +10852,7 @@ export function App() {
   const handleMemberLoginSuccess = (
     user: MobileMemberUser,
     session: MobileAuthSessionTokens,
-    loginMeta?: { viaBiometric?: boolean },
+    loginMeta?: { viaBiometric?: boolean; requestBiometricEnroll?: boolean },
   ) => {
     const existingBiometricMeta = readBiometricMeta();
     if (existingBiometricMeta && existingBiometricMeta.userId !== user.id) {
@@ -10751,6 +10877,34 @@ export function App() {
       }
     });
 
+    const enrollOrOfferBiometry = () => {
+      if (loginMeta?.viaBiometric || !session.refreshToken) return;
+      if (loginMeta?.requestBiometricEnroll) {
+        void enableBiometricAuth({
+          userId: user.id,
+          email: user.email,
+          refreshToken: session.refreshToken,
+        }).then((res) => {
+          if (res.ok) {
+            setQuickBiometricState((prev) => ({ ...prev, ready: true }));
+          }
+        });
+        return;
+      }
+
+      const shouldOfferBiometry =
+        !existingBiometricMeta ||
+        existingBiometricMeta.userId !== user.id ||
+        (!existingBiometricMeta.enabled && !existingBiometricMeta.declined);
+      if (shouldOfferBiometry) {
+        void getBiometricAvailability().then((avail) => {
+          if (avail.available) {
+            setBiometricPromptState({ user, session, availability: avail });
+          }
+        });
+      }
+    };
+
     if (pendingBenefitToRedeem) {
       const voucher = redeemBenefit({
         benefit: pendingBenefitToRedeem.benefit,
@@ -10765,6 +10919,7 @@ export function App() {
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
       setToastMsg('🎉 Benefício resgatado com sucesso!');
       toastTimeoutRef.current = setTimeout(() => setToastMsg(null), 3000);
+      enrollOrOfferBiometry();
       return;
     }
 
@@ -10775,21 +10930,65 @@ export function App() {
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
       setToastMsg(`✓ Bem-vindo(a), ${user.name.split(' ')[0]}!`);
       toastTimeoutRef.current = setTimeout(() => setToastMsg(null), 2500);
-
-      const shouldOfferBiometry =
-        !loginMeta?.viaBiometric &&
-        (!existingBiometricMeta ||
-          existingBiometricMeta.userId !== user.id ||
-          (!existingBiometricMeta.enabled && !existingBiometricMeta.declined));
-
-      if (shouldOfferBiometry && session.refreshToken) {
-        void getBiometricAvailability().then((avail) => {
-          if (avail.available) {
-            setBiometricPromptState({ user, session, availability: avail });
-          }
-        });
-      }
     }
+    enrollOrOfferBiometry();
+  };
+
+  useEffect(() => {
+    if (memberUser) {
+      setQuickBiometricState((prev) => ({ ...prev, loading: false }));
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([getBiometricAvailability(), hasBiometricProtectedSession()]).then(([avail, hasSaved]) => {
+      if (cancelled) return;
+      setQuickBiometricState({
+        ready: avail.available && hasSaved,
+        label: avail.label,
+        loading: false,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [memberUser]);
+
+  const handleQuickBiometricUnlock = async () => {
+    setQuickBiometricState((prev) => ({ ...prev, loading: true }));
+    const result = await unlockSessionWithBiometry({
+      refreshSession: (token) => refreshMobileMemberSession(token),
+      fetchProfile: async (sess) => {
+        const res = await fetchMobileMemberOverview(sess);
+        return res.success && res.overview?.user ? { user: res.overview.user } : null;
+      },
+      readStoredUser: () => {
+        try {
+          const raw = localStorage.getItem('cm_mobile_member_user');
+          return raw ? (JSON.parse(raw) as MobileMemberUser) : null;
+        } catch {
+          return null;
+        }
+      },
+    });
+    if (!result.success) {
+      setQuickBiometricState((prev) => ({
+        ...prev,
+        ready: result.code === 'INVALIDATED' || result.code === 'EXPIRED' ? false : prev.ready,
+        loading: false,
+      }));
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+      setToastMsg(`⚠️ ${result.error}`);
+      toastTimeoutRef.current = setTimeout(() => setToastMsg(null), 3500);
+      return;
+    }
+    const fallbackMeta = readBiometricMeta();
+    const resolvedUser: MobileMemberUser = result.user ?? {
+      id: fallbackMeta?.userId || '',
+      email: fallbackMeta?.email || '',
+      name: (fallbackMeta?.email || 'Membro').split('@')[0] || 'Membro',
+    };
+    setQuickBiometricState((prev) => ({ ...prev, loading: false }));
+    handleMemberLoginSuccess(resolvedUser, result.session, { viaBiometric: true });
   };
 
   const handleDeleteMemberAccount = async (): Promise<boolean> => {
@@ -11327,6 +11526,9 @@ export function App() {
             onChangeEventTypeFilter={(f) => setEventTypeFilter(f)}
             searchQuery={search}
             onSelectBusiness={(slug) => setSelectedBusinessSlug(slug)}
+            quickBiometricLabel={quickBiometricState.ready ? quickBiometricState.label : null}
+            quickBiometricLoading={quickBiometricState.loading}
+            onQuickBiometricLogin={() => void handleQuickBiometricUnlock()}
           />
         )}
       </main>

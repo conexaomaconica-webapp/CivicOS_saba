@@ -12,14 +12,18 @@ export async function OPTIONS() {
   return mobileCorsOptionsResponse();
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   const clients = createMobileSupabaseClients();
   if (!clients) {
     return mobileJsonResponse({ success: false, error: 'Serviço indisponível.' }, 503);
   }
 
   const db = clients.adminClient || clients.anonClient;
-  const tenantId = await resolveMobileTenantId(db);
+  const reqHost =
+    request?.headers.get('x-forwarded-host')?.split(',')[0] ||
+    request?.headers.get('host') ||
+    null;
+  const tenantId = await resolveMobileTenantId(db, reqHost);
   if (!tenantId) {
     return mobileJsonResponse({ success: true, brand: null });
   }
@@ -57,6 +61,10 @@ export async function GET() {
       launchVideoMobileUrl:
         typeof branding.launchVideoMobileUrl === 'string' && branding.launchVideoMobileUrl
           ? branding.launchVideoMobileUrl
+          : null,
+      launchVideoDesktopUrl:
+        typeof branding.launchVideoDesktopUrl === 'string' && branding.launchVideoDesktopUrl
+          ? branding.launchVideoDesktopUrl
           : null,
       launchAnimationEnabled: branding.launchAnimationEnabled !== false,
     },

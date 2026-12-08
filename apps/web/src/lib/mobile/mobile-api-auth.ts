@@ -43,8 +43,8 @@ export function createMobileSupabaseClients() {
 
   const adminClient = serviceRoleKey
     ? createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      })
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    })
     : null;
 
   return { supabaseUrl, supabaseAnonKey, anonClient, adminClient };
@@ -112,13 +112,34 @@ export async function authenticateMobileRequest(
   };
 }
 
-export async function resolveMobileTenantId(db: SupabaseClient): Promise<string | null> {
+export async function resolveMobileTenantId(
+  db: SupabaseClient,
+  preferredHost?: string | null,
+): Promise<string | null> {
   try {
     const admin = db as any;
+    const candidates = [preferredHost, resolveMobileHost()]
+      .map((item) => (typeof item === 'string' ? item.trim().toLowerCase().replace(/:\d+$/, '') : ''))
+      .filter((item, idx, arr): item is string => Boolean(item) && arr.indexOf(item) === idx);
+
+    for (const host of candidates) {
+      try {
+        const { data: domainTenantId, error: rpcError } = await admin.rpc(
+          '_resolve_verified_tenant_domain',
+          { p_host: host },
+        );
+        if (!rpcError && typeof domainTenantId === 'string' && domainTenantId.trim()) {
+          return domainTenantId.trim();
+        }
+      } catch {
+        // Fallback para lookup direto por slug
+      }
+    }
+
     const { data } = await admin
       .from('tenants')
       .select('id')
-      .or('slug.eq.conexaomaconica,custom_domain.eq.conexaomaconica.com.br')
+      .in('slug', ['conexaomaconica', 'conexao-maconica'])
       .limit(1)
       .maybeSingle();
     return data?.id ?? null;

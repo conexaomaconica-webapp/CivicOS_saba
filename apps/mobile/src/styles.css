@@ -1152,6 +1152,7 @@ button, input { font: inherit; }
   width: 100%;
   max-width: 520px;
   max-height: 90vh;
+  max-height: 90dvh;
   background: #fffdfa;
   border-radius: 24px 24px 0 0;
   box-shadow: 0 -10px 40px rgb(0 0 0 / .4);
@@ -1167,6 +1168,7 @@ button, input { font: inherit; }
   padding: 14px 18px;
   border-bottom: 1px solid #e8dbcc;
   background: #fffdfa;
+  flex-shrink: 0;
 }
 .anuncio-header h3 {
   margin: 0;
@@ -1177,15 +1179,23 @@ button, input { font: inherit; }
   gap: 7px;
 }
 .anuncio-body {
-  padding: 18px;
+  padding: 18px 18px calc(22px + env(safe-area-inset-bottom));
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
+.anuncio-body > * {
+  flex-shrink: 0;
+}
 .anuncio-flyer-wrapper {
   position: relative;
   width: 100%;
+  min-height: 180px;
+  flex-shrink: 0;
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 6px 20px rgb(43 6 13 / .14);
@@ -1194,6 +1204,8 @@ button, input { font: inherit; }
 }
 .anuncio-flyer-img {
   width: 100%;
+  height: auto;
+  min-height: 180px;
   max-height: 280px;
   object-fit: cover;
   display: block;
@@ -4493,6 +4505,7 @@ button, input { font: inherit; }
 .lodge-detail-cover {
   position: relative;
   height: 140px;
+  flex-shrink: 0;
   background: linear-gradient(135deg, #3b0b14 0%, #5d1523 50%, #2b060d 100%);
   width: 100%;
   overflow: visible !important;
@@ -5907,6 +5920,7 @@ button, input { font: inherit; }
 .mobile-event-cover-wrap {
   position: relative;
   width: 100%;
+  flex-shrink: 0;
   aspect-ratio: 16 / 10;
   border-radius: 14px;
   overflow: hidden;

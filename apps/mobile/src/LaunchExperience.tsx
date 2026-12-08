@@ -4,6 +4,7 @@ const BRAND_CACHE_KEY = 'cm_mobile_brand_cache_v1';
 
 type CachedMobileBrand = {
   launchVideoMobileUrl?: string | null;
+  launchVideoDesktopUrl?: string | null;
   launchAnimationEnabled?: boolean;
 };
 
@@ -23,17 +24,23 @@ type LaunchExperienceProps = {
 };
 
 export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
-  const [cachedBrand] = useState<CachedMobileBrand>(() => readCachedMobileBrand());
+  const [brandState, setBrandState] = useState<CachedMobileBrand>(() => readCachedMobileBrand());
+  const hasCachedVideo = Boolean(
+    brandState.launchVideoMobileUrl?.trim() || brandState.launchVideoDesktopUrl?.trim(),
+  );
+  const [readyToPlay, setReadyToPlay] = useState<boolean>(hasCachedVideo);
   const candidateSources = [
-    cachedBrand.launchVideoMobileUrl?.trim() || null,
+    brandState.launchVideoMobileUrl?.trim() || null,
+    brandState.launchVideoDesktopUrl?.trim() || null,
     './splash_conexao1.mp4',
     './splash_conexao1.webm',
   ].filter((src, index, arr): src is string => Boolean(src) && arr.indexOf(src) === index);
   const [sourceIndex, setSourceIndex] = useState(0);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const activeVideoSrc = candidateSources[sourceIndex] ?? null;
+  const activeVideoSrc = readyToPlay ? (candidateSources[sourceIndex] ?? null) : null;
 
   const advanceOrFail = () => {
     if (sourceIndex + 1 < candidateSources.length) {
@@ -44,32 +51,69 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
   };
 
   useEffect(() => {
-    if (cachedBrand.launchAnimationEnabled === false) {
+    playingRef.current = playing;
+  }, [playing]);
+
+  useEffect(() => {
+    if (brandState.launchAnimationEnabled === false) {
       onComplete();
     }
-  }, [cachedBrand.launchAnimationEnabled, onComplete]);
+  }, [brandState.launchAnimationEnabled, onComplete]);
 
-  // Atualiza cache de marca/campanha em segundo plano para o próximo acesso
+  // Busca vídeo oficial configurado no Admin imediatamente e mantém cache atualizado
   useEffect(() => {
+    let active = true;
+    const graceTimer = setTimeout(() => {
+      if (active) setReadyToPlay(true);
+    }, 600);
+
     fetch('https://www.conexaomaconica.com.br/api/mobile/brand', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (!active) return;
         if (data?.success && data.brand) {
           try {
             localStorage.setItem(BRAND_CACHE_KEY, JSON.stringify(data.brand));
           } catch {
             // Ignore storage errors
           }
+          if (data.brand.launchAnimationEnabled === false) {
+            onComplete();
+            return;
+          }
+          if (!playingRef.current) {
+            setBrandState({
+              launchVideoMobileUrl:
+                typeof data.brand.launchVideoMobileUrl === 'string'
+                  ? data.brand.launchVideoMobileUrl
+                  : null,
+              launchVideoDesktopUrl:
+                typeof data.brand.launchVideoDesktopUrl === 'string'
+                  ? data.brand.launchVideoDesktopUrl
+                  : null,
+              launchAnimationEnabled: data.brand.launchAnimationEnabled !== false,
+            });
+            setSourceIndex(0);
+          }
         }
       })
-      .catch(() => { });
-  }, []);
+      .catch(() => { })
+      .finally(() => {
+        clearTimeout(graceTimer);
+        if (active) setReadyToPlay(true);
+      });
+
+    return () => {
+      active = false;
+      clearTimeout(graceTimer);
+    };
+  }, [onComplete]);
 
   useEffect(() => {
     // Timeout de segurança: nunca trava o app na abertura sob nenhuma hipótese
     const timer = setTimeout(() => {
       onComplete();
-    }, 5500);
+    }, 6500);
 
     const finishWhenBackgrounded = () => {
       if (document.visibilityState === 'hidden') onComplete();
@@ -95,7 +139,10 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
-          .then(() => setPlaying(true))
+          .then(() => {
+            playingRef.current = true;
+            setPlaying(true);
+          })
           .catch((err) => {
             console.warn('[LaunchExperience] Autoplay prevenido ou formato não suportado:', activeVideoSrc, err);
             advanceOrFail();
@@ -152,7 +199,10 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
           playsInline
           preload="auto"
           poster="./splash.svg"
-          onPlay={() => setPlaying(true)}
+          onPlay={() => {
+            playingRef.current = true;
+            setPlaying(true);
+          }}
           onEnded={onComplete}
           onError={advanceOrFail}
         />
