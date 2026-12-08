@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest';
+import { PLAN_CARD_ORDER_CLASS } from '@/components/anunciar/AdvertiseLandingClient';
 import {
   buildLegacyStep1RedirectUrl,
   buildOnboardingEntryUrl,
@@ -141,5 +142,16 @@ describe('advertise-landing helpers', () => {
       ref: 'CODIGO_TESTE',
       utm_source: 'representante',
     });
+  });
+
+  it('orders plan cards as Acácia, Compasso, Esquadro on mobile while preserving desktop layout', () => {
+    expect(PLAN_CARD_ORDER_CLASS.ouro).toContain('order-1');
+    expect(PLAN_CARD_ORDER_CLASS.ouro).toContain('lg:order-2');
+
+    expect(PLAN_CARD_ORDER_CLASS.prata).toContain('order-2');
+    expect(PLAN_CARD_ORDER_CLASS.prata).toContain('lg:order-3');
+
+    expect(PLAN_CARD_ORDER_CLASS.bronze).toContain('order-3');
+    expect(PLAN_CARD_ORDER_CLASS.bronze).toContain('lg:order-1');
   });
 });

@@ -26,6 +26,7 @@ permissions:
 jobs:
   build-ios:
     name: Build iOS Project (Unsigned Validation)
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/ios-')) && inputs.enable_signed_ipa == true) }}
     runs-on: macos-latest
     timeout-minutes: 40
     permissions:

@@ -53,6 +53,12 @@ const SEAL_BY_TIER: Record<CanonicalPlanTier, { src: string; alt: string }> = {
 
 const PLAN_ORDER: Record<CanonicalPlanTier, number> = { bronze: 0, ouro: 1, prata: 2 };
 
+export const PLAN_CARD_ORDER_CLASS: Record<CanonicalPlanTier, string> = {
+  ouro: 'order-1 lg:order-2',
+  prata: 'order-2 lg:order-3',
+  bronze: 'order-3 lg:order-1',
+};
+
 const PRIMARY_BUTTON = 'inline-flex items-center justify-center gap-2 rounded-full bg-[#4B161B] font-bold text-white hover:bg-[#301015] motion-safe:transition-colors motion-safe:duration-200';
 const GOLD_BUTTON = 'inline-flex items-center justify-center gap-2 rounded-full bg-[#C9A227] font-bold text-[#301015] hover:bg-[#DFBD58] motion-safe:transition-colors motion-safe:duration-200';
 const ICON_TILE = 'flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#F0EBE2] text-[#4B161B]';
@@ -364,7 +370,7 @@ export default function AdvertiseLandingClient({
                 return (
                   <article
                     key={plan.id}
-                    className={`min-w-0 rounded-3xl border p-5 sm:p-6 flex flex-col justify-between [overflow-wrap:anywhere] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md ${isFeatured
+                    className={`min-w-0 rounded-3xl border p-5 sm:p-6 flex flex-col justify-between [overflow-wrap:anywhere] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md ${PLAN_CARD_ORDER_CLASS[plan.tier]} ${isFeatured
                       ? 'border-[#C9A227] bg-[#4B161B] text-[#F8F5EF] lg:-translate-y-2'
                       : 'border-[#DED5C7] bg-white text-[#625B55]'
                     }`}
