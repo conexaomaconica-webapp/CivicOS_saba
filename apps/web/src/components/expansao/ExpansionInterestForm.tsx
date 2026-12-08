@@ -17,7 +17,7 @@ export type ExpansionInterestType =
   | 'info';
 
 export const INTEREST_OPTIONS: Array<{ value: ExpansionInterestType; label: string }> = [
-  { value: 'manager', label: 'Quero ser gestor regional' },
+  { value: 'manager', label: 'Quero ser representante' },
   { value: 'presentation', label: 'Quero apresentar a plataforma em minha Loja' },
   { value: 'advertiser', label: 'Quero anunciar minha empresa' },
   { value: 'partnership', label: 'Quero estabelecer uma parceria' },
