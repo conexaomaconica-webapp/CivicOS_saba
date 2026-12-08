@@ -292,10 +292,13 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
 
   it('exporta imagem OpenGraph e Twitter card em generateMetadata para compartilhamento no WhatsApp', async () => {
     const meta = await generateMetadata();
+    expect(String(meta.title)).toContain('Expansão Nacional');
+    expect(String(meta.title)).not.toContain('Expansão Bahia');
+    expect(String(meta.description)).not.toContain('Expansão Bahia');
     const ogImages = Array.isArray(meta.openGraph?.images) ? meta.openGraph.images : [];
     expect(ogImages.length).toBeGreaterThan(0);
     const firstImg = ogImages[0] as { url?: string; width?: number; height?: number };
-    expect(String(firstImg.url)).toContain('/expansao/opengraph-image');
+    expect(String(firstImg.url)).toContain('/expansao/opengraph-image?v=2');
     expect(firstImg.width).toBe(1200);
     expect(firstImg.height).toBe(630);
     expect((meta.twitter as { card?: string; images?: string[] } | undefined)?.card).toBe('summary_large_image');

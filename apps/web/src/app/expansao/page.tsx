@@ -41,7 +41,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       images: [
         {
-          url: appUrl('/expansao/opengraph-image'),
+          url: appUrl('/expansao/opengraph-image?v=2'),
           width: 1200,
           height: 630,
           alt: title,
@@ -52,7 +52,7 @@ export async function generateMetadata(): Promise<Metadata> {
       card: 'summary_large_image',
       title,
       description,
-      images: [appUrl('/expansao/opengraph-image')],
+      images: [appUrl('/expansao/opengraph-image?v=2')],
     },
   };
 }
