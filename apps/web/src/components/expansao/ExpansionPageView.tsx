@@ -49,6 +49,7 @@ export function ExpansionPageView({
       <main className="flex-1">
         {v.hero && <ExpansionHero config={config} />}
         {v.purpose && <ExpansionPurpose />}
+        {v.lodgeInvitation && <ExpansionLodgeInvitation config={config} />}
         {v.platform && <ExpansionFeatures />}
         {v.launch && <ExpansionLaunch config={config} isDemoEnvironment={isDemoEnvironment} />}
         {v.apps && <ExpansionApps config={config} isDemoEnvironment={isDemoEnvironment} />}
@@ -56,7 +57,6 @@ export function ExpansionPageView({
           <ExpansionPartners isDemoEnvironment={isDemoEnvironment} partners={partners} />
         )}
         {v.plans && <ExpansionPlans advertiseEnabled={advertiseEnabled} plans={plans} />}
-        {v.lodgeInvitation && <ExpansionLodgeInvitation config={config} />}
         {v.regionalMap && <ExpansionRegionalMap config={config} />}
         {v.interestForm && <ExpansionInterestForm config={config} />}
         {v.faq && <ExpansionFAQ config={config} />}

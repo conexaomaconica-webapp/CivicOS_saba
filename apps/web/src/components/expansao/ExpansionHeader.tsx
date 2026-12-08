@@ -8,6 +8,7 @@ import { dispatchSelectExpansionInterest } from './expansion-interest-events';
 
 const NAV_ITEMS = [
   { href: '#proposito', label: 'A Conexão' },
+  { href: '#lojas', label: 'Lojas' },
   { href: '#lancamento', label: 'Lançamento' },
   { href: '#plataforma', label: 'Plataforma' },
   { href: '#aplicativos', label: 'Aplicativos' },

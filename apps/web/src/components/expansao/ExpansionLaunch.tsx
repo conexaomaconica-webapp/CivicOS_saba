@@ -32,7 +32,6 @@ export function ExpansionLaunch({
   mediaItems = EXPANSION_LAUNCH_MEDIA_FIXTURES,
 }: ExpansionLaunchProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [videoActivated, setVideoActivated] = useState(false);
 
   const visibleItems = isDemoEnvironment
     ? mediaItems
@@ -91,28 +90,18 @@ export function ExpansionLaunch({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <div className="lg:col-span-7 rounded-3xl overflow-hidden border border-[#C9A227]/30 bg-[#1f0509] flex flex-col justify-between">
             {config.heroVideoUrl ? (
-              videoActivated ? (
-                <div className="w-full flex items-center justify-center bg-[#120306]">
-                  <video
-                    src={config.heroVideoUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full max-h-[540px] object-contain bg-black"
-                  />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setVideoActivated(true)}
-                  className="relative w-full aspect-video flex flex-col items-center justify-center gap-3 bg-[#1f0509] hover:bg-[#2a080e] transition-colors cursor-pointer group"
-                >
-                  <span className="w-16 h-16 rounded-full bg-[#C9A227] text-[#301015] flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform">
-                    <Play className="w-7 h-7 ml-0.5" />
-                  </span>
-                  <span className="text-sm font-bold text-white">Assistir vídeo oficial do lançamento</span>
-                </button>
-              )
+              <div className="w-full flex items-center justify-center bg-[#120306]">
+                <video
+                  src={config.heroVideoUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                  preload="auto"
+                  className="w-full max-h-[540px] object-contain bg-black"
+                />
+              </div>
             ) : (
               <div className="w-full aspect-video p-6 sm:p-10 flex flex-col items-center justify-center text-center space-y-3 bg-gradient-to-br from-[#2b060d] to-[#1a0408]">
                 <div className="w-14 h-14 rounded-full border border-[#C9A227]/45 bg-[#301015] text-[#C9A227] flex items-center justify-center">

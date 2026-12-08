@@ -9,6 +9,7 @@ import {
 } from '../src/lib/expansion/expansion-config';
 import { trackExpansionEvent } from '../src/lib/expansion/expansion-analytics';
 import { ExpansionPageView } from '../src/components/expansao/ExpansionPageView';
+import { generateMetadata } from '../src/app/expansao/page';
 
 vi.mock('next/image', () => ({
   default: ({ alt, src, ...rest }: { alt: string; src: string; [k: string]: unknown }) => (
@@ -242,5 +243,59 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
 
     trackExpansionEvent('expansion_page_view', { test: true });
     expect(sendBeaconMock).not.toHaveBeenCalled();
+  });
+
+  it('renderiza vídeo de lançamento em autoplay mudo (como mapa conceitual) e convite institucional às Lojas Maçônicas', () => {
+    const { container } = render(
+      <ExpansionPageView
+        config={{
+          ...EXPANSION_BAHIA_CONFIG,
+          heroVideoUrl: 'https://cdn.example.com/lancamento.mp4',
+        }}
+        isDemoEnvironment={false}
+        advertiseEnabled={false}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /Assistir vídeo oficial do lançamento/i })).toBeNull();
+    const video = container.querySelector('#lancamento video') as HTMLVideoElement | null;
+    expect(video).toBeTruthy();
+    expect(video?.getAttribute('src')).toBe('https://cdn.example.com/lancamento.mp4');
+    expect(video?.autoplay).toBe(true);
+    expect(video?.loop).toBe(true);
+    expect(video?.muted).toBe(true);
+    expect(video?.playsInline).toBe(true);
+    expect(video?.controls).toBe(true);
+
+    const text = container.textContent || '';
+    expect(text.toLowerCase()).not.toContain('comunidade');
+    expect(text).toContain('sem custo de hospedagem');
+    expect(text).toContain('portal exclusivo da Loja Maçônica');
+    expect(text).toContain('história, atividades, galeria de fotos, dia da reunião e horário');
+    expect(text).toContain('Contrapartida institucional');
+    expect(text).toContain('divulgação da Conexão Maçônica entre os irmãos e familiares');
+    expect(text).toContain('Uma página institucional para sua Loja');
+    expect(text).toContain('conexaomaconica.com.br/guia/lojas/...');
+    expect(text).toContain('O que sua Loja poderá divulgar');
+    expect(text).toContain('História e apresentação');
+    expect(text).toContain('Dias e horários das reuniões');
+    expect(text).toContain('Projetos e ações sociais');
+
+    const purposeEl = container.querySelector('#proposito')!;
+    const lojasEl = container.querySelector('#lojas')!;
+    const platformEl = container.querySelector('#plataforma')!;
+    expect(purposeEl.compareDocumentPosition(lojasEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lojasEl.compareDocumentPosition(platformEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('exporta imagem OpenGraph e Twitter card em generateMetadata para compartilhamento no WhatsApp', async () => {
+    const meta = await generateMetadata();
+    const ogImages = Array.isArray(meta.openGraph?.images) ? meta.openGraph.images : [];
+    expect(ogImages.length).toBeGreaterThan(0);
+    const firstImg = ogImages[0] as { url?: string; width?: number; height?: number };
+    expect(String(firstImg.url)).toContain('/expansao/opengraph-image');
+    expect(firstImg.width).toBe(1200);
+    expect(firstImg.height).toBe(630);
+    expect((meta.twitter as { card?: string; images?: string[] } | undefined)?.card).toBe('summary_large_image');
   });
 });

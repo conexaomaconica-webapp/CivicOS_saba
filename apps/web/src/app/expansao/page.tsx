@@ -38,6 +38,21 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: 'Conexão Maçônica',
       locale: 'pt_BR',
       type: 'website',
+      images: [
+        {
+          url: appUrl('/expansao/opengraph-image'),
+          width: 1200,
+          height: 630,
+          alt: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
+      description:
+        'Conheça a Conexão Maçônica, uma plataforma de empresas, profissionais, benefícios e oportunidades para a família maçônica. Faça parte da expansão regional na Bahia.',
+      images: [appUrl('/expansao/opengraph-image')],
     },
   };
 }

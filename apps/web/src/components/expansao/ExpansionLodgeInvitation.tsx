@@ -1,18 +1,34 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2, Share2, FileText, Presentation, Check } from 'lucide-react';
+import {
+  Share2,
+  FileText,
+  Presentation,
+  Check,
+  Globe,
+  Landmark,
+  CalendarDays,
+  Image as ImageIcon,
+  MapPin,
+  Calendar,
+  Phone,
+  Shield,
+  HeartHandshake,
+} from 'lucide-react';
 import type { ExpansionRegionConfig } from '@/lib/expansion/expansion-config';
 import { trackExpansionEvent } from '@/lib/expansion/expansion-analytics';
 import { dispatchSelectExpansionInterest } from './expansion-interest-events';
 
-const CONTRIBUTIONS = [
-  'Apresentar a plataforma aos irmãos do quadro durante ou após os trabalhos, conforme critério da Loja.',
-  'Compartilhar o acesso oficial entre irmãos, cunhadas e sobrinhos.',
-  'Incentivar a divulgação de empresas e profissionais participantes.',
-  'Estimular novas oportunidades de negócio baseadas em confiança e relacionamento.',
-  'Identificar irmãos com perfil empreendedor e de liderança regional.',
-  'Solicitar uma apresentação institucional presencial ou online para o quadro.',
+const LODGE_HIGHLIGHTS = [
+  { label: 'História e apresentação', Icon: Landmark },
+  { label: 'Dias e horários das reuniões', Icon: CalendarDays },
+  { label: 'Galeria de fotografias', Icon: ImageIcon },
+  { label: 'Endereço e localização', Icon: MapPin },
+  { label: 'Eventos e atividades', Icon: Calendar },
+  { label: 'Contatos institucionais', Icon: Phone },
+  { label: 'Brasão e identidade da Loja', Icon: Shield },
+  { label: 'Projetos e ações sociais', Icon: HeartHandshake },
 ];
 
 export interface ExpansionLodgeInvitationProps {
@@ -69,12 +85,18 @@ export function ExpansionLodgeInvitation({
             Venerável Mestre, sua Loja pode fazer parte dessa construção.
           </h2>
           <p className="text-base text-[#4A3E3B] leading-relaxed">
-            Convidamos as Lojas Maçônicas da {config.stateName} a conhecerem a iniciativa, respeitando integralmente a autonomia de cada Oficina e das respectivas Potências e Obediências.
+            Propomos uma parceria institucional oferecendo às Lojas Maçônicas da {config.stateName} a oportunidade de possuir uma página própria dentro da plataforma, sem custo de hospedagem, ampliando sua presença digital e valorizando sua história, atividades, galeria de fotos, dia da reunião e horário — tudo configurado e editado diretamente por um portal exclusivo da Loja Maçônica.
           </p>
 
-          <div className="rounded-2xl border border-[#DED5C7] bg-[#F8F5EF] p-4 text-xs text-[#625B55] leading-relaxed">
-            <strong className="text-[#4B161B] block mb-1">Esclarecimento institucional:</strong>
-            Conhecer, apresentar ou compartilhar a plataforma não implica qualquer compromisso financeiro ou comercial para a Loja, nem representa chancela, apoio ou vínculo oficial de Potências ou Obediências Maçônicas.
+          <div className="rounded-2xl border border-[#DED5C7] bg-[#F8F5EF] p-4 text-xs text-[#625B55] leading-relaxed space-y-1.5">
+            <div>
+              <strong className="text-[#4B161B]">Contrapartida institucional:</strong>{' '}
+              em contrapartida à página sem custo de hospedagem e ao portal de autoatendimento, contamos com o apoio da sua Loja na divulgação da Conexão Maçônica entre os irmãos e familiares.
+            </div>
+            <div>
+              <strong className="text-[#4B161B]">Autonomia preservada:</strong>{' '}
+              respeitamos integralmente a autonomia de cada Oficina e das respectivas Potências e Obediências; a parceria não implica custo nem compromisso comercial para a Loja, nem representa chancela oficial de Potências ou Obediências Maçônicas.
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -118,18 +140,120 @@ export function ExpansionLodgeInvitation({
           </div>
         </div>
 
-        <div className="lg:col-span-6 rounded-3xl border border-[#DED5C7] bg-[#F8F5EF] p-6 sm:p-8 space-y-4">
-          <h3 className="font-serif text-xl font-bold text-[#4B161B]">
-            Como sua Loja pode participar
-          </h3>
-          <ul className="space-y-3.5">
-            {CONTRIBUTIONS.map((item) => (
-              <li key={item} className="flex items-start gap-3 text-sm text-[#4A3E3B] leading-relaxed">
-                <CheckCircle2 className="w-4 h-4 text-[#96751E] shrink-0 mt-1" aria-hidden="true" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="lg:col-span-6 rounded-3xl border border-[#DED5C7] bg-[#F8F5EF] p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#4B161B]">
+            <Globe className="w-4 h-4 text-[#96751E] shrink-0" aria-hidden="true" />
+            <span>Uma página institucional para sua Loja</span>
+          </div>
+
+          <div className="rounded-2xl border border-[#DED5C7] bg-white overflow-hidden shadow-sm">
+            {/* Barra do navegador ilustrativo */}
+            <div className="flex items-center gap-3 bg-[#F3EFE8] border-b border-[#E5DDD0] px-3.5 py-2">
+              <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C9BEB0]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C9BEB0]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C9BEB0]" />
+              </div>
+              <div className="flex-1 rounded-md bg-white border border-[#E5DDD0] px-3 py-1 text-center text-[11px] font-medium text-[#625B55] truncate">
+                conexaomaconica.com.br/guia/lojas/...
+              </div>
+            </div>
+
+            {/* Cabeçalho bordô com emblema da Loja */}
+            <div
+              className="relative px-5 py-5 bg-[#5B1722] text-white overflow-hidden"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(45deg, rgba(201,162,39,0.08) 0, rgba(201,162,39,0.08) 1px, transparent 1px, transparent 28px), repeating-linear-gradient(-45deg, rgba(201,162,39,0.08) 0, rgba(201,162,39,0.08) 1px, transparent 1px, transparent 28px)',
+              }}
+            >
+              <div className="relative flex items-center gap-4">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#FAF6EE] border-2 border-[#C9A227] shadow-md flex items-center justify-center shrink-0">
+                  <Landmark className="w-7 h-7 sm:w-8 sm:h-8 text-[#96751E]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-serif text-lg sm:text-xl font-bold text-white leading-tight truncate">
+                    Nome da Loja Maçônica
+                  </p>
+                  <p className="text-xs text-[#E8C96D] mt-0.5 font-medium">
+                    Oriente • {config.stateName}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Abas ilustrativas */}
+            <div className="grid grid-cols-4 border-b border-[#EDE6DA] bg-white px-3 text-center">
+              {['Sobre a Loja', 'Reuniões', 'Galeria', 'Localização'].map((tab, idx) => (
+                <span
+                  key={tab}
+                  className={`py-2 text-[11px] font-semibold truncate ${
+                    idx === 0 ? 'text-[#4B161B] border-b-2 border-[#C9A227]' : 'text-[#625B55]'
+                  }`}
+                >
+                  {tab}
+                </span>
+              ))}
+            </div>
+
+            {/* Corpo ilustrativo da página */}
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
+                <div className="sm:col-span-7 space-y-2">
+                  <p className="font-serif text-sm font-bold text-[#4B161B]">Conheça nossa história</p>
+                  <div className="space-y-1.5 pt-0.5" aria-hidden="true">
+                    <div className="h-2 rounded-full bg-[#E5DDD0] w-full" />
+                    <div className="h-2 rounded-full bg-[#E5DDD0] w-11/12" />
+                    <div className="h-2 rounded-full bg-[#E5DDD0] w-4/5" />
+                  </div>
+                </div>
+                <div className="sm:col-span-5 rounded-xl border border-[#ECE4D7] bg-[#F8F5EF] p-3 space-y-2">
+                  <p className="font-serif text-xs font-bold text-[#4B161B]">Dias e horários de reunião</p>
+                  <div className="space-y-1.5" aria-hidden="true">
+                    <div className="h-2 rounded-full bg-[#DFD5C6] w-full" />
+                    <div className="h-2 rounded-full bg-[#DFD5C6] w-3/4" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="font-serif text-sm font-bold text-[#4B161B]">Galeria de fotografias</p>
+                <div className="grid grid-cols-4 gap-2" aria-hidden="true">
+                  {[0, 1, 2, 3].map((slot) => (
+                    <div
+                      key={slot}
+                      className="h-10 sm:h-11 rounded-lg bg-[#D7C4B0]/70 border border-[#CBB59E] overflow-hidden flex items-end justify-center"
+                    >
+                      <svg viewBox="0 0 80 32" className="w-full h-7 text-[#8C6D46]/70" fill="currentColor">
+                        <path d="M0 32 L22 10 L39 24 L56 8 L80 32 Z" />
+                      </svg>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-center text-[11px] text-[#625B55]">
+            Representação ilustrativa da página institucional da Loja.
+          </p>
+
+          <div className="space-y-3 pt-1">
+            <h3 className="font-serif text-base font-bold text-[#4B161B]">
+              O que sua Loja poderá divulgar
+            </h3>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
+              {LODGE_HIGHLIGHTS.map(({ label, Icon }) => (
+                <li key={label} className="flex items-center gap-2.5 text-xs sm:text-sm text-[#4A3E3B]">
+                  <Icon className="w-4 h-4 text-[#96751E] shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="pt-1 text-[11px] text-[#625B55] leading-relaxed border-t border-[#DED5C7]">
+              Tudo configurado e atualizado pela própria Oficina no Portal exclusivo da Loja Maçônica, sem custo de hospedagem.
+            </p>
+          </div>
         </div>
       </div>
     </section>

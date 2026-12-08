@@ -26,8 +26,8 @@ export function ExpansionFAQ({ config }: ExpansionFAQProps) {
       a: 'Empresas, profissionais e membros vinculados à família maçônica, observadas as regras vigentes de acesso e verificação da plataforma.',
     },
     {
-      q: '3. A Loja precisa contratar algum plano para divulgar?',
-      a: 'Não. O compartilhamento institucional não implica compromisso financeiro ou comercial para a Loja.',
+      q: '3. A Loja precisa contratar algum plano para ter sua página ou divulgar?',
+      a: 'Não. Oferecemos uma parceria institucional em que a Loja possui uma página própria na plataforma sem custo de hospedagem e acesso ao portal da Loja Maçônica para gerenciar história, atividades, galeria de fotos, dia e horário das reuniões. Em contrapartida institucional, contamos com o apoio da Loja na divulgação da Conexão Maçônica entre os irmãos e familiares.',
     },
     {
       q: '4. Como faço para anunciar minha empresa?',
