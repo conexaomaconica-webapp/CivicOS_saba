@@ -27,7 +27,7 @@ export function ExpansionFAQ({ config }: ExpansionFAQProps) {
     },
     {
       q: '3. A Loja precisa contratar algum plano para ter sua página ou divulgar?',
-      a: 'Não. Oferecemos uma parceria institucional em que a Loja possui uma página própria na plataforma sem custo de hospedagem e acesso ao portal da Loja Maçônica para gerenciar história, atividades, galeria de fotos, dia e horário das reuniões. Em contrapartida institucional, contamos com o apoio da Loja na divulgação da Conexão Maçônica entre os irmãos e familiares.',
+      a: 'Não. A participação é voluntária, sem custos ou compromissos comerciais para a Loja. Disponibilizamos uma página institucional própria, sem custo de hospedagem, com portal exclusivo para a Oficina gerenciar suas informações.',
     },
     {
       q: '4. Como faço para anunciar minha empresa?',
@@ -35,7 +35,7 @@ export function ExpansionFAQ({ config }: ExpansionFAQProps) {
     },
     {
       q: '5. Como posso representar a Conexão Maçônica na minha cidade?',
-      a: 'Preencha o formulário de interesse selecionando a opção de gestor regional; a equipe avaliará seu perfil e entrará em contato.',
+      a: 'Preencha o formulário de interesse selecionando a opção de representante na região; a equipe avaliará seu perfil e entrará em contato.',
     },
     {
       q: '6. Existe exclusividade territorial?',

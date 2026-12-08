@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
 export const runtime = 'edge';
-export const alt = 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões';
+export const alt = 'Conexão Maçônica | Expansão Nacional — Novas cidades, novas conexões';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -33,7 +33,7 @@ export default function ExpansaoOpenGraphImage() {
             fontWeight: 700,
           }}
         >
-          <span>Conexão Maçônica · Expansão Bahia</span>
+          <span>Conexão Maçônica · Expansão Nacional</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxWidth: '980px' }}>

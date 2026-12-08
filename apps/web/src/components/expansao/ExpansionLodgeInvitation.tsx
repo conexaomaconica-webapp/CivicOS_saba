@@ -14,21 +14,20 @@ import {
   Calendar,
   Phone,
   Shield,
-  HeartHandshake,
 } from 'lucide-react';
 import type { ExpansionRegionConfig } from '@/lib/expansion/expansion-config';
 import { trackExpansionEvent } from '@/lib/expansion/expansion-analytics';
 import { dispatchSelectExpansionInterest } from './expansion-interest-events';
 
 const LODGE_HIGHLIGHTS = [
-  { label: 'História e apresentação', Icon: Landmark },
-  { label: 'Dias e horários das reuniões', Icon: CalendarDays },
-  { label: 'Galeria de fotografias', Icon: ImageIcon },
+  { label: 'Brasão e identidade institucional', Icon: Shield },
+  { label: 'História e apresentação da Loja', Icon: Landmark },
   { label: 'Endereço e localização', Icon: MapPin },
-  { label: 'Eventos e atividades', Icon: Calendar },
-  { label: 'Contatos institucionais', Icon: Phone },
-  { label: 'Brasão e identidade da Loja', Icon: Shield },
-  { label: 'Projetos e ações sociais', Icon: HeartHandshake },
+  { label: 'Dias e horários das reuniões', Icon: CalendarDays },
+  { label: 'Informações de contato e redes sociais', Icon: Phone },
+  { label: 'Galerias de fotos e registros históricos', Icon: ImageIcon },
+  { label: 'Divulgação de eventos e atividades', Icon: Calendar },
+  { label: 'Portal exclusivo para atualização das informações', Icon: Globe },
 ];
 
 export interface ExpansionLodgeInvitationProps {
@@ -85,17 +84,24 @@ export function ExpansionLodgeInvitation({
             Venerável Mestre, sua Loja pode fazer parte dessa construção.
           </h2>
           <p className="text-base text-[#4A3E3B] leading-relaxed">
-            Propomos uma parceria institucional oferecendo às Lojas Maçônicas da {config.stateName} a oportunidade de possuir uma página própria dentro da plataforma, sem custo de hospedagem, ampliando sua presença digital e valorizando sua história, atividades, galeria de fotos, dia da reunião e horário — tudo configurado e editado diretamente por um portal exclusivo da Loja Maçônica.
+            A Conexão Maçônica reconhece a importância das Lojas Maçônicas na preservação da nossa história, dos nossos valores e no fortalecimento dos laços de fraternidade.
+          </p>
+          <p className="text-base text-[#4A3E3B] leading-relaxed">
+            Por isso, convidamos as Lojas Maçônicas a integrarem esta iniciativa, disponibilizando uma página institucional própria, sem custo de hospedagem, com um portal exclusivo para gerenciamento de suas informações.
           </p>
 
-          <div className="rounded-2xl border border-[#DED5C7] bg-[#F8F5EF] p-4 text-xs text-[#625B55] leading-relaxed space-y-1.5">
-            <div>
-              <strong className="text-[#4B161B]">Contrapartida institucional:</strong>{' '}
-              em contrapartida à página sem custo de hospedagem e ao portal de autoatendimento, contamos com o apoio da sua Loja na divulgação da Conexão Maçônica entre os irmãos e familiares.
+          <div className="rounded-2xl border border-[#DED5C7] bg-[#F8F5EF] p-4 sm:p-5 space-y-3 text-xs sm:text-sm text-[#4A3E3B] leading-relaxed">
+            <div className="space-y-1">
+              <strong className="text-[#4B161B] block">Juntos, fortalecemos nossas conexões</strong>
+              <p>
+                Acreditamos que a participação das Lojas Maçônicas é fundamental para ampliar o alcance desta iniciativa. Convidamos os Veneráveis Mestres a conhecerem o projeto e, caso considerem pertinente, apresentá-lo aos irmãos e seus familiares, contribuindo para o fortalecimento das conexões dentro da família maçônica.
+              </p>
             </div>
-            <div>
-              <strong className="text-[#4B161B]">Autonomia preservada:</strong>{' '}
-              respeitamos integralmente a autonomia de cada Oficina e das respectivas Potências e Obediências; a parceria não implica custo nem compromisso comercial para a Loja, nem representa chancela oficial de Potências ou Obediências Maçônicas.
+            <div className="space-y-1 pt-2 border-t border-[#DED5C7]">
+              <strong className="text-[#4B161B] block">Respeito à autonomia institucional</strong>
+              <p>
+                A participação é voluntária, sem custos ou compromissos comerciais para a Loja. A iniciativa respeita integralmente a autonomia de cada Oficina e das respectivas Potências e Obediências Maçônicas, não implicando vinculação ou chancela oficial por parte destas instituições.
+              </p>
             </div>
           </div>
 
@@ -176,7 +182,7 @@ export function ExpansionLodgeInvitation({
                     Nome da Loja Maçônica
                   </p>
                   <p className="text-xs text-[#E8C96D] mt-0.5 font-medium">
-                    Oriente • {config.stateName}
+                    Oriente • Sua Cidade / UF
                   </p>
                 </div>
               </div>
@@ -240,7 +246,7 @@ export function ExpansionLodgeInvitation({
 
           <div className="space-y-3 pt-1">
             <h3 className="font-serif text-base font-bold text-[#4B161B]">
-              O que sua Loja poderá divulgar
+              Um espaço digital para valorizar sua Loja:
             </h3>
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
               {LODGE_HIGHLIGHTS.map(({ label, Icon }) => (
@@ -250,9 +256,6 @@ export function ExpansionLodgeInvitation({
                 </li>
               ))}
             </ul>
-            <p className="pt-1 text-[11px] text-[#625B55] leading-relaxed border-t border-[#DED5C7]">
-              Tudo configurado e atualizado pela própria Oficina no Portal exclusivo da Loja Maçônica, sem custo de hospedagem.
-            </p>
           </div>
         </div>
       </div>

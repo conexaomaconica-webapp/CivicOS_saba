@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import {
   Play,
@@ -32,6 +32,19 @@ export function ExpansionLaunch({
   mediaItems = EXPANSION_LAUNCH_MEDIA_FIXTURES,
 }: ExpansionLaunchProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !config.heroVideoUrl) return;
+    video.defaultMuted = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', 'true');
+    void video.play()?.catch(() => {});
+  }, [config.heroVideoUrl]);
 
   const visibleItems = isDemoEnvironment
     ? mediaItems
@@ -90,8 +103,9 @@ export function ExpansionLaunch({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <div className="lg:col-span-7 rounded-3xl overflow-hidden border border-[#C9A227]/30 bg-[#1f0509] flex flex-col justify-between">
             {config.heroVideoUrl ? (
-              <div className="w-full flex items-center justify-center bg-[#120306]">
+              <div className="w-full min-h-[220px] flex items-center justify-center bg-[#120306]">
                 <video
+                  ref={videoRef}
                   src={config.heroVideoUrl}
                   autoPlay
                   loop

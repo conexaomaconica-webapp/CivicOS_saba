@@ -12,7 +12,7 @@ import { ExpansionPageView } from '../src/components/expansao/ExpansionPageView'
 import { generateMetadata } from '../src/app/expansao/page';
 
 vi.mock('next/image', () => ({
-  default: ({ alt, src, ...rest }: { alt: string; src: string; [k: string]: unknown }) => (
+  default: ({ alt, src, ...rest }: { alt: string; src: string;[k: string]: unknown }) => (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       alt={alt}
@@ -24,7 +24,7 @@ vi.mock('next/image', () => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode; [k: string]: unknown }) => (
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode;[k: string]: unknown }) => (
     <a href={href} {...rest}>
       {children}
     </a>
@@ -269,17 +269,19 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
 
     const text = container.textContent || '';
     expect(text.toLowerCase()).not.toContain('comunidade');
+    expect(text.toLowerCase()).not.toContain('contrapartida');
+    expect(text).toContain('A Conexão Maçônica reconhece a importância das Lojas Maçônicas na preservação da nossa história');
     expect(text).toContain('sem custo de hospedagem');
-    expect(text).toContain('portal exclusivo da Loja Maçônica');
-    expect(text).toContain('história, atividades, galeria de fotos, dia da reunião e horário');
-    expect(text).toContain('Contrapartida institucional');
-    expect(text).toContain('divulgação da Conexão Maçônica entre os irmãos e familiares');
+    expect(text).toContain('Um espaço digital para valorizar sua Loja:');
+    expect(text).toContain('Juntos, fortalecemos nossas conexões');
+    expect(text).toContain('Respeito à autonomia institucional');
+    expect(text).toContain('Portal exclusivo para atualização das informações');
     expect(text).toContain('Uma página institucional para sua Loja');
     expect(text).toContain('conexaomaconica.com.br/guia/lojas/...');
-    expect(text).toContain('O que sua Loja poderá divulgar');
-    expect(text).toContain('História e apresentação');
+    expect(text).toContain('Brasão e identidade institucional');
+    expect(text).toContain('História e apresentação da Loja');
     expect(text).toContain('Dias e horários das reuniões');
-    expect(text).toContain('Projetos e ações sociais');
+    expect(text).toContain('Galerias de fotos e registros históricos');
 
     const purposeEl = container.querySelector('#proposito')!;
     const lojasEl = container.querySelector('#lojas')!;
@@ -297,5 +299,17 @@ describe('EXP-1A — /expansao (feature flag, conteúdo, interações e contenç
     expect(firstImg.width).toBe(1200);
     expect(firstImg.height).toBe(630);
     expect((meta.twitter as { card?: string; images?: string[] } | undefined)?.card).toBe('summary_large_image');
+  });
+
+  it('não exibe card placeholder "Vitrine institucional em preparação" quando não houver parceiros no carrossel', () => {
+    render(
+      <ExpansionPageView
+        config={EXPANSION_BAHIA_CONFIG}
+        isDemoEnvironment={false}
+        advertiseEnabled={false}
+        partners={[]}
+      />,
+    );
+    expect(screen.queryByText(/Vitrine institucional em preparação/i)).toBeNull();
   });
 });

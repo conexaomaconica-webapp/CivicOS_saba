@@ -8,6 +8,7 @@ import { validateEmail, validateName } from '@/lib/auth/validation';
 import type { ExpansionRegionConfig } from '@/lib/expansion/expansion-config';
 import { trackExpansionEvent } from '@/lib/expansion/expansion-analytics';
 import { EXPANSION_SELECT_INTEREST_EVENT } from './expansion-interest-events';
+import { BRAZIL_STATES } from '@/lib/geo/brazil-states';
 
 export type ExpansionInterestType =
   | 'manager'
@@ -225,7 +226,7 @@ export function ExpansionInterestForm({
             Conecte sua cidade ou sua Loja ao projeto.
           </h2>
           <p className="text-sm sm:text-base text-[#625B55] max-w-2xl mx-auto">
-            Preencha os dados abaixo para solicitar uma apresentação institucional, manifestar interesse como gestor regional ou saber mais sobre a plataforma.
+            Preencha os dados abaixo para solicitar uma apresentação institucional, manifestar interesse como representante na região ou saber mais sobre a plataforma.
           </p>
         </div>
 
@@ -353,15 +354,18 @@ export function ExpansionInterestForm({
                 <label htmlFor="exp-state" className="block text-xs font-bold text-[#4B161B]">
                   Estado *
                 </label>
-                <input
+                <select
                   id="exp-state"
-                  type="text"
-                  maxLength={2}
                   value={state}
                   onChange={(e) => setState(e.target.value.toUpperCase())}
-                  placeholder="BA"
                   className={inputCls}
-                />
+                >
+                  {BRAZIL_STATES.map((st) => (
+                    <option key={st.uf} value={st.uf}>
+                      {st.name} ({st.uf})
+                    </option>
+                  ))}
+                </select>
                 {fieldErrors.state && <span className="text-[11px] font-semibold text-red-700">{fieldErrors.state}</span>}
               </div>
 
@@ -374,7 +378,7 @@ export function ExpansionInterestForm({
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Ex.: Feira de Santana"
+                  placeholder="Ex.: Salvador, São Paulo, Belo Horizonte..."
                   className={inputCls}
                 />
                 {fieldErrors.city && <span className="text-[11px] font-semibold text-red-700">{fieldErrors.city}</span>}

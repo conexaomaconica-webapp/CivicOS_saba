@@ -160,8 +160,8 @@ export const EXPANSION_BAHIA_CONFIG: ExpansionRegionConfig = {
   slug: 'expansao-bahia',
   stateCode: 'BA',
   stateName: 'Bahia',
-  kicker: 'CONEXÃO MAÇÔNICA | EXPANSÃO BAHIA',
-  initiativeName: 'Conexão Maçônica — Expansão Bahia',
+  kicker: 'CONEXÃO MAÇÔNICA | EXPANSÃO NACIONAL',
+  initiativeName: 'Conexão Maçônica — Expansão Nacional',
   originCity: 'Feira de Santana — BA',
   // Coordenadas geográficas reais no sistema de projeção IBGE UF 29 (x = lon, y = -lat)
   originCoords: { x: -38.9663, y: 12.2664 },

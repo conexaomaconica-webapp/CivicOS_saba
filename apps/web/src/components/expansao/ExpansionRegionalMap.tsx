@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ArrowRight, Compass, CheckCircle2, Info } from 'lucide-react';
 import { BAHIA_IBGE_PATH, BAHIA_IBGE_VIEWBOX } from '@/lib/expansion/bahia-ibge-geometry';
 import type { ExpansionRegionConfig } from '@/lib/expansion/expansion-config';
@@ -39,6 +39,22 @@ export function ExpansionRegionalMap({
   onSelectInfo,
 }: ExpansionRegionalMapProps) {
   const { originCoords, conceptualPoles } = config;
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isMapVideo = Boolean(
+    config.conceptualMapImageUrl && /\.(mp4|webm|mov)(\?|$)/i.test(config.conceptualMapImageUrl),
+  );
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !isMapVideo) return;
+    video.defaultMuted = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', 'true');
+    void video.play()?.catch(() => {});
+  }, [isMapVideo, config.conceptualMapImageUrl]);
 
   return (
     <section
@@ -51,24 +67,26 @@ export function ExpansionRegionalMap({
           <div className="lg:col-span-5 rounded-3xl border border-[#C9A227]/35 bg-[#24090D] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#C9A227]">
-                Mapa Conceitual · {config.stateName}
+                Mapa Conceitual · Expansão
               </span>
               <span className="text-[11px] text-[#F8F5EF]/70">Polo de origem: {config.originCity}</span>
             </div>
 
             <div
-              className={`w-full mx-auto relative flex items-center justify-center ${config.conceptualMapImageUrl ? 'max-w-[440px]' : 'aspect-square max-w-[360px]'
+              className={`w-full mx-auto relative flex items-center justify-center ${config.conceptualMapImageUrl ? 'max-w-[440px] min-h-[220px]' : 'aspect-square max-w-[360px]'
                 }`}
             >
               {config.conceptualMapImageUrl ? (
-                /\.(mp4|webm|mov)(\?|$)/i.test(config.conceptualMapImageUrl) ? (
+                isMapVideo ? (
                   <video
+                    ref={videoRef}
                     src={config.conceptualMapImageUrl}
                     autoPlay
                     loop
                     muted
                     playsInline
                     controls
+                    preload="auto"
                     className="w-full max-h-[420px] object-contain rounded-2xl bg-[#120306]"
                   />
                 ) : (
@@ -146,7 +164,7 @@ export function ExpansionRegionalMap({
             <div className="rounded-xl border border-white/10 bg-[#301015]/80 p-3 flex items-start gap-2 text-[11px] text-[#F8F5EF]/75 leading-relaxed">
               <Info className="w-4 h-4 text-[#C9A227] shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Ilustração conceitual da proposta de expansão a partir de Feira de Santana. Não representa cidades já atendidas nem gestores confirmados. (Geometria oficial IBGE — UF 29).
+                Ilustração conceitual da proposta de expansão a partir de Feira de Santana (BA) para novas regiões. Não representa cidades já atendidas nem representantes confirmados.
               </span>
             </div>
           </div>
@@ -164,7 +182,7 @@ export function ExpansionRegionalMap({
               Ser Representante na região da Conexão Maçônica.
             </p>
             <p className="text-sm sm:text-base text-[#F8F5EF]/85 leading-relaxed">
-              Estamos estruturando a rede de representação regional em cidades estratégicas da Bahia. As condições de atuação são apresentadas individualmente pela equipe central, sem modelo de franquia, sem promessas financeiras e sem exclusividade territorial automática.
+              Estamos estruturando a rede de representação regional em cidades estratégicas de todo o Brasil, partindo da nossa origem na Bahia. As condições de atuação são apresentadas individualmente pela equipe central, sem modelo de franquia, sem promessas financeiras e sem exclusividade territorial automática.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">

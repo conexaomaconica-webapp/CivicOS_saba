@@ -69,15 +69,45 @@ export async function loadExpansionEligiblePartners(
   isDemoEnvironment: boolean,
 ): Promise<ExpansionPartnerFixture[]> {
   try {
-    const supabase = await createServerSideClient();
+    let db: any = null;
+    try {
+      db = createServiceRoleClient();
+    } catch {
+      db = null;
+    }
+    if (!db) {
+      db = await createServerSideClient();
+    }
+
+    const fetchLogoColors = async (ids: string[]): Promise<Map<string, string>> => {
+      const colorMap = new Map<string, string>();
+      if (ids.length === 0) return colorMap;
+      try {
+        const { data: attrRows } = await db
+          .from('business_attributes')
+          .select('business_id, attribute_key, attribute_value')
+          .in('business_id', ids)
+          .in('attribute_key', ['logo_background_color', 'logo_bg_color']);
+        if (Array.isArray(attrRows)) {
+          for (const attr of attrRows as Array<{ business_id?: string; attribute_value?: string }>) {
+            if (attr?.business_id && typeof attr.attribute_value === 'string' && attr.attribute_value.trim()) {
+              colorMap.set(attr.business_id, attr.attribute_value.trim());
+            }
+          }
+        }
+      } catch {
+        // Opcional em ambientes/mocks sem tabela business_attributes
+      }
+      return colorMap;
+    };
+
     // business_recognitions ainda não consta em database.types.ts (mesmo padrão de institutional-recognitions.ts)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: recRows, error: recErr } = await (supabase as any)
+    const { data: recRows, error: recErr } = await db
       .from('business_recognitions')
       .select('business_id')
       .eq('recognition_key', 'pedra_fundamental')
       .eq('is_active', true)
-      .limit(12);
+      .limit(48);
 
     if (!recErr && Array.isArray(recRows) && recRows.length > 0) {
       const businessIds = (recRows as Array<{ business_id?: string | null }>)
@@ -85,7 +115,7 @@ export async function loadExpansionEligiblePartners(
         .filter((id): id is string => typeof id === 'string' && id.length > 0);
 
       if (businessIds.length > 0) {
-        const { data: bizRows, error: bizErr } = await supabase
+        const { data: bizRows, error: bizErr } = await db
           .from('businesses')
           .select('id, name, slug, category, description, logo_url, is_active, publication_status')
           .in('id', businessIds)
@@ -95,24 +125,27 @@ export async function loadExpansionEligiblePartners(
           .limit(24);
 
         if (!bizErr && Array.isArray(bizRows) && bizRows.length > 0) {
-          return bizRows
-            .filter((row) => typeof row.name === 'string' && typeof row.slug === 'string')
-            .map((row) => ({
-              id: row.id,
-              name: row.name,
-              city: 'Bahia',
-              category: row.category || 'Parceiro Pedra Fundamental',
-              slug: row.slug as string,
-              logoUrl: row.logo_url ?? null,
-              shortDescription: row.description ? row.description.slice(0, 200) : null,
-              isDemoFixture: false,
-            }));
+          const validRows = (bizRows as any[]).filter(
+            (row) => typeof row.name === 'string' && typeof row.slug === 'string',
+          );
+          const colorMap = await fetchLogoColors(validRows.map((r) => String(r.id)));
+          return validRows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            city: 'Brasil',
+            category: row.category || 'Parceiro Pedra Fundamental',
+            slug: row.slug as string,
+            logoUrl: row.logo_url ?? null,
+            logoBackgroundColor: colorMap.get(String(row.id)) ?? null,
+            shortDescription: row.description ? String(row.description).slice(0, 200) : null,
+            isDemoFixture: false,
+          }));
         }
       }
     }
 
     // Fallback idêntico ao guia-home.tsx quando business_recognitions não retornar linhas
-    const { data: flagRows, error: flagErr } = await (supabase as any)
+    const { data: flagRows, error: flagErr } = await db
       .from('businesses')
       .select('id, name, slug, category, description, logo_url')
       .eq('is_pedra_fundamental', true)
@@ -122,18 +155,21 @@ export async function loadExpansionEligiblePartners(
       .limit(24);
 
     if (!flagErr && Array.isArray(flagRows) && flagRows.length > 0) {
-      return flagRows
-        .filter((row: any) => typeof row.name === 'string' && typeof row.slug === 'string')
-        .map((row: any) => ({
-          id: row.id,
-          name: row.name,
-          city: 'Bahia',
-          category: row.category || 'Parceiro Pedra Fundamental',
-          slug: row.slug as string,
-          logoUrl: row.logo_url ?? null,
-          shortDescription: row.description ? String(row.description).slice(0, 200) : null,
-          isDemoFixture: false,
-        }));
+      const validRows = (flagRows as any[]).filter(
+        (row) => typeof row.name === 'string' && typeof row.slug === 'string',
+      );
+      const colorMap = await fetchLogoColors(validRows.map((r) => String(r.id)));
+      return validRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        city: 'Brasil',
+        category: row.category || 'Parceiro Pedra Fundamental',
+        slug: row.slug as string,
+        logoUrl: row.logo_url ?? null,
+        logoBackgroundColor: colorMap.get(String(row.id)) ?? null,
+        shortDescription: row.description ? String(row.description).slice(0, 200) : null,
+        isDemoFixture: false,
+      }));
     }
   } catch {
     // Fallback controlado abaixo

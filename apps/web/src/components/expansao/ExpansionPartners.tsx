@@ -64,7 +64,7 @@ export function ExpansionPartners({
           </div>
         )}
 
-        {visiblePartners.length > 0 ? (
+        {visiblePartners.length > 0 && (
           <div className="rounded-2xl border border-[#DED5C7] bg-white px-2 py-4 shadow-xs">
             <DirectoryFoundersMarquee
               items={visiblePartners.map<DirectorySponsoredItem>((partner) => ({
@@ -77,14 +77,10 @@ export function ExpansionPartners({
                 cover_url: null,
                 category_name: partner.category,
                 city: partner.city,
-                state: 'BA',
+                state: '',
                 is_pedra_fundamental: true,
               }))}
             />
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-[#DED5C7] bg-white p-8 text-center text-sm text-[#625B55]">
-            Vitrine institucional em preparação para exibição dos parceiros elegíveis autorizados.
           </div>
         )}
       </div>

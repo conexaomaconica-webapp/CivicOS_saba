@@ -24,16 +24,17 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 
   const canonical = appUrl('/expansao');
+  const title = 'Conexão Maçônica | Expansão Nacional — Novas cidades, novas conexões';
+  const description =
+    'Conheça a Conexão Maçônica, uma plataforma de empresas, profissionais, Lojas Maçônicas, benefícios e oportunidades para a família maçônica em todo o Brasil.';
   return {
-    title: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
-    description:
-      'Conheça a Conexão Maçônica, uma plataforma de empresas, profissionais, benefícios e oportunidades para a família maçônica. Faça parte da expansão regional na Bahia.',
+    title,
+    description,
     robots: { index: false, follow: false },
     alternates: { canonical },
     openGraph: {
-      title: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
-      description:
-        'Conheça a Conexão Maçônica, uma plataforma de empresas, profissionais, benefícios e oportunidades para a família maçônica. Faça parte da expansão regional na Bahia.',
+      title,
+      description,
       url: canonical,
       siteName: 'Conexão Maçônica',
       locale: 'pt_BR',
@@ -43,15 +44,14 @@ export async function generateMetadata(): Promise<Metadata> {
           url: appUrl('/expansao/opengraph-image'),
           width: 1200,
           height: 630,
-          alt: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
+          alt: title,
         },
       ],
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Conexão Maçônica | Expansão Bahia — Novas cidades, novas conexões',
-      description:
-        'Conheça a Conexão Maçônica, uma plataforma de empresas, profissionais, benefícios e oportunidades para a família maçônica. Faça parte da expansão regional na Bahia.',
+      title,
+      description,
       images: [appUrl('/expansao/opengraph-image')],
     },
   };
@@ -71,7 +71,7 @@ export default async function ExpansaoPage() {
     '@type': 'WebPage',
     name: runtimeConfig.initiativeName,
     description:
-      'Apresentação institucional do projeto Conexão Maçônica — Expansão Bahia.',
+      'Apresentação institucional do projeto de expansão da Conexão Maçônica.',
     url: appUrl('/expansao'),
     isPartOf: {
       '@type': 'WebSite',
