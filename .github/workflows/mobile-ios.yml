@@ -15,7 +15,7 @@ on:
         default: false
   push:
     branches:
-      - release/ios-1.0.1
+      - main
     paths:
       - 'apps/mobile/**'
       - '.github/workflows/mobile-ios.yml'
@@ -79,7 +79,7 @@ jobs:
             -scheme App \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            MARKETING_VERSION="1.0.1" \
+            MARKETING_VERSION="1.0.2" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -97,7 +97,7 @@ jobs:
 
   package-signed-ipa:
     name: Build Signed IPA (App Store Distribution)
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/ios-1.0.1' && inputs.enable_signed_ipa == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/ios-')) && inputs.enable_signed_ipa == true }}
     runs-on: macos-latest
     timeout-minutes: 45
     environment: ios-distribution
@@ -273,7 +273,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            MARKETING_VERSION="1.0.1" \
+            MARKETING_VERSION="1.0.2" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             clean archive 2>&1 | tee "$RUNNER_TEMP/xcodebuild-archive.log"
 
@@ -322,8 +322,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$SHORT_VER" != "1.0.1" ]; then
-            echo "::error::CFBundleShortVersionString invalido: '$SHORT_VER' (esperado '1.0.1')."
+          if [ "$SHORT_VER" != "1.0.2" ]; then
+            echo "::error::CFBundleShortVersionString invalido: '$SHORT_VER' (esperado '1.0.2')."
             exit 1
           fi
 
@@ -369,7 +369,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload IPA to TestFlight (App Store Connect API)
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/ios-1.0.1' && inputs.upload_to_testflight == true }}
+        if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/ios-')) && inputs.upload_to_testflight == true }}
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

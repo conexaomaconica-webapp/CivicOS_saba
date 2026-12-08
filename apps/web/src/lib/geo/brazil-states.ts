@@ -33,6 +33,64 @@ export const BRAZIL_STATES: readonly BrazilStateOption[] = [
   { uf: 'TO', name: 'Tocantins' },
 ] as const;
 
+const STATE_NAME_BY_UF: Record<string, string> = Object.fromEntries(
+  BRAZIL_STATES.map((s) => [s.uf, s.name]),
+);
+
+export function normalizeGeoSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export interface BrazilLocationFilterResult {
+  matchesBrazil: boolean;
+  matchedCities: Array<{ city: string; uf: string; stateName: string }>;
+  matchedStates: Array<{ uf: string; name: string; cityCount: number }>;
+}
+
+export function filterBrazilLocations(
+  query: string,
+  citiesByState: Record<string, string[]>,
+): BrazilLocationFilterResult {
+  const norm = normalizeGeoSearchText(query);
+  if (!norm) {
+    return { matchesBrazil: true, matchedCities: [], matchedStates: [] };
+  }
+
+  const matchesBrazil =
+    'todo o brasil todas as cidades'.includes(norm) || 'brasil'.includes(norm);
+
+  const matchedCities: Array<{ city: string; uf: string; stateName: string }> = [];
+  for (const [uf, cities] of Object.entries(citiesByState)) {
+    const stateName = STATE_NAME_BY_UF[uf] || uf;
+    for (const city of cities) {
+      if (
+        normalizeGeoSearchText(city).includes(norm) ||
+        normalizeGeoSearchText(stateName).includes(norm) ||
+        uf.toLowerCase() === norm
+      ) {
+        matchedCities.push({ city, uf, stateName });
+      }
+    }
+  }
+  matchedCities.sort((a, b) => a.city.localeCompare(b.city, 'pt-BR'));
+
+  const matchedStates = BRAZIL_STATES.filter(
+    (st) =>
+      normalizeGeoSearchText(st.name).includes(norm) ||
+      st.uf.toLowerCase().includes(norm),
+  ).map((st) => ({
+    uf: st.uf,
+    name: st.name,
+    cityCount: (citiesByState[st.uf] || []).length,
+  }));
+
+  return { matchesBrazil, matchedCities, matchedStates };
+}
+
 export function buildCitiesByState(
   businesses: Array<{ city?: string | null; state?: string | null }>,
   fallbackCities: string[] = [],

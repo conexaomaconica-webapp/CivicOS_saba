@@ -196,11 +196,13 @@ button, input { font: inherit; }
 .eyebrow { margin: 0 0 6px; color: #916724; font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .hero .eyebrow { color: #dfbd58; }
 .search-form { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; max-width: 620px; min-height: 56px; padding: 6px 7px 6px 14px; border: 1px solid rgb(201 162 39 / .66); border-radius: 17px; background: #fffdf8; box-shadow: 0 12px 30px rgb(0 0 0 / .24); }
+.search-form.has-clear { grid-template-columns: 24px 1fr auto auto; }
 .search-form > svg { width: 21px; color: #71474a; }
 .search-form input { min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: #281d1b; font-size: .9rem; }
 .search-form input::placeholder { color: #776b65; }
 .search-form:focus-within { outline: 3px solid rgb(201 162 39 / .35); outline-offset: 2px; }
 .search-form button, .action-button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #c9a227; color: #241b00; font-weight: 800; cursor: pointer; }
+.search-form button.search-clear-btn { min-height: 28px; min-width: 28px; padding: 0 6px; border-radius: 999px; background: #efe7dc; color: #5b2e33; font-size: .78rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .action-button { margin-top: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / .13); }
 
 .content-section { padding: 25px 20px 30px; }
@@ -519,6 +521,32 @@ button, input { font: inherit; }
 .city-search-input:focus {
   border-color: #c9a227;
   box-shadow: 0 0 0 2px rgb(201 162 39 / .2);
+}
+.location-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.location-search-input-wrap .city-search-input {
+  padding-right: 38px;
+}
+.location-search-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: #efe7dc;
+  color: #5b2e33;
+  font-size: .78rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .cities-list {
   display: flex;

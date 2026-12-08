@@ -164,12 +164,36 @@ function normalizeSectionConfig(value: unknown): MobileGuideSection[] {
     .sort((a, b) => a.order - b.order);
 }
 
+function normalizeBannerAction(raw: unknown): MobileGuideBannerActionType | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim() as MobileGuideBannerActionType;
+  return v === 'none' || v === 'internal_link' || v === 'external_link' || v === 'image_modal' || v === 'pdf_document'
+    ? v
+    : null;
+}
+
 function parseHomeData(value: unknown, activeCategoriesList?: unknown[]): MobileGuideHomeData {
   if (!value || typeof value !== 'object') throw new MobileGuideServiceError('Resposta inválida do Guia');
   const payload = value as Record<string, unknown>;
   const rawSettings = (payload.settings && typeof payload.settings === 'object' ? payload.settings : {}) as Record<string, unknown>;
   const asRecord = (item: unknown) => item && typeof item === 'object' ? item as Record<string, unknown> : {};
-  const banners = (Array.isArray(payload.banners) ? payload.banners : []).map((item) => { const row = asRecord(item); return { id: String(row.id ?? ''), title: typeof row.title === 'string' ? row.title : null, subtitle: typeof row.subtitle === 'string' ? row.subtitle : null, cta_text: typeof row.cta_text === 'string' ? row.cta_text : null, cta_url: typeof row.cta_url === 'string' ? row.cta_url : null, image_mobile_url: typeof row.image_mobile_url === 'string' ? row.image_mobile_url : null, image_desktop_url: typeof row.image_desktop_url === 'string' ? row.image_desktop_url : null }; }).filter((item) => item.id);
+  const banners = (Array.isArray(payload.banners) ? payload.banners : [])
+    .map((item) => {
+      const row = asRecord(item);
+      return {
+        id: String(row.id ?? ''),
+        title: typeof row.title === 'string' ? row.title : null,
+        subtitle: typeof row.subtitle === 'string' ? row.subtitle : null,
+        cta_text: typeof row.cta_text === 'string' ? row.cta_text : null,
+        cta_url: typeof row.cta_url === 'string' ? row.cta_url : null,
+        action_type: normalizeBannerAction(row.action_type),
+        target_image_url: typeof row.target_image_url === 'string' ? row.target_image_url : null,
+        target_pdf_url: typeof row.target_pdf_url === 'string' ? row.target_pdf_url : null,
+        image_mobile_url: typeof row.image_mobile_url === 'string' ? row.image_mobile_url : null,
+        image_desktop_url: typeof row.image_desktop_url === 'string' ? row.image_desktop_url : null,
+      };
+    })
+    .filter((item) => item.id);
 
   const rawActiveCats = (Array.isArray(activeCategoriesList) ? activeCategoriesList : [])
     .map((item) => {
@@ -452,9 +476,34 @@ async function loadFromDirectSupabase(
       return merged;
     });
 
+  const rawHomeBanners: unknown[] = Array.isArray(homePayload?.banners) ? homePayload.banners : [];
+  const bffBanners = bffPayload && Array.isArray((bffPayload as Record<string, unknown>).banners)
+    ? ((bffPayload as Record<string, unknown>).banners as unknown[])
+    : [];
+  const bffBannerById = new Map<string, Record<string, unknown>>();
+  for (const item of bffBanners) {
+    if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).id === 'string') {
+      bffBannerById.set(String((item as Record<string, unknown>).id), item as Record<string, unknown>);
+    }
+  }
+  const mergedBanners = (rawHomeBanners.length > 0 ? rawHomeBanners : bffBanners).map((item: unknown) => {
+    if (!item || typeof item !== 'object') return item;
+    const row = item as Record<string, unknown>;
+    const extra = typeof row.id === 'string' ? bffBannerById.get(row.id) : undefined;
+    if (!extra) return row;
+    return {
+      ...row,
+      action_type: row.action_type ?? extra.action_type ?? null,
+      target_image_url: row.target_image_url ?? extra.target_image_url ?? null,
+      target_pdf_url: row.target_pdf_url ?? extra.target_pdf_url ?? null,
+      cta_url: row.cta_url ?? extra.cta_url ?? null,
+    };
+  });
+
   return parseHomeData(
     {
       ...homePayload,
+      banners: mergedBanners,
       sponsored: mergeExtra(Array.isArray(homePayload?.sponsored) ? homePayload.sponsored : []),
       businesses: mergeExtra(Array.isArray(searchPayload?.items) ? searchPayload.items : []),
       home_categories: bffPayload && Array.isArray((bffPayload as Record<string, unknown>).home_categories) ? (bffPayload as Record<string, unknown>).home_categories : [],

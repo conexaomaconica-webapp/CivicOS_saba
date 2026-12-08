@@ -361,4 +361,42 @@ describe('categorias principais da home do app', () => {
     const result = await service.loadHome({ query: 'Inventário' });
     expect(result.businesses.map((business) => business.slug)).toEqual(['consulta', 'empresa']);
   });
+
+  it('preserva action_type, target_image_url e target_pdf_url nos banners vindos do BFF', async () => {
+    const service = createMobileGuideService(async (input) => {
+      const url = String(input);
+      if (url.includes('/rpc/public_directory_home_data')) {
+        return Response.json({
+          settings: { hero_title: 'Guia' },
+          banners: [{ id: 'b-1', title: 'Campanha', cta_url: '/guia/empresas', image_mobile_url: 'https://cdn/1.png' }],
+          sponsored: [],
+          available_cities: ['Salvador'],
+        });
+      }
+      if (url.includes('/rpc/public_businesses_search')) {
+        return Response.json({ items: [] });
+      }
+      if (url.includes('/api/mobile/guide')) {
+        return Response.json({
+          banners: [
+            {
+              id: 'b-1',
+              title: 'Campanha',
+              action_type: 'image_modal',
+              target_image_url: 'https://cdn/flyer.png',
+              target_pdf_url: null,
+            },
+          ],
+          businesses: [],
+          sponsored: [],
+        });
+      }
+      return Response.json([]);
+    });
+
+    const home = await service.loadHome();
+    expect(home.banners).toHaveLength(1);
+    expect(home.banners[0]?.action_type).toBe('image_modal');
+    expect(home.banners[0]?.target_image_url).toBe('https://cdn/flyer.png');
+  });
 });

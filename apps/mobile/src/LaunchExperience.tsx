@@ -23,11 +23,25 @@ type LaunchExperienceProps = {
 };
 
 export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
-  const cachedBrand = readCachedMobileBrand();
-  const [remoteVideoFailed, setRemoteVideoFailed] = useState(false);
+  const [cachedBrand] = useState<CachedMobileBrand>(() => readCachedMobileBrand());
+  const candidateSources = [
+    cachedBrand.launchVideoMobileUrl?.trim() || null,
+    './splash_conexao1.mp4',
+    './splash_conexao1.webm',
+  ].filter((src, index, arr): src is string => Boolean(src) && arr.indexOf(src) === index);
+  const [sourceIndex, setSourceIndex] = useState(0);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const activeVideoSrc = candidateSources[sourceIndex] ?? null;
+
+  const advanceOrFail = () => {
+    if (sourceIndex + 1 < candidateSources.length) {
+      setSourceIndex((prev) => prev + 1);
+    } else {
+      setFailed(true);
+    }
+  };
 
   useEffect(() => {
     if (cachedBrand.launchAnimationEnabled === false) {
@@ -55,7 +69,7 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
     // Timeout de segurança: nunca trava o app na abertura sob nenhuma hipótese
     const timer = setTimeout(() => {
       onComplete();
-    }, 4200);
+    }, 5500);
 
     const finishWhenBackgrounded = () => {
       if (document.visibilityState === 'hidden') onComplete();
@@ -68,24 +82,27 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
     };
   }, [onComplete]);
 
-  // Inicialização explícita do vídeo no WebView (Android/iOS)
+  // Inicialização explícita do vídeo no WebView (Android/iOS) a cada candidato de fonte
   useEffect(() => {
+    if (!activeVideoSrc || failed) return;
     const video = videoRef.current;
     if (video) {
       video.muted = true;
       video.defaultMuted = true;
       video.playsInline = true;
+      video.setAttribute('webkit-playsinline', 'true');
+      video.load();
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => setPlaying(true))
           .catch((err) => {
-            console.warn('[LaunchExperience] Autoplay prevenido ou formato não suportado nativamente:', err);
-            setFailed(true);
+            console.warn('[LaunchExperience] Autoplay prevenido ou formato não suportado:', activeVideoSrc, err);
+            advanceOrFail();
           });
       }
     }
-  }, []);
+  }, [activeVideoSrc, failed]);
 
   // Se o vídeo falhar ou formato não for suportado, exibe imagem institucional e avança automaticamente
   useEffect(() => {
@@ -125,32 +142,21 @@ export function LaunchExperience({ onComplete }: LaunchExperienceProps) {
       >
         Pular
       </button>
-      <video
-        ref={videoRef}
-        autoPlay
-        muted
-        playsInline
-        preload="auto"
-        poster="./splash.svg"
-        onPlay={() => setPlaying(true)}
-        onEnded={onComplete}
-        onError={() => {
-          if (cachedBrand.launchVideoMobileUrl && !remoteVideoFailed) {
-            setRemoteVideoFailed(true);
-          } else {
-            setFailed(true);
-          }
-        }}
-      >
-        {cachedBrand.launchVideoMobileUrl && !remoteVideoFailed ? (
-          <source
-            src={cachedBrand.launchVideoMobileUrl}
-            type={cachedBrand.launchVideoMobileUrl.toLowerCase().includes('.webm') ? 'video/webm' : 'video/mp4'}
-          />
-        ) : null}
-        <source src="./splash_conexao1.mp4" type="video/mp4" />
-        <source src="./splash_conexao1.webm" type="video/webm" />
-      </video>
+      {activeVideoSrc && (
+        <video
+          key={activeVideoSrc}
+          ref={videoRef}
+          src={activeVideoSrc}
+          autoPlay
+          muted
+          playsInline
+          preload="auto"
+          poster="./splash.svg"
+          onPlay={() => setPlaying(true)}
+          onEnded={onComplete}
+          onError={advanceOrFail}
+        />
+      )}
     </section>
   );
 }

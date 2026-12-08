@@ -6,14 +6,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import { Heart, MapPin, User, Menu, X, PlusCircle, LogOut, UserPlus, Landmark, ShieldCheck, Compass, Scale, Calendar, Store, Award, ChevronDown, Check } from 'lucide-react';
+import { Heart, MapPin, User, Menu, X, Search, PlusCircle, LogOut, UserPlus, Landmark, ShieldCheck, Compass, Scale, Calendar, Store, Award, ChevronDown, Check } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useFavorites } from '@/lib/directory/favorites-context';
 import { CategoryIcon, APP_CATEGORIES } from '@/components/landing/LandingMobileTopBar';
 import { DirectoryLiveSearchBox } from './DirectoryLiveSearchBox';
 import { canonicalPotencyCode } from '@/lib/lodges/potency';
 import { useTenantBrand } from '@/app/Providers';
-import { BRAZIL_STATES, buildCitiesByState } from '@/lib/geo/brazil-states';
+import { BRAZIL_STATES, buildCitiesByState, filterBrazilLocations } from '@/lib/geo/brazil-states';
 
 type DirectoryHeaderProps = {
   appName?: string;
@@ -274,11 +274,15 @@ export function DirectoryHeader({
 
   const [cityPickerOpen, setCityPickerOpen] = useState<'desktop' | 'mobile' | null>(null);
   const [selectedStateUf, setSelectedStateUf] = useState<string>('');
+  const [locationQuery, setLocationQuery] = useState<string>('');
   const desktopPickerRef = useRef<HTMLDivElement>(null);
   const mobilePickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!cityPickerOpen) return;
+    if (!cityPickerOpen) {
+      setLocationQuery('');
+      return;
+    }
     const onOutside = (ev: MouseEvent) => {
       const target = ev.target as Node;
       if (
@@ -301,6 +305,7 @@ export function DirectoryHeader({
   }, [cityPickerOpen]);
 
   const selectCityAndClose = (cityValue: string) => {
+    setLocationQuery('');
     setCityPickerOpen(null);
     handleCityChange(cityValue);
   };
@@ -308,76 +313,184 @@ export function DirectoryHeader({
   const renderLocationPopover = (align: 'right' | 'left') => {
     const stateInfo = BRAZIL_STATES.find((s) => s.uf === selectedStateUf);
     const stateCities = selectedStateUf ? resolvedCitiesByState[selectedStateUf] || [] : [];
+    const trimmedLocationQuery = locationQuery.trim();
+    const quickLocations = trimmedLocationQuery
+      ? filterBrazilLocations(trimmedLocationQuery, resolvedCitiesByState)
+      : null;
 
     return (
       <div
         role="dialog"
         aria-label="Selecionar localização"
         className={`absolute top-full mt-2 ${align === 'right' ? 'right-0' : 'left-0'
-          } z-[1300] w-72 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C9A227]/40 bg-white p-3.5 text-stone-900 shadow-2xl space-y-3`}
+          } z-[1300] w-80 max-w-[calc(100vw-24px)] rounded-2xl border border-[#C9A227]/40 bg-white p-3.5 text-stone-900 shadow-2xl space-y-3`}
       >
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedStateUf('');
-            selectCityAndClose('');
-          }}
-          className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${!activeCity
-              ? 'bg-[#4B161B] text-white'
-              : 'bg-stone-100 text-[#4B161B] hover:bg-stone-200'
-            }`}
-        >
-          <span>Todo o Brasil (Todas as cidades)</span>
-          {!activeCity && <Check className="w-3.5 h-3.5 text-[#C9A227]" />}
-        </button>
-
-        <div className="space-y-1.5">
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-500">
-            Escolher Estado
-          </label>
-          <select
-            aria-label="Escolher Estado"
-            value={selectedStateUf}
-            onChange={(e) => setSelectedStateUf(e.target.value)}
-            className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-[#4B161B]"
-          >
-            <option value="">Selecione um estado...</option>
-            {BRAZIL_STATES.map((st) => (
-              <option key={st.uf} value={st.uf}>
-                {st.name} ({st.uf})
-              </option>
-            ))}
-          </select>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+          <input
+            type="text"
+            value={locationQuery}
+            onChange={(e) => setLocationQuery(e.target.value)}
+            placeholder="Buscar estado ou cidade..."
+            aria-label="Buscar estado ou cidade"
+            className="w-full rounded-xl border border-stone-300 bg-stone-50 py-2 pl-8 pr-8 text-xs font-medium text-stone-800 outline-none focus:border-[#4B161B] focus:bg-white"
+          />
+          {locationQuery && (
+            <button
+              type="button"
+              onClick={() => setLocationQuery('')}
+              aria-label="Limpar busca de localização"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-stone-400 hover:bg-stone-200 hover:text-stone-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
-        {selectedStateUf && (
-          <div className="space-y-1.5 border-t border-stone-200 pt-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-              Cidades cadastradas em {stateInfo?.name || selectedStateUf}
-            </p>
-            {stateCities.length > 0 ? (
-              <div className="max-h-44 overflow-y-auto space-y-1">
-                {stateCities.map((c) => (
+        {quickLocations ? (
+          <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
+            {quickLocations.matchesBrazil && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStateUf('');
+                  selectCityAndClose('');
+                }}
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${!activeCity
+                    ? 'bg-[#4B161B] text-white'
+                    : 'bg-stone-100 text-[#4B161B] hover:bg-stone-200'
+                  }`}
+              >
+                <span>Todo o Brasil (Todas as cidades)</span>
+                {!activeCity && <Check className="w-3.5 h-3.5 text-[#C9A227]" />}
+              </button>
+            )}
+
+            {quickLocations.matchedCities.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  Cidades cadastradas
+                </p>
+                {quickLocations.matchedCities.map((item) => (
                   <button
-                    key={c}
+                    key={`${item.uf}-${item.city}`}
                     type="button"
-                    onClick={() => selectCityAndClose(c)}
-                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${activeCity === c
+                    onClick={() => selectCityAndClose(item.city)}
+                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${activeCity === item.city
                         ? 'bg-[#4B161B]/10 text-[#4B161B]'
                         : 'text-stone-700 hover:bg-stone-100'
                       }`}
                   >
-                    <span>{c}</span>
-                    {activeCity === c && <Check className="w-3.5 h-3.5 text-[#4B161B]" />}
+                    <span className="truncate">{item.city}</span>
+                    <span className="ml-2 shrink-0 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-600">
+                      {item.uf}
+                    </span>
                   </button>
                 ))}
               </div>
-            ) : (
-              <p className="whitespace-normal break-words rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
-                Ainda não há empresas cadastradas em {stateInfo?.name || selectedStateUf}. Em breve novas cidades!
-              </p>
             )}
+
+            {quickLocations.matchedStates.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  Estados
+                </p>
+                {quickLocations.matchedStates.map((st) => (
+                  <button
+                    key={st.uf}
+                    type="button"
+                    onClick={() => {
+                      setSelectedStateUf(st.uf);
+                      setLocationQuery('');
+                    }}
+                    className="w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                  >
+                    <span>{st.name} ({st.uf})</span>
+                    <span className="text-[10px] text-stone-500">
+                      {st.cityCount > 0 ? `${st.cityCount} cidade${st.cityCount > 1 ? 's' : ''}` : 'Ver estado'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!quickLocations.matchesBrazil &&
+              quickLocations.matchedCities.length === 0 &&
+              quickLocations.matchedStates.length === 0 && (
+                <p className="rounded-xl bg-stone-50 px-3 py-2 text-center text-[11px] text-stone-600">
+                  Nenhuma localidade encontrada para &quot;{trimmedLocationQuery}&quot;.
+                </p>
+              )}
           </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStateUf('');
+                selectCityAndClose('');
+              }}
+              className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${!activeCity
+                  ? 'bg-[#4B161B] text-white'
+                  : 'bg-stone-100 text-[#4B161B] hover:bg-stone-200'
+                }`}
+            >
+              <span>Todo o Brasil (Todas as cidades)</span>
+              {!activeCity && <Check className="w-3.5 h-3.5 text-[#C9A227]" />}
+            </button>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                Escolher Estado
+              </label>
+              <select
+                aria-label="Escolher Estado"
+                value={selectedStateUf}
+                onChange={(e) => setSelectedStateUf(e.target.value)}
+                className="w-full rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-[#4B161B]"
+              >
+                <option value="">Selecione um estado...</option>
+                {BRAZIL_STATES.map((st) => {
+                  const count = (resolvedCitiesByState[st.uf] || []).length;
+                  return (
+                    <option key={st.uf} value={st.uf}>
+                      {st.name} ({st.uf}){count > 0 ? ` • ${count} ${count === 1 ? 'cidade' : 'cidades'}` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {selectedStateUf && (
+              <div className="space-y-1.5 border-t border-stone-200 pt-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  Cidades cadastradas em {stateInfo?.name || selectedStateUf}
+                </p>
+                {stateCities.length > 0 ? (
+                  <div className="max-h-44 overflow-y-auto space-y-1">
+                    {stateCities.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => selectCityAndClose(c)}
+                        className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${activeCity === c
+                            ? 'bg-[#4B161B]/10 text-[#4B161B]'
+                            : 'text-stone-700 hover:bg-stone-100'
+                          }`}
+                      >
+                        <span>{c}</span>
+                        {activeCity === c && <Check className="w-3.5 h-3.5 text-[#4B161B]" />}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="whitespace-normal break-words rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
+                    Ainda não há empresas cadastradas em {stateInfo?.name || selectedStateUf}. Em breve novas cidades!
+                  </p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     );

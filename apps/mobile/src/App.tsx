@@ -4,6 +4,12 @@ import { Button } from '@saas/ui';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { fetchCitiesByUf } from './br-cities';
+import { resolveMobileBannerAction } from './banner-navigation';
+import {
+  buildMobileCitiesByState,
+  filterMobileLocations,
+  MOBILE_BRAZIL_STATES,
+} from './location-selector';
 import { LaunchExperience } from './LaunchExperience';
 import { MobileEventDetailScreen } from './MobileEventDetailScreen';
 import { MobileMemberPortalScreen, type MemberPortalTab } from './MobileMemberPortalScreen';
@@ -901,15 +907,24 @@ function sortBusinessesByTier(list: MobileGuideSponsoredBusiness[]): MobileGuide
 function HomeBannerCarousel({
   banners,
   onNavigate,
+  onSelectBusiness,
+  onSelectCategory,
+  onSetSearch,
+  onOpenEvents,
 }: {
   banners: MobileGuideBanner[];
   onNavigate: () => void;
+  onSelectBusiness?: (slug: string) => void;
+  onSelectCategory?: (categorySlug: string) => void;
+  onSetSearch?: (query: string) => void;
+  onOpenEvents?: () => void;
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [viewerBanner, setViewerBanner] = useState<{ title: string; imageUrl: string } | null>(null);
   const [viewerZoom, setViewerZoom] = useState(1);
   const [viewerCopied, setViewerCopied] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didSwipeRef = useRef(false);
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -934,6 +949,7 @@ function HomeBannerCarousel({
   };
 
   const onTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    didSwipeRef.current = false;
     touchStartRef.current = {
       x: e.touches[0]?.clientX ?? 0,
       y: e.touches[0]?.clientY ?? 0,
@@ -945,54 +961,68 @@ function HomeBannerCarousel({
     const diff = (e.changedTouches[0]?.clientX ?? 0) - touchStartRef.current.x;
     touchStartRef.current = null;
     if (diff > 40) {
+      didSwipeRef.current = true;
       handlePrev();
     } else if (diff < -40) {
+      didSwipeRef.current = true;
       handleNext();
     }
   };
 
   const handleBannerClick = () => {
-    const actionType =
-      currentBanner.action_type ||
-      (currentBanner.target_image_url
-        ? 'image_modal'
-        : currentBanner.target_pdf_url
-          ? 'pdf_document'
-          : currentBanner.cta_url?.trim()
-            ? /^https?:\/\//i.test(currentBanner.cta_url.trim())
-              ? 'external_link'
-              : 'internal_link'
-            : 'none');
-
-    if (actionType === 'none') {
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false;
       return;
     }
 
-    if (actionType === 'image_modal' && currentBanner.target_image_url) {
+    const action = resolveMobileBannerAction(currentBanner);
+    if (action.kind === 'none') {
+      return;
+    }
+
+    if (action.kind === 'image_modal') {
       setViewerZoom(1);
       setViewerBanner({
-        title: currentBanner.title || 'Material informativo',
-        imageUrl: currentBanner.target_image_url,
+        title: action.title,
+        imageUrl: action.imageUrl,
       });
       return;
     }
 
-    if (actionType === 'pdf_document' && currentBanner.target_pdf_url) {
-      window.open(currentBanner.target_pdf_url, '_blank');
+    if (action.kind === 'external_url') {
+      window.open(action.url, '_blank');
       return;
     }
 
-    if (currentBanner.cta_url) {
-      const url = currentBanner.cta_url.trim();
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        window.open(url, '_blank');
+    if (action.kind === 'business') {
+      if (onSelectBusiness) {
+        onSelectBusiness(action.slug);
         return;
       }
-      if (url.startsWith('/')) {
-        window.location.hash = url;
-        return;
-      }
+      onNavigate();
+      return;
     }
+
+    if (action.kind === 'events') {
+      if (onOpenEvents) {
+        onOpenEvents();
+        return;
+      }
+      onNavigate();
+      return;
+    }
+
+    if (action.kind === 'route') {
+      if (action.category && onSelectCategory) {
+        onSelectCategory(action.category);
+      }
+      if (action.query && onSetSearch) {
+        onSetSearch(action.query);
+      }
+      window.location.hash = routeHref(action.route);
+      return;
+    }
+
     onNavigate();
   };
 
@@ -5953,6 +5983,8 @@ function BeneficiosScreen({
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [redeemedList, setRedeemedList] = useState<MobileBenefitRedemption[]>(() => loadRedeemedBenefits());
   const guideServiceRef = useRef(createMobileGuideService());
+  const requestSeqRef = useRef(0);
+  const prevSearchRef = useRef(search);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -5960,11 +5992,13 @@ function BeneficiosScreen({
   }, [memberUser]);
 
   const fetchBenefitBusinesses = (q = search, c = city, cat = selectedCategory, manualPull = false) => {
+    const reqSeq = ++requestSeqRef.current;
     if (manualPull) setIsPullRefreshing(true);
     setLoading(true);
     guideServiceRef.current
       .loadHome({ query: q, city: c, category: cat, hasBenefits: true })
       .then(async (data) => {
+        if (reqSeq !== requestSeqRef.current) return;
         setGuideData(data);
         onLoadedData?.(data);
         const entries = (data.businesses ?? [])
@@ -5972,12 +6006,14 @@ function BeneficiosScreen({
           .map((b) => ({ id: b.id, slug: b.slug }));
         if (entries.length > 0) {
           const grouped = await guideServiceRef.current.loadBenefitsForBusinessEntries(entries);
+          if (reqSeq !== requestSeqRef.current) return;
           setBenefitsByBusiness(grouped);
         } else {
           setBenefitsByBusiness({});
         }
       })
       .catch(() => {
+        if (reqSeq !== requestSeqRef.current) return;
         setGuideData((prev) =>
           prev ?? {
             settings: {
@@ -5996,12 +6032,22 @@ function BeneficiosScreen({
         );
       })
       .finally(() => {
-        setLoading(false);
-        setIsPullRefreshing(false);
+        if (reqSeq === requestSeqRef.current) {
+          setLoading(false);
+          setIsPullRefreshing(false);
+        }
       });
   };
 
   useEffect(() => {
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    if (searchChanged && search.trim()) {
+      const timer = setTimeout(() => {
+        fetchBenefitBusinesses(search, city, selectedCategory);
+      }, 250);
+      return () => clearTimeout(timer);
+    }
     fetchBenefitBusinesses(search, city, selectedCategory);
   }, [search, city, selectedCategory]);
 
@@ -7352,12 +7398,14 @@ function LocationModal({
   selectedCity,
   onSelectCity,
   availableCities,
+  businesses = [],
 }: {
   isOpen: boolean;
   onClose: () => void;
   selectedCity: string;
   onSelectCity: (city: string) => void;
   availableCities: string[];
+  businesses?: Array<{ city?: string | null; state?: string | null }>;
 }) {
   const [filter, setFilter] = useState('');
   const [selectedStateUf, setSelectedStateUf] = useState('');
@@ -7368,6 +7416,15 @@ function LocationModal({
     detectedState?: string;
     matchedCity?: string | null;
   }>({ status: 'idle' });
+
+  const citiesByState = useMemo(
+    () => buildMobileCitiesByState(businesses, availableCities, LODGE_CITIES_BY_STATE),
+    [businesses, availableCities],
+  );
+  const registeredCities = useMemo(
+    () => Array.from(new Set([...Object.values(citiesByState).flat(), ...availableCities])).filter(Boolean),
+    [citiesByState, availableCities],
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -7411,7 +7468,7 @@ function LocationModal({
             '';
           const stateName = data.address?.state || '';
 
-          const matched = availableCities.find(
+          const matched = registeredCities.find(
             (c) =>
               cityName &&
               (c.toLowerCase().includes(cityName.toLowerCase()) ||
@@ -7447,20 +7504,9 @@ function LocationModal({
     );
   };
 
-  const registeredCities = Array.from(new Set(['Feira de Santana', ...availableCities])).filter(Boolean);
-  const resolveCityStateUf = (cityName: string): string => {
-    const normalized = cityName.trim().toLowerCase();
-    for (const [uf, cities] of Object.entries(LODGE_CITIES_BY_STATE)) {
-      if (cities.some((c) => c.toLowerCase() === normalized)) return uf;
-    }
-    return 'BA';
-  };
-  const stateCities = selectedStateUf
-    ? registeredCities.filter((c) => resolveCityStateUf(c) === selectedStateUf)
-    : [];
-  const filteredCities = stateCities.filter((c) =>
-    c.toLowerCase().includes(filter.toLowerCase())
-  );
+  const trimmedFilter = filter.trim();
+  const quickLocations = trimmedFilter ? filterMobileLocations(trimmedFilter, citiesByState) : null;
+  const stateCities = selectedStateUf ? citiesByState[selectedStateUf] || [] : [];
 
   return (
     <div
@@ -7476,7 +7522,7 @@ function LocationModal({
         <div className="location-modal-header">
           <div>
             <h2>Escolha sua Localização</h2>
-            <p>Selecione a cidade para filtrar as empresas</p>
+            <p>Busque por nome ou selecione Brasil, estado e cidade</p>
           </div>
           <button
             type="button"
@@ -7541,83 +7587,170 @@ function LocationModal({
             )}
           </div>
 
-          <div className="location-section-title">Todas as localidades</div>
-          <button
-            type="button"
-            className={`location-option-btn ${!selectedCity ? 'active' : ''}`}
-            onClick={() => {
-              setSelectedStateUf('');
-              onSelectCity('');
-            }}
-          >
-            <span>🇧🇷 Todo o Brasil (Todas as cidades)</span>
-            {!selectedCity && <span className="location-check">✓</span>}
-          </button>
+          <div className="location-section-title">Buscar localidade</div>
+          <div className="location-search-input-wrap">
+            <input
+              type="text"
+              className="city-search-input"
+              placeholder="Buscar estado ou cidade digitando o nome..."
+              aria-label="Buscar estado ou cidade digitando o nome"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            {filter && (
+              <button
+                type="button"
+                className="location-search-clear-btn"
+                onClick={() => setFilter('')}
+                aria-label="Limpar busca de localização"
+              >
+                ✕
+              </button>
+            )}
+          </div>
 
-          <div className="location-section-title">Escolher Estado</div>
-          <select
-            className="city-search-input"
-            aria-label="Escolher Estado"
-            value={selectedStateUf}
-            onChange={(e) => {
-              setSelectedStateUf(e.target.value);
-              setFilter('');
-            }}
-          >
-            <option value="">Selecione um estado do Brasil...</option>
-            {Object.entries(STATE_NAMES)
-              .sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
-              .map(([uf, name]) => (
-                <option key={uf} value={uf}>
-                  {name} ({uf})
-                </option>
-              ))}
-          </select>
+          {quickLocations ? (
+            <div className="cities-list" style={{ marginTop: 10 }}>
+              {quickLocations.matchesBrazil && (
+                <button
+                  type="button"
+                  className={`location-option-btn ${!selectedCity ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedStateUf('');
+                    setFilter('');
+                    onSelectCity('');
+                  }}
+                >
+                  <span>🇧🇷 Todo o Brasil (Todas as cidades)</span>
+                  {!selectedCity && <span className="location-check">✓</span>}
+                </button>
+              )}
 
-          {selectedStateUf && (
-            <>
-              <div className="location-section-title">
-                Cidades cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}
-              </div>
-              <div className="city-search-box">
-                {stateCities.length > 0 && (
-                  <input
-                    type="text"
-                    className="city-search-input"
-                    placeholder="Buscar cidade..."
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                  />
-                )}
-                <div className="cities-list">
-                  {filteredCities.map((cityName) => {
-                    const isSelected = selectedCity === cityName;
+              {quickLocations.matchedCities.length > 0 && (
+                <>
+                  <div className="location-section-title">Cidades cadastradas</div>
+                  {quickLocations.matchedCities.map((item) => {
+                    const isSelected = selectedCity === item.city;
                     return (
                       <button
                         type="button"
-                        key={cityName}
+                        key={`${item.uf}-${item.city}`}
                         className={`location-option-btn ${isSelected ? 'active' : ''}`}
-                        onClick={() => onSelectCity(cityName)}
+                        onClick={() => {
+                          setFilter('');
+                          onSelectCity(item.city);
+                        }}
                       >
-                        <span>{cityName}</span>
+                        <span>{item.city}</span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="city-state-badge">{selectedStateUf}</span>
+                          <span className="city-state-badge">{item.uf}</span>
                           {isSelected && <span className="location-check">✓</span>}
                         </span>
                       </button>
                     );
                   })}
-                  {stateCities.length === 0 ? (
-                    <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
-                      Ainda não há empresas cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}. Em breve novas cidades!
-                    </p>
-                  ) : filteredCities.length === 0 ? (
-                    <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
-                      Nenhuma cidade com empresas encontrada para &quot;{filter}&quot;.
-                    </p>
-                  ) : null}
-                </div>
-              </div>
+                </>
+              )}
+
+              {quickLocations.matchedStates.length > 0 && (
+                <>
+                  <div className="location-section-title">Estados</div>
+                  {quickLocations.matchedStates.map((st) => (
+                    <button
+                      type="button"
+                      key={st.uf}
+                      className="location-option-btn"
+                      onClick={() => {
+                        setSelectedStateUf(st.uf);
+                        setFilter('');
+                      }}
+                    >
+                      <span>{st.name} ({st.uf})</span>
+                      <span className="city-state-badge">
+                        {st.cityCount > 0 ? `${st.cityCount} cidade${st.cityCount > 1 ? 's' : ''}` : 'Abrir'}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
+
+              {!quickLocations.matchesBrazil &&
+                quickLocations.matchedCities.length === 0 &&
+                quickLocations.matchedStates.length === 0 && (
+                  <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '10px 0' }}>
+                    Nenhuma localidade encontrada para &quot;{trimmedFilter}&quot;.
+                  </p>
+                )}
+            </div>
+          ) : (
+            <>
+              <div className="location-section-title">Todas as localidades</div>
+              <button
+                type="button"
+                className={`location-option-btn ${!selectedCity ? 'active' : ''}`}
+                onClick={() => {
+                  setSelectedStateUf('');
+                  onSelectCity('');
+                }}
+              >
+                <span>🇧🇷 Todo o Brasil (Todas as cidades)</span>
+                {!selectedCity && <span className="location-check">✓</span>}
+              </button>
+
+              <div className="location-section-title">Escolher Estado</div>
+              <select
+                className="city-search-input"
+                aria-label="Escolher Estado"
+                value={selectedStateUf}
+                onChange={(e) => {
+                  setSelectedStateUf(e.target.value);
+                  setFilter('');
+                }}
+              >
+                <option value="">Selecione um estado do Brasil...</option>
+                {MOBILE_BRAZIL_STATES.map((st) => {
+                  const count = (citiesByState[st.uf] || []).length;
+                  return (
+                    <option key={st.uf} value={st.uf}>
+                      {st.name} ({st.uf}){count > 0 ? ` • ${count} ${count === 1 ? 'cidade' : 'cidades'}` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+
+              {selectedStateUf && (
+                <>
+                  <div className="location-section-title">
+                    Cidades cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}
+                  </div>
+                  <div className="city-search-box">
+                    <div className="cities-list">
+                      {stateCities.map((cityName) => {
+                        const isSelected = selectedCity === cityName;
+                        return (
+                          <button
+                            type="button"
+                            key={cityName}
+                            className={`location-option-btn ${isSelected ? 'active' : ''}`}
+                            onClick={() => onSelectCity(cityName)}
+                          >
+                            <span>{cityName}</span>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span className="city-state-badge">{selectedStateUf}</span>
+                              {isSelected && <span className="location-check">✓</span>}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {stateCities.length === 0 && (
+                        <p style={{ textAlign: 'center', color: '#776b65', fontSize: '.82rem', margin: '8px 0' }}>
+                          Ainda não há empresas cadastradas em {STATE_NAMES[selectedStateUf] || selectedStateUf}. Em breve novas cidades!
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -9133,19 +9266,24 @@ function EmpresasScreen({
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const guideServiceRef = useRef(createMobileGuideService());
+  const requestSeqRef = useRef(0);
+  const prevSearchRef = useRef(search);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const fetchBusinesses = (q = search, c = city, cat = selectedCategory, manualPull = false) => {
+    const reqSeq = ++requestSeqRef.current;
     if (manualPull) setIsPullRefreshing(true);
     setLoading(true);
     setErrorMessage(null);
     guideServiceRef.current
       .loadHome({ query: q, city: c, category: cat })
       .then((data) => {
+        if (reqSeq !== requestSeqRef.current) return;
         setGuideData(data);
         onLoadedData?.(data);
       })
       .catch((err) => {
+        if (reqSeq !== requestSeqRef.current) return;
         setErrorMessage(
           err instanceof Error && err.message !== 'Failed to fetch'
             ? err.message
@@ -9153,12 +9291,22 @@ function EmpresasScreen({
         );
       })
       .finally(() => {
-        setLoading(false);
-        setIsPullRefreshing(false);
+        if (reqSeq === requestSeqRef.current) {
+          setLoading(false);
+          setIsPullRefreshing(false);
+        }
       });
   };
 
   useEffect(() => {
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    if (searchChanged && search.trim()) {
+      const timer = setTimeout(() => {
+        fetchBusinesses(search, city, selectedCategory);
+      }, 250);
+      return () => clearTimeout(timer);
+    }
     fetchBusinesses(search, city, selectedCategory);
   }, [search, city, selectedCategory]);
 
@@ -9929,8 +10077,11 @@ function ExploreNoMapaSection({
 
 function Home({
   city,
+  search = '',
   selectedCategory,
   onSelectCategory,
+  onSetSearch,
+  onOpenEvents,
   onLoadedData,
   onSelectBusiness,
   onSelectLodge,
@@ -9944,8 +10095,11 @@ function Home({
   viewsOverrides,
 }: {
   city: string;
+  search?: string;
   selectedCategory: string;
   onSelectCategory: (categorySlug: string) => void;
+  onSetSearch?: (query: string) => void;
+  onOpenEvents?: () => void;
   onLoadedData?: (data: MobileGuideHomeData) => void;
   onSelectBusiness: (slug: string) => void;
   onSelectLodge?: (slug: string) => void;
@@ -10135,6 +10289,10 @@ function Home({
           onNavigate={() => {
             window.location.hash = routeHref('empresas');
           }}
+          onSelectBusiness={onSelectBusiness}
+          onSelectCategory={onSelectCategory}
+          onSetSearch={onSetSearch}
+          onOpenEvents={onOpenEvents}
         />
       </section>
     ) : undefined,
@@ -10145,6 +10303,10 @@ function Home({
           onNavigate={() => {
             window.location.hash = routeHref('empresas');
           }}
+          onSelectBusiness={onSelectBusiness}
+          onSelectCategory={onSelectCategory}
+          onSetSearch={onSetSearch}
+          onOpenEvents={onOpenEvents}
         />
       </section>
     ) : undefined,
@@ -10235,7 +10397,8 @@ function Home({
       />
     ),
     all_businesses: guideData ? (() => {
-      const sorted = sortBusinessesByTier(guideData.businesses).map((b) =>
+      const baseList = search.trim() ? guideData.businesses : sortBusinessesByTier(guideData.businesses);
+      const sorted = baseList.map((b) =>
         viewsOverrides?.[b.id] !== undefined
           ? { ...b, views_count: Math.max(viewsOverrides[b.id]!, b.views_count ?? 0) }
           : b
@@ -10818,7 +10981,11 @@ export function App() {
 
         {!isDetailOpen && !isMaisMenuOnly && (
           <div className="topbar-tools">
-            <form className="search-form" role="search" onSubmit={handleSearchSubmit}>
+            <form
+              className={`search-form${search.trim() ? ' has-clear' : ''}`}
+              role="search"
+              onSubmit={handleSearchSubmit}
+            >
               <FeatureIcon name="search" />
               <label className="sr-only" htmlFor="topbar-search">
                 {searchPlaceholder}
@@ -10829,6 +10996,17 @@ export function App() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={searchPlaceholder}
               />
+              {search.trim() ? (
+                <button
+                  type="button"
+                  className="search-clear-btn"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpar busca"
+                  title="Limpar busca"
+                >
+                  ✕
+                </button>
+              ) : null}
               <button type="submit" aria-label="Buscar">
                 Buscar
               </button>
@@ -10961,10 +11139,17 @@ export function App() {
         {route === 'inicio' ? (
           <Home
             city={city}
+            search={search}
             selectedCategory={selectedCategory}
             onSelectCategory={(catSlug) => {
               setSelectedCategory(catSlug);
               window.location.hash = routeHref('empresas');
+            }}
+            onSetSearch={(q) => setSearch(q)}
+            onOpenEvents={() => {
+              setMaisSubView('eventos');
+              setRoute('mais');
+              window.location.hash = routeHref('mais');
             }}
             onSelectBusiness={(slug) => setSelectedBusinessSlug(slug)}
             onSelectLodge={(slug) => setSelectedLodgeSlug(slug)}
@@ -11165,6 +11350,7 @@ export function App() {
           setIsLocationModalOpen(false);
         }}
         availableCities={availableCities}
+        businesses={serverBusinesses}
       />
 
       <BusinessDetailModal
