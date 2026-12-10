@@ -5394,12 +5394,14 @@ function BusinessDetailModal({
                         const priceLabel =
                           svc.price !== undefined && svc.price > 0
                             ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(svc.price)
-                            : svc.price_info || 'Sob Consulta';
+                            : svc.price_info || '';
                         return (
                           <div className="service-card-enhanced" key={svc.id || `${serviceTitle}-${idx}`}>
                             <div className="service-header-row">
                               <h4 className="service-card-title">{serviceTitle}</h4>
-                              <span
+                              {priceLabel && (svc.action_url ? (
+                                <a className="service-card-price" href={new URL(svc.action_url, 'https://www.conexaomaconica.com.br').href} target="_blank" rel="noopener noreferrer">{priceLabel}</a>
+                              ) : <span
                                 className="service-card-price"
                                 style={
                                   svc.price !== undefined && svc.price > 0
@@ -5408,7 +5410,7 @@ function BusinessDetailModal({
                                 }
                               >
                                 {priceLabel}
-                              </span>
+                              </span>)}
                             </div>
                             {svc.description && (
                               <MobileFormattedText content={svc.description} className="service-card-desc" />

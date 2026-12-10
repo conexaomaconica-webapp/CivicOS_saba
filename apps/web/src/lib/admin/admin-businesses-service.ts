@@ -1,5 +1,6 @@
 'use server';
 
+import { serviceActionUrl } from '@/lib/business/service-action-url';
 import { createHash } from 'node:crypto';
 import { revalidatePublicSeo } from '@/lib/seo/revalidate-public-seo';
 import {
@@ -943,6 +944,7 @@ export interface AdminBusiness360DTO {
     id: string;
     name: string;
     description: string | null;
+    action_url?: string | null;
     price_info: string | null;
     image_url?: string | null;
     is_active: boolean;
@@ -1579,6 +1581,7 @@ export async function getAdminBusiness360Action(businessId: string): Promise<Adm
       id: s.id,
       name: s.name || 'Serviço Sem Nome',
       description: s.description || null,
+      action_url: s.action_url || null,
       price_info: s.price_info || null,
       image_url: s.image_url || null,
       is_active: Boolean(s.is_active),
@@ -4354,6 +4357,7 @@ export async function manageAdminServiceAction(
     service_id?: string;
     name?: string;
     description?: string;
+    action_url?: string;
     price_info?: string;
     image_url?: string | null;
     is_active?: boolean;
@@ -4383,6 +4387,10 @@ export async function manageAdminServiceAction(
       await ensureAdminActiveSubscription(supabase, biz.tenant_id, businessId, planCode);
     }
 
+    const actionUrl = serviceActionUrl(payload.action_url);
+    if (payload.action_url?.trim() && !actionUrl) {
+      return { success: false, error: 'Informe um caminho iniciado por / ou um link HTTP ou HTTPS completo.' };
+    }
     let savedService: AdminBusiness360DTO['services_items'][number] | undefined;
     if (action === 'create') {
       // Resolver cota de serviços via plan_entitlements (fonte canônica)
@@ -4410,6 +4418,7 @@ export async function manageAdminServiceAction(
           business_id: businessId,
           name: (payload.name || 'Novo Serviço').trim(),
           description: payload.description ? cleanRichTextHtml(payload.description) || null : null,
+          action_url: actionUrl,
           price_info: payload.price_info ? payload.price_info.trim() : null,
           image_url: payload.image_url ? payload.image_url.trim() : null,
           is_active: true,
@@ -4442,6 +4451,7 @@ export async function manageAdminServiceAction(
         .update({
           name: payload.name !== undefined ? payload.name.trim() : existing?.name,
           description: payload.description !== undefined ? cleanRichTextHtml(payload.description) || null : existing?.description,
+          ...(payload.action_url !== undefined && { action_url: actionUrl }),
           price_info: payload.price_info !== undefined ? payload.price_info.trim() || null : existing?.price_info,
           image_url: payload.image_url !== undefined ? (payload.image_url ? payload.image_url.trim() : null) : existing?.image_url,
           updated_at: new Date().toISOString(),

@@ -1,3 +1,16 @@
+export function serviceActionUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const link = value.trim();
+  if (/\s|\\/.test(link) || link.startsWith('//')) return null;
+  if (link.startsWith('/')) return link;
+  if (!/^https?:\/\//i.test(link)) return null;
+  try {
+    return new URL(link).href;
+  } catch {
+    return null;
+  }
+}
+
 export type MobileGuideSection = {
   id: string;
   enabled: boolean;
@@ -615,6 +628,7 @@ export type MobileBusinessDetail = {
     name?: string;
     description?: string;
     price?: number;
+    action_url?: string | null;
     price_info?: string | null;
     image_url?: string | null;
   }>;
@@ -823,6 +837,7 @@ export async function loadBusinessDetailFromDirectSupabase(
       name: String(s?.name || s?.title || ''),
       description: typeof s?.description === 'string' ? s.description : undefined,
       price: typeof s?.price === 'number' ? s.price : undefined,
+      action_url: serviceActionUrl(s?.action_url),
       price_info: typeof s?.price_info === 'string' ? s.price_info : null,
       image_url:
         typeof s?.image_url === 'string' && s.image_url.trim()

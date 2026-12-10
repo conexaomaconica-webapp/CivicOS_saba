@@ -93,7 +93,7 @@ export async function GET(request: Request) {
             .then((r: any) => r, () => ({ data: [] })),
           adminDb
             .from('business_services')
-            .select('id, image_url')
+            .select('id, image_url, action_url')
             .eq('business_id', bizId)
             .eq('is_active', true)
             .then((r: any) => r, () => ({ data: [] })),
@@ -128,12 +128,13 @@ export async function GET(request: Request) {
           detail.posts = postsRows;
         }
         if (Array.isArray(detail.services)) {
-          const svcImgMap = new Map(
-            (Array.isArray(svcRows) ? svcRows : []).map((s: any) => [String(s.id), s.image_url || null])
+          const serviceExtras = new Map<string, { image_url?: string; action_url?: string }>(
+            (Array.isArray(svcRows) ? svcRows : []).map((s: any) => [String(s.id), s])
           );
           detail.services = detail.services.map((s: any) => ({
             ...s,
-            image_url: s.image_url ?? svcImgMap.get(String(s.id)) ?? null,
+            action_url: serviceExtras.get(String(s.id))?.action_url ?? null,
+              image_url: s.image_url ?? serviceExtras.get(String(s.id))?.image_url ?? null,
           }));
         }
         if (Array.isArray(detail.benefits)) {

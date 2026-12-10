@@ -119,7 +119,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
               .eq('business_id', bizId),
             (dbReader as any)
               .from('business_services')
-              .select('id, image_url')
+              .select('id, image_url, action_url')
               .eq('business_id', bizId)
               .eq('is_active', true),
             (dbReader as any)
@@ -152,10 +152,11 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
           }
 
           if (Array.isArray(detailObj.services) && Array.isArray(svcExtra)) {
-            const svcImgById = new Map(svcExtra.map((s: any) => [String(s.id), s.image_url || null]));
+            const serviceExtras = new Map<string, { image_url?: string; action_url?: string }>(svcExtra.map((s: any) => [String(s.id), s]));
             detailObj.services = detailObj.services.map((s: any) => ({
               ...s,
-              image_url: s.image_url ?? svcImgById.get(String(s.id)) ?? null,
+              action_url: serviceExtras.get(String(s.id))?.action_url ?? null,
+              image_url: s.image_url ?? serviceExtras.get(String(s.id))?.image_url ?? null,
             }));
           }
 
@@ -556,6 +557,7 @@ const getPublicBusiness = cache(async (slug: string, isPreview: boolean = false)
         name: s.name,
         description: s.description,
         icon_name: s.icon_name || 'briefcase',
+        action_url: s.action_url || null,
         price_info: s.price_info ? s.price_info.trim() : null,
         image_url: s.image_url || null,
       })) as any,

@@ -1004,6 +1004,7 @@ export default function Company360Client({ initialData }: Props) {
   const [editingServiceId, setEditingServiceId] = useState<string | undefined>(undefined);
   const [serviceName, setServiceName] = useState('');
   const [serviceDesc, setServiceDesc] = useState('');
+  const [serviceUrl, setServiceUrl] = useState('');
   const [servicePrice, setServicePrice] = useState('');
   const [serviceImageUrl, setServiceImageUrl] = useState('');
   const [uploadingServiceImage, setUploadingServiceImage] = useState(false);
@@ -1346,6 +1347,7 @@ export default function Company360Client({ initialData }: Props) {
         service_id: editingServiceId,
         name: serviceName,
         description: serviceDesc,
+        action_url: servicePrice.trim() ? serviceUrl.trim() : '',
         price_info: servicePrice,
         image_url: serviceImageUrl || null,
       });
@@ -4410,6 +4412,7 @@ export default function Company360Client({ initialData }: Props) {
                   setServiceMode('create');
                   setServiceName('');
                   setServiceDesc('');
+                  setServiceUrl('');
                   setServicePrice('');
                   setServiceImageUrl('');
                   setShowServiceModal(true);
@@ -4513,6 +4516,7 @@ export default function Company360Client({ initialData }: Props) {
                             setEditingServiceId(svc.id);
                             setServiceName(svc.name);
                             setServiceDesc(svc.description || '');
+                            setServiceUrl(svc.action_url || '');
                             setServicePrice(svc.price_info || '');
                             setServiceImageUrl(svc.image_url || '');
                             setShowServiceModal(true);
@@ -5902,24 +5906,24 @@ export default function Company360Client({ initialData }: Props) {
               </div>
 
               <div>
-                <label className="block font-bold text-stone-800 mb-1">Preço / Condição de Preço (Opcional)</label>
+                <label className="block font-bold text-stone-800 mb-1">Preço ou texto do atalho (opcional)</label>
                 <input
                   type="text"
                   value={servicePrice}
                   onChange={(e) => setServicePrice(e.target.value)}
-                  placeholder="Ex: R$ 150,00 ou deixe em branco para NÃO exibir badge"
+                  placeholder="Ex.: R$ 150,00 ou Solicitar proposta"
                   className="w-full px-3 py-2 border border-stone-300 rounded-xl bg-stone-50 text-stone-900 outline-none focus:ring-2 focus:ring-[#3B0B14]"
                 />
                 <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                   <span className="text-[10px] text-stone-500 font-medium">Atalhos rápidos:</span>
                   <button
                     type="button"
-                    onClick={() => setServicePrice('')}
+                    onClick={() => { setServicePrice(''); setServiceUrl(''); }}
                     className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-all cursor-pointer ${
                       !servicePrice ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300'
                     }`}
                   >
-                    {!servicePrice ? '✓ Sem Preço (Sem Badge)' : 'Remover Badge (Deixar em branco)'}
+                    {!servicePrice ? '✓ Sem atalho' : 'Sem atalho'}
                   </button>
                   <button
                     type="button"
@@ -5935,7 +5939,16 @@ export default function Company360Client({ initialData }: Props) {
                   >
                     + "A partir de..."
                   </button>
+                  <button type="button" onClick={() => setServicePrice('Solicitar proposta')} className="text-[10px] px-2 py-0.5 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold border border-stone-300">
+                    Solicitar proposta
+                  </button>
                 </div>
+                {servicePrice.trim() && (
+                  <label className="mt-3 block font-semibold">
+                    Link do atalho (opcional)
+                    <input type="text" value={serviceUrl} onChange={(e) => setServiceUrl(e.target.value)} placeholder="/guia/empresa ou https://exemplo.com/proposta" className="mt-1 w-full rounded-lg border border-stone-300 p-2 font-normal" />
+                  </label>
+                )}
               </div>
 
               <div>

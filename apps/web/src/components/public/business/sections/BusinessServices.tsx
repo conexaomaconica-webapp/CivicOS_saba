@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState } from 'react';
 import { Briefcase, CheckCircle2, ZoomIn } from 'lucide-react';
 import type { PublicBusinessService } from '@/lib/business/public-business-presentation';
@@ -44,11 +45,13 @@ export function BusinessServices({
                   <h3 className="font-bold text-stone-900 text-sm truncate">
                     {service.name}
                   </h3>
-                  {service.priceInfo && (
+                  {service.priceInfo && (service.actionUrl ? (
+                    <Link href={service.actionUrl} className="rounded-md bg-[#4B161B] px-2 py-1 text-xs font-semibold text-white hover:underline">{service.priceInfo}</Link>
+                  ) : (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[#4B161B]/5 text-[#4B161B] border border-[#4B161B]/15 shrink-0">
                       {service.priceInfo}
                     </span>
-                  )}
+                  ))}
                 </div>
 
                 {service.description && (

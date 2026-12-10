@@ -14,6 +14,7 @@ type BusinessServiceRow = {
   name: string;
   description: string | null;
   icon_name: string | null;
+  action_url?: string | null;
   price_info: string | null;
   image_url: string | null;
   is_active: boolean;

@@ -1,3 +1,4 @@
+import { serviceActionUrl } from '@/lib/business/service-action-url';
 import type { Database, Json } from '@/types/database.types';
 import { MAX_BUSINESS_CERTIFICATIONS, normalizeCertificationZoom, planAllowsCertifications } from '@/lib/business/certifications';
 import { cleanRichTextHtml } from '@/lib/text/rich-text-clean';
@@ -83,6 +84,7 @@ export type PublicBusinessService = {
   name: string;
   description?: string | null;
   iconName?: string | null;
+  actionUrl?: string | null;
   priceInfo?: string | null;
   imageUrl?: string | null;
 };
@@ -541,6 +543,7 @@ export function toPublicBusinessPresentation(
         // Descrições longas (HTML colado de editores) são truncadas, nunca descartadas por inteiro.
         description: typeof item.description === 'string' && item.description.trim() ? cleanRichTextHtml(item.description).slice(0, 30000) || null : null,
         iconName: text(item.icon_name, 50),
+        ...(item.action_url && { actionUrl: serviceActionUrl(item.action_url) }),
         priceInfo: text(item.price_info, 80),
         imageUrl: text(item.image_url, 1000),
       };
