@@ -19,7 +19,7 @@ import { notifyTelegramPreviewApproved } from '@/lib/notifications/telegram-admi
 import { createServerSideClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { resolveLogoUrl } from '@/lib/business/business-media-helpers';
-import { validateCpf, validatePhone, sanitizeCnpj } from '@/lib/onboarding/onboarding-validation';
+import { validateCpf, validatePhone, sanitizeCnpj, tollFreeNationalDigits, formatPhone } from '@/lib/onboarding/onboarding-validation';
 import {
   getCanonicalDefaultLimit,
   getCommercialPlanName,
@@ -2511,6 +2511,11 @@ export async function updateAdminBusinessDetailsAction(
         updateData.cnpj = digits || rawDoc;
       }
     }
+    const tollFreeWhatsapp = tollFreeNationalDigits(payload.whatsapp ?? '');
+    if (/^(?:0|550?)800/.test((payload.whatsapp ?? '').replace(/\D/g, '')) && validatePhone(payload.whatsapp ?? '')) {
+      return { success: false, error: 'WhatsApp: informe os 11 dígitos do 0800.' };
+    }
+    const whatsapp = tollFreeWhatsapp ? '55' + tollFreeWhatsapp.slice(1) : payload.whatsapp;
     if (payload.phone !== undefined) {
       const rawPhone = payload.phone.trim();
       if (rawPhone) {
@@ -2518,7 +2523,7 @@ export async function updateAdminBusinessDetailsAction(
         if (phoneErr) {
           return { success: false, error: `Telefone: ${phoneErr}` };
         }
-        updateData.phone = rawPhone;
+        updateData.phone = tollFreeNationalDigits(rawPhone) ? formatPhone(rawPhone) : rawPhone;
       }
     }
     if (payload.address !== undefined) updateData.address = payload.address.trim();
@@ -2817,8 +2822,8 @@ export async function updateAdminBusinessDetailsAction(
       }
     };
 
-    await upsertContact('whatsapp', payload.whatsapp);
-    await upsertContact('phone', payload.phone);
+    await upsertContact('whatsapp', whatsapp);
+    await upsertContact('phone', updateData.phone ?? payload.phone);
     await upsertContact('email', payload.email);
     await upsertContact('website', payload.website ? (normalizeSocialUrl(payload.website, 'website') || payload.website.trim()) : payload.website);
     await upsertContact('instagram', payload.instagram ? (normalizeSocialUrl(payload.instagram, 'instagram') || payload.instagram.trim()) : payload.instagram);
@@ -3053,7 +3058,7 @@ export async function updateAdminBusinessDetailsAction(
         category: selectedCategory?.name || updated.category,
         secondary_category_ids: payload.secondary_category_ids,
         cnpj_cpf: updated.cnpj || payload.cnpj_cpf,
-        whatsapp: payload.whatsapp || updated.phone,
+        whatsapp: whatsapp || updated.phone,
         city: payload.city,
         state: payload.state,
         short_description: payload.short_description,

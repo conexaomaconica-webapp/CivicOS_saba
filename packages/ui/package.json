@@ -13,6 +13,7 @@
       "require": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./vehicle-plate-proposal": "./src/vehicle-plate-proposal.tsx",
     "./tokens.css": "./src/tokens/tokens.css",
     "./tailwind-preset": {
       "types": "./dist/tailwind-preset.d.ts",

@@ -1,5 +1,6 @@
 'use client';
 
+import { requestsVehiclePlate, VehiclePlateProposal } from '@saas/ui/vehicle-plate-proposal';
 import Link from 'next/link';
 import React, { useState } from 'react';
 import { Briefcase, CheckCircle2, ZoomIn } from 'lucide-react';
@@ -46,7 +47,9 @@ export function BusinessServices({
                     {service.name}
                   </h3>
                   {service.priceInfo && (service.actionUrl ? (
-                    <Link href={service.actionUrl} className="rounded-md bg-[#4B161B] px-2 py-1 text-xs font-semibold text-white hover:underline">{service.priceInfo}</Link>
+                    requestsVehiclePlate(service.actionUrl) ? (
+                      <VehiclePlateProposal url={service.actionUrl} label={service.priceInfo} className="rounded-md bg-[#4B161B] px-2 py-1 text-xs font-semibold text-white" />
+                    ) : <Link href={service.actionUrl} className="rounded-md bg-[#4B161B] px-2 py-1 text-xs font-semibold text-white hover:underline">{service.priceInfo}</Link>
                   ) : (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[#4B161B]/5 text-[#4B161B] border border-[#4B161B]/15 shrink-0">
                       {service.priceInfo}

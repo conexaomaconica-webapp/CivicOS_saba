@@ -1,5 +1,6 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { requestsVehiclePlate, VehiclePlateProposal } from '@saas/ui/vehicle-plate-proposal';
 import { Button } from '@saas/ui';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import 'leaflet/dist/leaflet.css';
@@ -5400,7 +5401,9 @@ function BusinessDetailModal({
                             <div className="service-header-row">
                               <h4 className="service-card-title">{serviceTitle}</h4>
                               {priceLabel && (svc.action_url ? (
-                                <a className="service-card-price" href={new URL(svc.action_url, 'https://www.conexaomaconica.com.br').href} target="_blank" rel="noopener noreferrer">{priceLabel}</a>
+                                requestsVehiclePlate(svc.action_url) ? (
+                                  <VehiclePlateProposal url={svc.action_url} label={priceLabel} className="service-card-price" />
+                                ) : <a className="service-card-price" href={new URL(svc.action_url, 'https://www.conexaomaconica.com.br').href} target="_blank" rel="noopener noreferrer">{priceLabel}</a>
                               ) : <span
                                 className="service-card-price"
                                 style={

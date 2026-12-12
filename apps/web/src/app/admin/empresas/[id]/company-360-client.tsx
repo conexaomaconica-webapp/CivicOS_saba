@@ -1,5 +1,6 @@
 'use client';
 
+import { proposalWhatsAppUrl, requestsVehiclePlate, setVehiclePlateOption } from '@saas/ui/vehicle-plate-proposal';
 import { HeroImageCountControl } from '@/components/admin/HeroImageCountControl';
 import React, { useEffect, useState, useRef } from 'react';
 import { CertificationLogo } from '@/components/public/business/shared/CertificationBadges';
@@ -1005,6 +1006,7 @@ export default function Company360Client({ initialData }: Props) {
   const [serviceName, setServiceName] = useState('');
   const [serviceDesc, setServiceDesc] = useState('');
   const [serviceUrl, setServiceUrl] = useState('');
+  const [requestPlate, setRequestPlate] = useState(false);
   const [servicePrice, setServicePrice] = useState('');
   const [serviceImageUrl, setServiceImageUrl] = useState('');
   const [uploadingServiceImage, setUploadingServiceImage] = useState(false);
@@ -1347,7 +1349,7 @@ export default function Company360Client({ initialData }: Props) {
         service_id: editingServiceId,
         name: serviceName,
         description: serviceDesc,
-        action_url: servicePrice.trim() ? serviceUrl.trim() : '',
+        action_url: servicePrice.trim() ? setVehiclePlateOption(serviceUrl.trim(), requestPlate) : '',
         price_info: servicePrice,
         image_url: serviceImageUrl || null,
       });
@@ -4413,6 +4415,7 @@ export default function Company360Client({ initialData }: Props) {
                   setServiceName('');
                   setServiceDesc('');
                   setServiceUrl('');
+                  setRequestPlate(false);
                   setServicePrice('');
                   setServiceImageUrl('');
                   setShowServiceModal(true);
@@ -4516,7 +4519,8 @@ export default function Company360Client({ initialData }: Props) {
                             setEditingServiceId(svc.id);
                             setServiceName(svc.name);
                             setServiceDesc(svc.description || '');
-                            setServiceUrl(svc.action_url || '');
+                            setRequestPlate(requestsVehiclePlate(svc.action_url || ''));
+                            setServiceUrl(setVehiclePlateOption(svc.action_url || '', false));
                             setServicePrice(svc.price_info || '');
                             setServiceImageUrl(svc.image_url || '');
                             setShowServiceModal(true);
@@ -5918,7 +5922,7 @@ export default function Company360Client({ initialData }: Props) {
                   <span className="text-[10px] text-stone-500 font-medium">Atalhos rápidos:</span>
                   <button
                     type="button"
-                    onClick={() => { setServicePrice(''); setServiceUrl(''); }}
+                    onClick={() => { setServicePrice(''); setServiceUrl(''); setRequestPlate(false); }}
                     className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-all cursor-pointer ${
                       !servicePrice ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300'
                     }`}
@@ -5947,6 +5951,12 @@ export default function Company360Client({ initialData }: Props) {
                   <label className="mt-3 block font-semibold">
                     Link do atalho (opcional)
                     <input type="text" value={serviceUrl} onChange={(e) => setServiceUrl(e.target.value)} placeholder="/guia/empresa ou https://exemplo.com/proposta" className="mt-1 w-full rounded-lg border border-stone-300 p-2 font-normal" />
+                  </label>
+                )}
+                {servicePrice.trim() && proposalWhatsAppUrl(serviceUrl) && (
+                  <label className="mt-3 flex items-center gap-2 font-semibold">
+                    <input type="checkbox" checked={requestPlate} onChange={event => setRequestPlate(event.target.checked)} />
+                    Solicitar placa do veículo antes de abrir o WhatsApp
                   </label>
                 )}
               </div>

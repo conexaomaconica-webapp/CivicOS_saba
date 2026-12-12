@@ -13,6 +13,7 @@
     "baseUrl": ".",
     "paths": {
       "@saas/core": ["../../packages/core/src"],
+      "@saas/ui/vehicle-plate-proposal": ["../../packages/ui/src/vehicle-plate-proposal.tsx"],
       "@saas/ui": ["../../packages/ui/src"]
     }
   },

@@ -175,8 +175,17 @@ export function formatCpfCnpj(value: string): string {
   return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
 }
 
+export function tollFreeNationalDigits(value: string): string | null {
+  const digits = value.replace(/\D/g, '');
+  const match = /^(?:0|550?)800(\d{7})$/.exec(digits);
+  return match ? '0800' + match[1] : null;
+}
+
 export function formatPhone(value: string): string {
-  let digits = value.replace(/\D/g, '');
+  let digits = tollFreeNationalDigits(value) ?? value.replace(/\D/g, '');
+  if (digits.startsWith('0800')) {
+    return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7)].filter(Boolean).join(' ');
+  }
   if (digits.startsWith('55') && digits.length > 11) {
     digits = digits.slice(2);
   }
@@ -191,7 +200,10 @@ export function formatPhone(value: string): string {
  * Brazilian phone (WhatsApp): optional +55, DDD + 8/9 digits → 10 or 11 digits.
  */
 export function validatePhone(phone: string): string | null {
-  const digits = phone.replace(/\D/g, '').replace(/^55/, '');
+  if (tollFreeNationalDigits(phone)) return null;
+  const raw = phone.replace(/\D/g, '');
+  if (raw.startsWith('0800') || (raw.length > 11 && /^550?800/.test(raw))) return 'Informe os 11 dígitos do 0800.';
+  const digits = raw.length > 11 ? raw.replace(/^55/, '') : raw;
   if (!digits) {
     return 'Informe o telefone de contato.';
   }

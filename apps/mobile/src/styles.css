@@ -1889,6 +1889,19 @@ button, input { font: inherit; }
   font-weight: 800;
   color: #4b161b;
 }
+.vehicle-proposal-dialog {
+  width: min(90vw, 22rem);
+  margin: auto;
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 1rem;
+}
+
+.vehicle-proposal-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.vehicle-proposal-dialog input { display: block; width: 100%; margin: .5rem 0 1rem; padding: .6rem; }
+.vehicle-proposal-dialog form > div { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+.vehicle-proposal-dialog button:disabled { opacity: .5; }
+
 .service-card-price {
   font-size: .84rem;
   font-weight: 850;
