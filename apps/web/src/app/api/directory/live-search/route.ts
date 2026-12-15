@@ -37,6 +37,7 @@ export async function GET(request: Request) {
       p_sort: 'relevance',
       p_page: 1,
       p_page_size: limit,
+      p_origin: 'live_search',
     });
     if (error) throw error;
 

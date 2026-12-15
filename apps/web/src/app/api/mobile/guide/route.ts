@@ -208,6 +208,15 @@ export async function GET(request: Request) {
       );
     }
     const payload = (homeData && typeof homeData === 'object' ? homeData : {}) as Record<string, unknown>;
+    const clientPlatformRaw = (request.headers.get('x-client-platform') || request.headers.get('user-agent') || '').toLowerCase();
+    const detectedPlatform = /ios|iphone|ipad/.test(clientPlatformRaw)
+      ? 'ios'
+      : /android/.test(clientPlatformRaw)
+        ? 'android'
+        : 'web_mobile';
+    const cycleParam = params.get('cycle')?.trim() || null;
+    const validCycle = cycleParam && /^[0-9a-f-]{36}$/i.test(cycleParam) ? cycleParam : null;
+
     const searchRpcParams: Record<string, unknown> = {
       p_host: host,
       p_query: query,
@@ -218,6 +227,9 @@ export async function GET(request: Request) {
       p_sort: 'relevance',
       p_page: slugsFilter && slugsFilter.length > 0 ? 1 : page,
       p_page_size: slugsFilter && slugsFilter.length > 0 ? Math.max(slugsFilter.length, 50) : pageSize,
+      p_rotation_cycle_id: validCycle,
+      p_origin: 'home',
+      p_platform: detectedPlatform,
     };
     if (slugsFilter && slugsFilter.length > 0) {
       searchRpcParams.p_slugs = slugsFilter;

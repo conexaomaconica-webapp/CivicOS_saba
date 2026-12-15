@@ -77,6 +77,10 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   const params = rawParams || {};
   const headerList = await headers();
   const host = headerList.get('host') || 'localhost:3000';
+  const userAgent = headerList.get('user-agent') || '';
+  const platform = /android|iphone|ipad|ipod|mobile/i.test(userAgent) ? 'web_mobile' : 'web_desktop';
+  const rawCycle = (params as Record<string, unknown>).cycle;
+  const rotationCycleId = typeof rawCycle === 'string' && /^[0-9a-f-]{36}$/i.test(rawCycle) ? rawCycle : null;
 
   const q = params.q || '';
   const stateParam = params.state || '';
@@ -172,6 +176,9 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
     p_sort: sort,
     p_page: page,
     p_page_size: pageSize,
+    p_rotation_cycle_id: rotationCycleId,
+    p_origin: 'directory',
+    p_platform: platform,
   });
 
   if (!err056 && res056) {
@@ -368,6 +375,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
             categories={categories}
             activeCategoryName={activeCategory?.name}
             queryParam={q}
+            rotationCycleId={searchData.rotation_cycle_id ?? rotationCycleId}
           />
         </main>
 

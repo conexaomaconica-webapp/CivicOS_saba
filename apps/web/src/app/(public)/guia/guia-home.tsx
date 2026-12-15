@@ -94,9 +94,13 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   const benefits = params.benefits === 'true';
   const sort = params.sort || 'relevance';
   const page = parseInt(params.page || '1', 10) || 1;
+  const rawCycle = (params as Record<string, unknown>).cycle;
+  const rotationCycleId = typeof rawCycle === 'string' && /^[0-9a-f-]{36}$/i.test(rawCycle) ? rawCycle : null;
 
   const headersList = await headers();
   const host = headersList.get('host') ?? 'localhost:3000';
+  const userAgent = headersList.get('user-agent') || '';
+  const platform = /android|iphone|ipad|ipod|mobile/i.test(userAgent) ? 'web_mobile' : 'web_desktop';
   const supabase = await createServerSideClient();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -140,6 +144,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       p_sort: sort,
       p_page: page,
       p_page_size: configuredPageSize,
+      p_rotation_cycle_id: rotationCycleId,
+      p_origin: 'home',
+      p_platform: platform,
     }),
 
     // Opções reais dos filtros da seção "Guia de Lojas" (a lista de lojas só carrega depois de filtrar).
@@ -802,6 +809,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         verifiedOnly={verified}
         hasBenefitsOnly={benefits}
         sortBy={sort}
+        rotationCycleId={searchData.rotation_cycle_id ?? rotationCycleId}
       />
     ),
     map: <DirectoryMapExplore businesses={mapBusinesses} selectedCity={city} />,

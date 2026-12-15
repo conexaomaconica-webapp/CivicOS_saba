@@ -32,6 +32,7 @@ import {
   Handshake,
   AlertTriangle,
   Mail,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { getApprovalDirectoryListAction } from '@/lib/admin/admin-approval-service';
 
@@ -165,6 +166,12 @@ export const adminNavSections: NavSection[] = [
         label: 'Configurações do Guia',
         path: '/admin/guia/geral',
         icon: BookOpen,
+      },
+      {
+        id: 'visibilidade',
+        label: 'Visibilidade e Impulsionamento',
+        path: '/admin/visibilidade',
+        icon: SlidersHorizontal,
       },
       {
         id: 'reconhecimentos',

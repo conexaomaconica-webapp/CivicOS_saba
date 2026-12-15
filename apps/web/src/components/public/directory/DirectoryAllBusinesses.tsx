@@ -58,6 +58,7 @@ type DirectoryAllBusinessesProps = {
   verifiedOnly: boolean;
   hasBenefitsOnly: boolean;
   sortBy: string;
+  rotationCycleId?: string | null;
 };
 
 function getPaginationRange(current: number, total: number): (number | string)[] {
@@ -103,6 +104,7 @@ export function DirectoryAllBusinesses({
   verifiedOnly,
   hasBenefitsOnly,
   sortBy,
+  rotationCycleId,
 }: DirectoryAllBusinessesProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -121,6 +123,12 @@ export function DirectoryAllBusinesses({
         params.set(key, String(val));
       }
     });
+
+    if (rotationCycleId && newParams.page !== undefined) {
+      params.set('cycle', rotationCycleId);
+    } else if (newParams.page === 1 || newParams.q !== undefined || newParams.sort !== undefined) {
+      params.delete('cycle');
+    }
 
     const queryString = params.toString();
     const targetUrl = queryString ? `${pathname}?${queryString}#todas` : `${pathname}#todas`;

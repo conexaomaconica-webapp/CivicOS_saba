@@ -26,6 +26,7 @@ type BusinessDirectoryClientProps = {
   categories: { id: string; slug: string; name: string }[];
   activeCategoryName?: string;
   queryParam: string;
+  rotationCycleId?: string | null;
 };
 
 const GEO_MAX_AGE_SECONDS = 60 * 60; // 1 hora
@@ -85,6 +86,7 @@ export function BusinessDirectoryClient({
   categories,
   activeCategoryName,
   queryParam,
+  rotationCycleId,
 }: BusinessDirectoryClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -163,8 +165,13 @@ export function BusinessDirectoryClient({
     if (updatedView && updatedView !== 'grid') params.set('view', updatedView);
     else params.delete('view');
 
-    if (updatedPage > 1) params.set('page', String(updatedPage));
-    else params.delete('page');
+    if (updatedPage > 1) {
+      params.set('page', String(updatedPage));
+      if (rotationCycleId) params.set('cycle', rotationCycleId);
+    } else {
+      params.delete('page');
+      params.delete('cycle');
+    }
 
     if (updatedSize !== 12) params.set('page_size', String(updatedSize));
     else params.delete('page_size');
