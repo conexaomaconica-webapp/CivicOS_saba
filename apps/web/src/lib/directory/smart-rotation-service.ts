@@ -9,6 +9,7 @@ import {
   DEFAULT_SMART_ROTATION_SETTINGS,
   computeRotationDistribution,
   validateRotationSettings,
+  type PlanMultipliers,
   type RotationCandidateInput,
   type RotationScoredItem,
   type SmartRotationSettings,
@@ -51,20 +52,116 @@ export interface ActionResponse<T = unknown> {
   error?: string;
 }
 
-function getServiceSupabase() {
+interface ProfileRow {
+  id: string;
+  role: string | null;
+  status: string | null;
+  deleted_at: string | null;
+}
+
+interface TenantMemberRow {
+  role: string;
+  approved_at: string | null;
+}
+
+interface RotationSettingsRow {
+  tenant_id: string;
+  rotation_enabled: boolean;
+  smart_boost_enabled: boolean;
+  renewal_interval_hours: number;
+  impressions_window_days: number;
+  prioritize_new_businesses: boolean;
+  new_business_priority_days: number;
+  prioritize_low_exposure: boolean;
+  consider_plan_priority: boolean;
+  diversify_segments: boolean;
+  avoid_consecutive_first_page: boolean;
+  apply_on_home: boolean;
+  apply_on_directory_without_search: boolean;
+  apply_on_web: boolean;
+  apply_on_android: boolean;
+  apply_on_ios: boolean;
+  weight_impressions_deficit: number;
+  weight_time_without_exposure: number;
+  weight_plan_priority: number;
+  weight_new_business: number;
+  weight_controlled_random: number;
+  plan_multipliers: PlanMultipliers | null;
+  first_page_size: number;
+  timezone: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+interface AuditLogRow {
+  id: string;
+  created_at: string;
+  action_type: string;
+  metadata: { actor_email?: string; summary?: string } | null;
+}
+
+interface BusinessPreviewRow {
+  id: string;
+  name: string;
+  plan_tier: string | null;
+  published_at: string | null;
+  created_at: string;
+  business_categories: Array<{ categories: { slug: string } | null }> | null;
+}
+
+interface RotationHistoryRow {
+  business_id: string;
+  first_page_appearances: number | null;
+  last_first_page_cycle_number: number | null;
+}
+
+interface AnalyticsImpressionRow {
+  business_id: string | null;
+  metadata: { origin?: string } | null;
+}
+
+interface QueryResult<T> {
+  data: T | null;
+  error: { message: string } | null;
+  count?: number | null;
+}
+
+interface QueryBuilder<Row> extends PromiseLike<QueryResult<Row[]>> {
+  select: (columns: string, opts?: { count?: 'exact'; head?: boolean }) => QueryBuilder<Row>;
+  insert: (values: Record<string, unknown>) => PromiseLike<QueryResult<Row[]>>;
+  upsert: (values: Record<string, unknown>, opts?: { onConflict?: string }) => PromiseLike<QueryResult<Row[]>>;
+  update: (values: Record<string, unknown>) => QueryBuilder<Row>;
+  eq: (col: string, val: string | boolean) => QueryBuilder<Row>;
+  in: (col: string, vals: string[]) => QueryBuilder<Row>;
+  gte: (col: string, val: string) => QueryBuilder<Row>;
+  not: (col: string, op: string, val: null) => QueryBuilder<Row>;
+  order: (col: string, opts: { ascending: boolean }) => QueryBuilder<Row>;
+  limit: (n: number) => QueryBuilder<Row>;
+  maybeSingle: () => PromiseLike<QueryResult<Row>>;
+}
+
+interface TypedServiceClient {
+  from: <Row = Record<string, unknown>>(table: string) => QueryBuilder<Row>;
+  rpc: <T = string | null>(fn: string, params: Record<string, unknown>) => PromiseLike<QueryResult<T>>;
+}
+
+function getServiceSupabase(): TypedServiceClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54321';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || 'sb_secret_key';
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  }) as unknown as TypedServiceClient;
 }
 
-async function assertAdminContext(): Promise<{
-  ok: true;
-  userId: string;
-  userEmail: string;
-  tenantId: string;
-} | { ok: false; error: string }> {
+async function assertAdminContext(): Promise<
+  | {
+      ok: true;
+      userId: string;
+      userEmail: string;
+      tenantId: string;
+    }
+  | { ok: false; error: string }
+> {
   const supabase = await createServerSideClient();
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError || !authData.user) {
@@ -72,11 +169,10 @@ async function assertAdminContext(): Promise<{
   }
 
   const user = authData.user;
-  const adminDb = getServiceSupabase() as any;
+  const adminDb = getServiceSupabase();
 
-  // Verifica perfil / role administrativo
   const { data: profile } = await adminDb
-    .from('profiles')
+    .from<ProfileRow>('profiles')
     .select('id, role, status, deleted_at')
     .eq('id', user.id)
     .maybeSingle();
@@ -93,14 +189,16 @@ async function assertAdminContext(): Promise<{
 
   if (!hasProfileAdmin) {
     const { data: member } = await adminDb
-      .from('tenant_members')
+      .from<TenantMemberRow>('tenant_members')
       .select('role, approved_at')
       .eq('tenant_id', tenantId)
       .eq('user_id', user.id)
       .not('approved_at', 'is', null)
       .maybeSingle();
 
-    const allowedMember = member && ['admin', 'tenant_admin', 'owner', 'socio_admin'].includes(member.role);
+    const allowedMember = Boolean(
+      member && ['admin', 'tenant_admin', 'owner', 'socio_admin'].includes(member.role),
+    );
     if (!allowedMember) {
       return { ok: false, error: 'Permissão insuficiente para gerenciar visibilidade e impulsionamento.' };
     }
@@ -114,7 +212,7 @@ async function assertAdminContext(): Promise<{
   };
 }
 
-function mapRowToSettings(row: Record<string, unknown> | null | undefined): SmartRotationSettings {
+function mapRowToSettings(row: RotationSettingsRow | null | undefined): SmartRotationSettings {
   if (!row) return { ...DEFAULT_SMART_ROTATION_SETTINGS };
   return validateRotationSettings({
     rotation_enabled: Boolean(row.rotation_enabled),
@@ -139,7 +237,7 @@ function mapRowToSettings(row: Record<string, unknown> | null | undefined): Smar
       new_business: Number(row.weight_new_business ?? 15),
       controlled_random: Number(row.weight_controlled_random ?? 10),
     },
-    plan_multipliers: (row.plan_multipliers as SmartRotationSettings['plan_multipliers']) || DEFAULT_SMART_ROTATION_SETTINGS.plan_multipliers,
+    plan_multipliers: row.plan_multipliers || DEFAULT_SMART_ROTATION_SETTINGS.plan_multipliers,
     first_page_size: Number(row.first_page_size ?? 12),
     timezone: String(row.timezone || 'America/Sao_Paulo'),
   }).normalized;
@@ -161,39 +259,38 @@ export async function getAdminSmartRotationOverviewAction(): Promise<ActionRespo
     const auth = await assertAdminContext();
     if (!auth.ok) return { success: false, error: auth.error };
 
-    const adminDb = getServiceSupabase() as any;
+    const adminDb = getServiceSupabase();
 
-    const [{ data: settingsRow }, { data: cyclesRows }, { count: eligibleCount }, { data: auditRows }] =
-      await Promise.all([
-        adminDb
-          .from('business_rotation_settings')
-          .select('*')
-          .eq('tenant_id', auth.tenantId)
-          .maybeSingle(),
-        adminDb
-          .from('business_rotation_cycles')
-          .select('id, context_key, cycle_number, mode, eligible_count, first_page_size, status, starts_at, expires_at, generated_by')
-          .eq('tenant_id', auth.tenantId)
-          .eq('context_key', 'all')
-          .order('cycle_number', { ascending: false })
-          .limit(5),
-        adminDb
-          .from('businesses')
-          .select('id', { count: 'exact', head: true })
-          .eq('tenant_id', auth.tenantId)
-          .eq('is_active', true)
-          .eq('publication_status', 'published'),
-        adminDb
-          .from('admin_audit_logs')
-          .select('id, created_at, action_type, before_state, after_state, metadata')
-          .eq('tenant_id', auth.tenantId)
-          .in('action_type', ['ROTATION_SETTINGS_UPDATED', 'ROTATION_SETTINGS_RESET', 'ROTATION_CYCLE_FORCED'])
-          .order('created_at', { ascending: false })
-          .limit(15),
-      ]);
+    const [settingsRes, cyclesRes, eligibleRes, auditRes] = await Promise.all([
+      adminDb
+        .from<RotationSettingsRow>('business_rotation_settings')
+        .select('*')
+        .eq('tenant_id', auth.tenantId)
+        .maybeSingle(),
+      adminDb
+        .from<SmartRotationCycleSummary>('business_rotation_cycles')
+        .select('id, context_key, cycle_number, mode, eligible_count, first_page_size, status, starts_at, expires_at, generated_by')
+        .eq('tenant_id', auth.tenantId)
+        .eq('context_key', 'all')
+        .order('cycle_number', { ascending: false })
+        .limit(5),
+      adminDb
+        .from<{ id: string }>('businesses')
+        .select('id', { count: 'exact', head: true })
+        .eq('tenant_id', auth.tenantId)
+        .eq('is_active', true)
+        .eq('publication_status', 'published'),
+      adminDb
+        .from<AuditLogRow>('admin_audit_logs')
+        .select('id, created_at, action_type, before_state, after_state, metadata')
+        .eq('tenant_id', auth.tenantId)
+        .in('action_type', ['ROTATION_SETTINGS_UPDATED', 'ROTATION_SETTINGS_RESET', 'ROTATION_CYCLE_FORCED'])
+        .order('created_at', { ascending: false })
+        .limit(15),
+    ]);
 
-    const settings = mapRowToSettings(settingsRow);
-    const cycles = (Array.isArray(cyclesRows) ? cyclesRows : []) as SmartRotationCycleSummary[];
+    const settings = mapRowToSettings(settingsRes.data);
+    const cycles = Array.isArray(cyclesRes.data) ? cyclesRes.data : [];
     const activeCycle = cycles.find((c) => c.status === 'active') ?? null;
     const lastCycle = cycles[0] ?? null;
     const nextCycleEstimateAt =
@@ -203,7 +300,7 @@ export async function getAdminSmartRotationOverviewAction(): Promise<ActionRespo
           ? new Date(Date.now() + settings.renewal_interval_hours * 3_600_000).toISOString()
           : null;
 
-    const auditHistory: SmartRotationAuditEntry[] = (Array.isArray(auditRows) ? auditRows : []).map((row: any) => ({
+    const auditHistory: SmartRotationAuditEntry[] = (Array.isArray(auditRes.data) ? auditRes.data : []).map((row) => ({
       id: String(row.id),
       created_at: String(row.created_at),
       action_type: String(row.action_type),
@@ -216,7 +313,7 @@ export async function getAdminSmartRotationOverviewAction(): Promise<ActionRespo
       data: {
         tenantId: auth.tenantId,
         settings,
-        eligibleBusinessesCount: Number(eligibleCount || 0),
+        eligibleBusinessesCount: Number(eligibleRes.count || 0),
         activeCycle,
         lastCycle,
         nextCycleEstimateAt,
@@ -238,7 +335,6 @@ export async function saveSmartRotationSettingsAction(
     const auth = await assertAdminContext();
     if (!auth.ok) return { success: false, error: auth.error };
 
-    // Se rotatividade for desligada, desliga impulsionamento na mesma operação
     const sanitizedInput: Partial<SmartRotationSettings> = {
       ...input,
       smart_boost_enabled: input.rotation_enabled ? Boolean(input.smart_boost_enabled) : false,
@@ -250,10 +346,10 @@ export async function saveSmartRotationSettingsAction(
     }
 
     const s = validation.normalized;
-    const adminDb = getServiceSupabase() as any;
+    const adminDb = getServiceSupabase();
 
     const { data: beforeRow } = await adminDb
-      .from('business_rotation_settings')
+      .from<RotationSettingsRow>('business_rotation_settings')
       .select('*')
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
@@ -288,23 +384,22 @@ export async function saveSmartRotationSettingsAction(
     };
 
     const { error: upsertErr } = await adminDb
-      .from('business_rotation_settings')
+      .from<RotationSettingsRow>('business_rotation_settings')
       .upsert(payload, { onConflict: 'tenant_id' });
 
     if (upsertErr) {
       return { success: false, error: upsertErr.message };
     }
 
-    // Se desativou a rotatividade, invalida ciclos ativos para impedir uso em novas navegações
     if (!s.rotation_enabled) {
       await adminDb
-        .from('business_rotation_cycles')
+        .from<SmartRotationCycleSummary>('business_rotation_cycles')
         .update({ status: 'invalidated' })
         .eq('tenant_id', auth.tenantId)
         .in('status', ['active', 'superseded']);
     }
 
-    await adminDb.from('admin_audit_logs').insert({
+    const { error: auditErr } = await adminDb.from('admin_audit_logs').insert({
       tenant_id: auth.tenantId,
       admin_id: auth.userId,
       action_type: 'ROTATION_SETTINGS_UPDATED',
@@ -317,6 +412,9 @@ export async function saveSmartRotationSettingsAction(
         summary: `Rotatividade: ${s.rotation_enabled ? 'Ativa' : 'Inativa'} | Impulsionamento: ${s.smart_boost_enabled ? 'Ativo' : 'Inativo'} | Ciclo: ${s.renewal_interval_hours}h`,
       },
     });
+    if (auditErr) {
+      return { success: false, error: auditErr.message };
+    }
 
     revalidatePublicDirectoryPaths();
     return { success: true, data: s };
@@ -329,8 +427,7 @@ export async function saveSmartRotationSettingsAction(
 }
 
 export async function resetSmartRotationSettingsAction(): Promise<ActionResponse<SmartRotationSettings>> {
-  const result = await saveSmartRotationSettingsAction(DEFAULT_SMART_ROTATION_SETTINGS);
-  return result;
+  return saveSmartRotationSettingsAction(DEFAULT_SMART_ROTATION_SETTINGS);
 }
 
 export async function previewSmartRotationDistributionAction(
@@ -343,30 +440,29 @@ export async function previewSmartRotationDistributionAction(
     const validation = validateRotationSettings({
       ...DEFAULT_SMART_ROTATION_SETTINGS,
       ...overrideSettings,
-      // Na prévia, simulamos rotatividade ativa com os parâmetros informados sem gravar nada
       rotation_enabled: true,
       smart_boost_enabled: Boolean(overrideSettings?.smart_boost_enabled),
     });
 
     const settings = validation.normalized;
-    const adminDb = getServiceSupabase() as any;
+    const adminDb = getServiceSupabase();
     const windowStart = new Date(Date.now() - settings.impressions_window_days * 86_400_000).toISOString();
 
-    const [{ data: businesses }, { data: historyRows }, { data: impressionRows }] = await Promise.all([
+    const [businessesRes, historyRes, impressionRes] = await Promise.all([
       adminDb
-        .from('businesses')
+        .from<BusinessPreviewRow>('businesses')
         .select('id, name, plan_tier, published_at, created_at, business_categories(categories(slug))')
         .eq('tenant_id', auth.tenantId)
         .eq('is_active', true)
         .eq('publication_status', 'published')
         .limit(500),
       adminDb
-        .from('business_rotation_history')
+        .from<RotationHistoryRow>('business_rotation_history')
         .select('business_id, first_page_appearances, last_first_page_cycle_number')
         .eq('tenant_id', auth.tenantId)
         .eq('context_key', 'all'),
       adminDb
-        .from('analytics_events')
+        .from<AnalyticsImpressionRow>('analytics_events')
         .select('business_id, metadata')
         .eq('tenant_id', auth.tenantId)
         .eq('event_name', 'search_impression')
@@ -375,7 +471,7 @@ export async function previewSmartRotationDistributionAction(
     ]);
 
     const historyMap = new Map<string, { fp: number; lastCycle: number | null }>();
-    for (const h of Array.isArray(historyRows) ? historyRows : []) {
+    for (const h of Array.isArray(historyRes.data) ? historyRes.data : []) {
       historyMap.set(String(h.business_id), {
         fp: Number(h.first_page_appearances || 0),
         lastCycle: h.last_first_page_cycle_number != null ? Number(h.last_first_page_cycle_number) : null,
@@ -383,14 +479,14 @@ export async function previewSmartRotationDistributionAction(
     }
 
     const impMap = new Map<string, number>();
-    for (const ev of Array.isArray(impressionRows) ? impressionRows : []) {
+    for (const ev of Array.isArray(impressionRes.data) ? impressionRes.data : []) {
       if (!ev.business_id) continue;
       const weight = ev.metadata?.origin === 'home' ? 1.5 : 1.0;
       impMap.set(String(ev.business_id), (impMap.get(String(ev.business_id)) ?? 0) + weight);
     }
 
-    const candidates: RotationCandidateInput[] = (Array.isArray(businesses) ? businesses : []).map((b: any) => {
-      const catSlug = Array.isArray(b.business_categories) && b.business_categories[0]?.categories?.slug
+    const candidates: RotationCandidateInput[] = (Array.isArray(businessesRes.data) ? businessesRes.data : []).map((b) => {
+      const catSlug = b.business_categories?.[0]?.categories?.slug
         ? String(b.business_categories[0].categories.slug)
         : null;
       const hist = historyMap.get(String(b.id));
@@ -434,10 +530,10 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
     const auth = await assertAdminContext();
     if (!auth.ok) return { success: false, error: auth.error };
 
-    const adminDb = getServiceSupabase() as any;
+    const adminDb = getServiceSupabase();
 
     const { data: settingsRow } = await adminDb
-      .from('business_rotation_settings')
+      .from<RotationSettingsRow>('business_rotation_settings')
       .select('rotation_enabled')
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
@@ -449,7 +545,7 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
       };
     }
 
-    const { data: cycleId, error: rpcErr } = await adminDb.rpc('ensure_business_rotation_cycle', {
+    const { data: cycleId, error: rpcErr } = await adminDb.rpc<string | null>('ensure_business_rotation_cycle', {
       p_tenant_id: auth.tenantId,
       p_state: null,
       p_city: null,
@@ -461,7 +557,7 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
       return { success: false, error: rpcErr?.message || 'Não foi possível gerar o ciclo de distribuição.' };
     }
 
-    await adminDb.from('admin_audit_logs').insert({
+    const { error: auditErr } = await adminDb.from('admin_audit_logs').insert({
       tenant_id: auth.tenantId,
       admin_id: auth.userId,
       action_type: 'ROTATION_CYCLE_FORCED',
@@ -472,6 +568,9 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
         summary: `Nova distribuição gerada manualmente (ciclo ${String(cycleId).slice(0, 8)}).`,
       },
     });
+    if (auditErr) {
+      return { success: false, error: auditErr.message };
+    }
 
     revalidatePublicDirectoryPaths();
     return { success: true, data: { cycleId: String(cycleId) } };
@@ -482,4 +581,3 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
     };
   }
 }
-

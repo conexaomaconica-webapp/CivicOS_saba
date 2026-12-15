@@ -3,6 +3,18 @@ import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
 
+interface SearchRpcItem {
+  id: string;
+  name: string;
+  is_pedra_fundamental?: boolean;
+}
+
+interface SearchRpcResult {
+  total: number;
+  rotation_cycle_id?: string | null;
+  items: SearchRpcItem[];
+}
+
 const REPO_ROOT = resolve(__dirname, '../../../../../..');
 const MIGRATION_276_PATH = resolve(REPO_ROOT, 'supabase/migrations/276_business_smart_rotation.sql');
 const ROLLBACK_276_PATH = resolve(REPO_ROOT, 'supabase/rollbacks/impulso/276_business_smart_rotation_rollback.sql');
@@ -227,7 +239,7 @@ async function setupPgliteDb() {
 describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
   it('preserva ordenação original com rotatividade desligada e não gera métricas artificiais', async () => {
     const db = await setupPgliteDb();
-    const res = await db.query<{ result: any }>(
+    const res = await db.query<{ result: SearchRpcResult }>(
       `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
     );
 
@@ -235,8 +247,8 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     expect(payload.rotation_cycle_id).toBeNull();
     expect(payload.total).toBe(36);
     expect(payload.items).toHaveLength(12);
-    expect(payload.items[0].name).toBe('Empresa 01');
-    expect(payload.items[11].name).toBe('Empresa 12');
+    expect(payload.items[0]!.name).toBe('Empresa 01');
+    expect(payload.items[11]!.name).toBe('Empresa 12');
 
     // Garante que nenhuma impressão ou visualização artificial foi gravada
     const eventsCount = await db.query<{ cnt: string }>(`SELECT count(*) AS cnt FROM public.analytics_events`);
@@ -256,7 +268,7 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
 
     // Ciclo 1 - Página 1
     const c1p1 = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
       )
     ).rows[0]!.result;
@@ -274,13 +286,13 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
 
     // Usuário pede Página 2 informando p_rotation_cycle_id = cycle1Id -> deve receber itens do ciclo 1 sem duplicar página 1!
     const c1p2 = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 2, p_page_size => 12, p_rotation_cycle_id => '${cycle1Id}') AS result`,
       )
     ).rows[0]!.result;
 
-    const p1Ids = new Set(c1p1.items.map((x: any) => x.id));
-    const p2Ids = new Set(c1p2.items.map((x: any) => x.id));
+    const p1Ids = new Set(c1p1.items.map((x: SearchRpcItem) => x.id));
+    const p2Ids = new Set(c1p2.items.map((x: SearchRpcItem) => x.id));
     expect(c1p2.items).toHaveLength(12);
     for (const id of p2Ids) {
       expect(p1Ids.has(id)).toBe(false);
@@ -289,53 +301,53 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     // Ciclo 3
     await db.query(`SELECT public.ensure_business_rotation_cycle('${TENANT_A}', NULL, 'Salvador', true, 'manual')`);
     const c3p1 = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
       )
     ).rows[0]!.result;
 
     const c2p1 = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12, p_rotation_cycle_id => '${cycle2Id}') AS result`,
       )
     ).rows[0]!.result;
 
     // Cobertura total das 36 empresas em 3 ciclos
     const seenAcross3Cycles = new Set([
-      ...c1p1.items.map((x: any) => x.id),
-      ...c2p1.items.map((x: any) => x.id),
-      ...c3p1.items.map((x: any) => x.id),
+      ...c1p1.items.map((x: SearchRpcItem) => x.id),
+      ...c2p1.items.map((x: SearchRpcItem) => x.id),
+      ...c3p1.items.map((x: SearchRpcItem) => x.id),
     ]);
     expect(seenAcross3Cycles.size).toBe(36);
 
     // Desativa 1 empresa no meio do ciclo ativo -> deve sumir imediatamente da busca pública
-    const targetId = c3p1.items[0].id;
-    const targetName = c3p1.items[0].name;
+    const targetId = c3p1.items[0]!.id;
+    const targetName = c3p1.items[0]!.name;
     await db.exec(`UPDATE public.businesses SET is_active = false WHERE id = '${targetId}'`);
     const afterDeactivate = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
       )
     ).rows[0]!.result;
     expect(afterDeactivate.total).toBe(35);
-    expect(afterDeactivate.items.some((x: any) => x.id === targetId)).toBe(false);
+    expect(afterDeactivate.items.some((x: SearchRpcItem) => x.id === targetId)).toBe(false);
 
     // Busca textual e ordenação alfabética preservam comportamento original
     const searchRes = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_query => 'Empresa 36', p_city => 'Salvador') AS result`,
       )
     ).rows[0]!.result;
     expect(searchRes.rotation_cycle_id).toBeNull();
-    expect(searchRes.items[0].name).toBe('Empresa 36');
+    expect(searchRes.items[0]!.name).toBe('Empresa 36');
 
     const alphaRes = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_sort => 'name') AS result`,
       )
     ).rows[0]!.result;
     expect(alphaRes.rotation_cycle_id).toBeNull();
-    expect(alphaRes.items[0].name).toBe(targetName === 'Empresa 01' ? 'Empresa 02' : 'Empresa 01');
+    expect(alphaRes.items[0]!.name).toBe(targetName === 'Empresa 01' ? 'Empresa 02' : 'Empresa 01');
 
     // EXPLAIN ANALYZE sem erro
     const explain = await db.query(
@@ -348,7 +360,7 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     await db.exec(rollbackSql);
 
     const postRollback = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
       )
     ).rows[0]!.result;
@@ -386,27 +398,27 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     `);
 
     const baseRes = (
-      await dbBase.query<{ result: any }>(
+      await dbBase.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 36) AS result`,
       )
     ).rows[0]!.result;
 
     const mutRes = (
-      await dbMutated.query<{ result: any }>(
+      await dbMutated.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 36) AS result`,
       )
     ).rows[0]!.result;
 
-    expect(mutRes.items.map((i: any) => i.id)).toEqual(baseRes.items.map((i: any) => i.id));
+    expect(mutRes.items.map((i: SearchRpcItem) => i.id)).toEqual(baseRes.items.map((i: SearchRpcItem) => i.id));
 
     // Na busca textual (p_query = 'Empresa'), o benefício Pedra Fundamental é preservado!
     const searchRes = (
-      await dbMutated.query<{ result: any }>(
+      await dbMutated.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_query => 'Empresa', p_city => 'Salvador', p_page => 1, p_page_size => 12) AS result`,
       )
     ).rows[0]!.result;
     expect(searchRes.rotation_cycle_id).toBeNull();
-    expect(searchRes.items.slice(0, 3).every((i: any) => i.is_pedra_fundamental === true)).toBe(true);
+    expect(searchRes.items.slice(0, 3).every((i: SearchRpcItem) => i.is_pedra_fundamental === true)).toBe(true);
 
     await dbBase.close();
     await dbMutated.close();

@@ -8,6 +8,17 @@ import {
   type RotationCandidateInput,
 } from '../smart-rotation-engine';
 
+interface SearchRpcItem {
+  id: string;
+  name: string;
+}
+
+interface SearchRpcResult {
+  total: number;
+  rotation_cycle_id?: string | null;
+  items: SearchRpcItem[];
+}
+
 const REPO_ROOT = resolve(__dirname, '../../../../../..');
 const MIGRATION_276_PATH = resolve(REPO_ROOT, 'supabase/migrations/276_business_smart_rotation.sql');
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -234,7 +245,7 @@ describe('IMPULSO-2.2 — Validações Obrigatórias Complementares', () => {
 
     // 3) Chamada exata com 18 parâmetros (compatível com apps publicados)
     const legacy18 = (
-      await db.query<{ result: any }>(`
+      await db.query<{ result: SearchRpcResult }>(`
         SELECT public.public_businesses_search(
           'localhost:3000', NULL, NULL, NULL, 'Salvador', NULL, NULL,
           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'relevance', 1, 12
@@ -246,22 +257,22 @@ describe('IMPULSO-2.2 — Validações Obrigatórias Complementares', () => {
 
     // 4) Controles individuais por plataforma (Android=false, iOS=false, Web=true)
     const androidOff = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_platform => 'android') AS result`,
       )
     ).rows[0]!.result;
     expect(androidOff.rotation_cycle_id).toBeNull();
-    expect(androidOff.items[0].name).toBe('Empresa 001');
+    expect(androidOff.items[0]!.name).toBe('Empresa 001');
 
     const iosOff = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_platform => 'ios') AS result`,
       )
     ).rows[0]!.result;
     expect(iosOff.rotation_cycle_id).toBeNull();
 
     const webOn = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_platform => 'web_mobile') AS result`,
       )
     ).rows[0]!.result;
@@ -288,22 +299,22 @@ describe('IMPULSO-2.2 — Validações Obrigatórias Complementares', () => {
     `);
 
     const cycle1Res = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 100) AS result`,
       )
     ).rows[0]!.result;
     expect(cycle1Res.items).toHaveLength(100);
-    const c1Ids = new Set(cycle1Res.items.map((x: any) => x.id));
+    const c1Ids = new Set(cycle1Res.items.map((x: SearchRpcItem) => x.id));
 
     // Gera próximo ciclo: empresas que ficaram fora dos 100 primeiros devem entrar na 1ª página
     await db.query(`SELECT public.ensure_business_rotation_cycle('${TENANT_A}', NULL, 'Salvador', true, 'manual')`);
     const cycle2Res = (
-      await db.query<{ result: any }>(
+      await db.query<{ result: SearchRpcResult }>(
         `SELECT public.public_businesses_search('localhost:3000', p_city => 'Salvador', p_page => 1, p_page_size => 100) AS result`,
       )
     ).rows[0]!.result;
     expect(cycle2Res.items).toHaveLength(100);
-    const newlyCoveredInTop100 = cycle2Res.items.filter((x: any) => !c1Ids.has(x.id));
+    const newlyCoveredInTop100 = cycle2Res.items.filter((x: SearchRpcItem) => !c1Ids.has(x.id));
     expect(newlyCoveredInTop100.length).toBeGreaterThanOrEqual(12);
 
     // EXPLAIN ANALYZE com ciclo em cache
