@@ -261,7 +261,7 @@ export function computeRotationDistribution(params: {
     candidates.some((c) => (c.weighted_impressions ?? 0) > 0);
 
   // Redistribuição proporcional de pesos entre critérios ativos
-  let wImp = mode === 'smart_boost' && settings.prioritize_low_exposure && hasReliableImpressions ? settings.weights.impressions_deficit : 0;
+  const wImp = mode === 'smart_boost' && settings.prioritize_low_exposure && hasReliableImpressions ? settings.weights.impressions_deficit : 0;
   let wTime = mode === 'smart_boost' && settings.prioritize_low_exposure ? settings.weights.time_without_exposure : 0;
   const wPlan = mode === 'smart_boost' && settings.consider_plan_priority ? settings.weights.plan_priority : 0;
   const wNew = mode === 'smart_boost' && settings.prioritize_new_businesses ? settings.weights.new_business : 0;
@@ -319,8 +319,8 @@ export function computeRotationDistribution(params: {
     const newNorm = m.newBizScore;
     const randNorm = m.randUnit;
 
-    let consecutivePenalty = 0;
-    let score = 0;
+    let consecutivePenalty: number;
+    let score: number;
 
     if (mode === 'balanced') {
       consecutivePenalty =

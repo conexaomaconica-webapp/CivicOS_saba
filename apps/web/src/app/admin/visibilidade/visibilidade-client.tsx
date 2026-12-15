@@ -202,7 +202,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handlePreview}
+            onClick={() => void handlePreview()}
             disabled={previewLoading}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-stone-800 text-sm font-medium hover:bg-stone-50 disabled:opacity-50"
           >
@@ -222,7 +222,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
 
           <button
             type="button"
-            onClick={handleResetDefaults}
+            onClick={() => void handleResetDefaults()}
             disabled={saving}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-50 disabled:opacity-50"
           >
@@ -232,7 +232,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
 
           <button
             type="button"
-            onClick={handleSave}
+            onClick={() => void handleSave()}
             disabled={saving || !validation.valid}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6A1021] text-white text-sm font-semibold hover:bg-[#520c19] disabled:opacity-50"
           >
@@ -726,7 +726,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
               </button>
               <button
                 type="button"
-                onClick={handleForceGenerate}
+                onClick={() => void handleForceGenerate()}
                 className="px-4 py-2 rounded-xl bg-[#6A1021] text-white text-sm font-semibold"
               >
                 Confirmar geração
