@@ -6,9 +6,13 @@ export const revalidate = 0;
 import { appUrl } from '@/lib/seo/app-url';
 import Link from 'next/link';
 import { cookies, headers } from 'next/headers';
-import { createClient } from '@supabase/supabase-js';
 import { ChevronRight, Search, Sparkles } from 'lucide-react';
-import { createServerSideClient } from '@/lib/supabase/server';
+import {
+  createPublicDirectoryClient,
+  type PublicBusinessActiveLocationItem,
+  type PublicBusinessesSearchResponse,
+  type PublicDirectoryHomeData,
+} from '@/lib/directory/public-directory-types';
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 import { DirectoryHeader } from '@/components/public/directory/DirectoryHeader';
 import { DirectoryFooter } from '@/components/public/directory/DirectoryFooter';
@@ -73,7 +77,7 @@ export async function generateMetadata({ searchParams }: { searchParams?: Promis
 }
 
 export default async function BusinessDirectoryPage({ searchParams }: Props) {
-  const rawParams = searchParams ? await searchParams : {};
+  const rawParams = await searchParams;
   const params = rawParams || {};
   const headerList = await headers();
   const host = headerList.get('host') || 'localhost:3000';
@@ -100,7 +104,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   const page = Number(params.page || 1);
   const pageSize = Number(params.page_size || 12);
 
-  const supabase = await createServerSideClient();
+  const supabase = createPublicDirectoryClient(false);
   const tenantBrand = await resolveTenantBrandContext();
 
   // Localização do visitante (cookie curto definido pelo filtro de distância). Só é usada se a pessoa pediu
@@ -109,9 +113,9 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   const needsLocation = Boolean(maxDist) || sort === 'distance';
 
   // 1. Fetch Tenant Directory Home metadata & categories
-  let homeData: any = null;
+  let homeData: PublicDirectoryHomeData | null = null;
   try {
-    const { data } = await (supabase as any).rpc('public_directory_home_data', {
+    const { data } = await supabase.rpc('public_directory_home_data', {
       p_host: host,
       p_city: city || null,
     });
@@ -124,7 +128,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
 
   if (!availableCities || availableCities.length === 0) {
     try {
-      const { data: activeBiz } = await (supabase as any)
+      const { data: activeBiz } = await supabase
         .from('businesses')
         .select('id, city, business_locations(city)')
         .eq('publication_status', 'published')
@@ -132,12 +136,12 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
 
       if (activeBiz && activeBiz.length > 0) {
         const citySet = new Set<string>();
-        activeBiz.forEach((b: any) => {
+        (activeBiz as PublicBusinessActiveLocationItem[]).forEach((b) => {
           if (b.city && typeof b.city === 'string' && b.city.trim()) {
             citySet.add(b.city.trim());
           }
           const locs = Array.isArray(b.business_locations) ? b.business_locations : [];
-          locs.forEach((l: any) => {
+          locs.forEach((l) => {
             if (l.city && typeof l.city === 'string' && l.city.trim()) {
               citySet.add(l.city.trim());
             }
@@ -145,7 +149,9 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
         });
         availableCities = Array.from(citySet).sort();
       }
-    } catch (_e) { }
+    } catch {
+      // Fallback silencioso para cidades disponíveis
+    }
   }
 
   // Filtro: todas as categorias que têm empresas (as "em destaque" da home eram só uma parte).
@@ -156,8 +162,8 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   const searchQuery = resolveSearchQuery(q);
 
   // 2. Execute Business Search Query RPC with fallback for 055/056 schema compatibility
-  let searchDataRaw: any = null;
-  const { data: res056, error: err056 } = await (supabase as any).rpc('public_businesses_search', {
+  let searchDataRaw: PublicBusinessesSearchResponse | null;
+  const { data: res056, error: err056 } = await supabase.rpc('public_businesses_search', {
     p_host: host,
     p_query: searchQuery || null,
     p_state: stateParam || null,
@@ -184,7 +190,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
   if (!err056 && res056) {
     searchDataRaw = res056;
   } else {
-    const { data: res055 } = await (supabase as any).rpc('public_businesses_search', {
+    const { data: res055 } = await supabase.rpc('public_businesses_search', {
       p_host: host,
       p_query: searchQuery || null,
       p_city: city || null,
@@ -200,7 +206,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
 
   if (!Array.isArray(searchDataRaw?.items)) searchDataRaw = null;
 
-  const searchData = searchDataRaw || {
+  const searchData: PublicBusinessesSearchResponse = searchDataRaw || {
     items: [],
     total: 0,
     page: 1,
@@ -208,22 +214,18 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
     total_pages: 0,
   };
 
-  const businessItems: BusinessCardData[] = (searchData.items as BusinessCardData[]) || [];
+  const businessItems: BusinessCardData[] = searchData.items || [];
 
   // Enriquecimento em lote com o total de visualizações por atualização (event_name = 'view')
   if (businessItems.length > 0) {
     try {
       const bizIds = businessItems.map((b) => b.id).filter(Boolean);
       if (bizIds.length > 0) {
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        const dbReader = supabaseUrl && serviceRoleKey
-          ? createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
-          : supabase;
+        const dbReader = createPublicDirectoryClient(true);
 
         const [countsMap, { data: attrRows }] = await Promise.all([
           resolveCanonicalViewsCountsMap(bizIds, dbReader),
-          (dbReader as any)
+          dbReader
             .from('business_attributes')
             .select('business_id, attribute_key, attribute_value')
             .in('business_id', bizIds)
@@ -233,7 +235,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
         const logoBgMap: Record<string, string> = {};
         if (attrRows && attrRows.length > 0) {
           for (const row of attrRows) {
-            if (row.attribute_value) {
+            if (row.attribute_value && row.business_id) {
               logoBgMap[row.business_id] = row.attribute_value.trim();
             }
           }
@@ -244,7 +246,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
           item.logo_background_color = logoBgMap[item.id] || null;
         });
       }
-    } catch (_viewsErr) {
+    } catch {
       // Degradação graciosa: mantém views_count existente ou undefined
     }
   }
@@ -279,7 +281,7 @@ export default async function BusinessDirectoryPage({ searchParams }: Props) {
     url: appUrl('/guia/empresas'),
     mainEntity: {
       '@type': 'ItemList',
-      itemListElement: businessItems.slice(0, 50).map((b: any, index: number) => ({
+      itemListElement: businessItems.slice(0, 50).map((b, index: number) => ({
         '@type': 'ListItem',
         position: index + 1,
         name: b.name,

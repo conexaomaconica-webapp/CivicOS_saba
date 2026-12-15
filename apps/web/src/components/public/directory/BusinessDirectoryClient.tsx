@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import { createBrowserClient } from '@supabase/ssr';
+import type { PublicResponsibleInfo } from '@/lib/directory/public-directory-types';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { BusinessFilters, type FilterState } from './BusinessFilters';
@@ -11,7 +13,6 @@ import { BusinessListCard } from './BusinessListCard';
 import { BusinessMapView } from './BusinessMapView';
 import { DirectoryPagination } from './DirectoryPagination';
 import { GEO_COOKIE, parseGeoCookie } from '@/lib/directory/business-filters';
-import { createClient } from '@/lib/supabase/client';
 
 type BusinessDirectoryClientProps = {
   initialFilters: FilterState;
@@ -98,7 +99,7 @@ export function BusinessDirectoryClient({
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
   const [locationError, setLocationError] = useState('');
-  const [responsibles, setResponsibles] = useState<Record<string, { name?: string; community_label?: string; organization?: string }>>({});
+  const [responsibles, setResponsibles] = useState<Record<string, PublicResponsibleInfo>>({});
 
   // Modo lista: busca, em uma única chamada, o responsável e a loja das empresas da página (dados já públicos no perfil).
   const listSlugsKey = viewMode === 'list' ? businessItems.map((item) => item.slug).join(',') : '';
@@ -107,7 +108,23 @@ export function BusinessDirectoryClient({
     let active = true;
     void (async () => {
       try {
-        const { data } = await (createClient() as any).rpc('public_business_responsibles', {
+        type PublicResponsiblesDb = {
+          public: {
+            Tables: Record<string, never>;
+            Views: Record<string, never>;
+            Functions: {
+              public_business_responsibles: {
+                Args: { p_host: string; p_slugs: string[] };
+                Returns: Record<string, PublicResponsibleInfo>;
+              };
+            };
+          };
+        };
+        const browserSupabase = createBrowserClient<PublicResponsiblesDb>(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        );
+        const { data } = await browserSupabase.rpc('public_business_responsibles', {
           p_host: window.location.host,
           p_slugs: listSlugsKey.split(','),
         });
@@ -206,7 +223,10 @@ export function BusinessDirectoryClient({
   };
 
   // Link compartilhado com distância (ou recarga da página): o cookie de localização pode não existir neste navegador.
+  const didCheckInitialGeoRef = useRef(false);
   React.useEffect(() => {
+    if (didCheckInitialGeoRef.current) return;
+    didCheckInitialGeoRef.current = true;
     if ((initialFilters.maxDistanceKm || initialSort === 'distance') && !readGeoCookie()) {
       void ensureLocation().then((ok) => {
         if (ok) router.refresh();
@@ -217,8 +237,7 @@ export function BusinessDirectoryClient({
         }
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initialFilters, initialPageSize, initialSort, initialViewMode, router]);
 
   const handleClearAllFilters = () => {
     const emptyFilters: FilterState = {
@@ -245,8 +264,14 @@ export function BusinessDirectoryClient({
       updated.plans = updated.plans.filter((p) => p !== value);
     } else if (key === 'verified') {
       updated.verified = false;
-    } else {
-      (updated as any)[key] = undefined;
+    } else if (key === 'state') {
+      updated.state = undefined;
+    } else if (key === 'city') {
+      updated.city = undefined;
+    } else if (key === 'category') {
+      updated.category = undefined;
+    } else if (key === 'maxDistanceKm') {
+      updated.maxDistanceKm = undefined;
     }
     setFilters(updated);
     updateUrl(updated, sortBy, viewMode, 1, pageSize);
@@ -295,7 +320,9 @@ export function BusinessDirectoryClient({
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
         sortBy={sortBy}
-        onSortChange={handleSortChange}
+        onSortChange={(nextSort) => {
+          void handleSortChange(nextSort);
+        }}
         pageSize={pageSize}
         onPageSizeChange={handlePageSizeChange}
         onOpenMobileFilters={() => setIsMobileDrawerOpen(true)}
@@ -310,7 +337,9 @@ export function BusinessDirectoryClient({
             categories={categories}
             locationNote={locationNote}
             locationBusy={locationBusy}
-            onChange={handleFilterChange}
+            onChange={(nextFilters) => {
+              void handleFilterChange(nextFilters);
+            }}
             onClear={handleClearAllFilters}
           />
         </aside>
@@ -398,7 +427,9 @@ export function BusinessDirectoryClient({
               onChange={setFilters}
               onClear={handleClearAllFilters}
               isMobileDrawer
-              onApply={() => handleFilterChange(filters)}
+              onApply={() => {
+                void handleFilterChange(filters);
+              }}
               onCloseMobile={() => setIsMobileDrawerOpen(false)}
             />
           </div>

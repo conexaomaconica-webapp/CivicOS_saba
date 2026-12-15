@@ -39,7 +39,9 @@ export async function GET(request: Request) {
       p_page_size: limit,
       p_origin: 'live_search',
     });
-    if (error) throw error;
+    if (error) {
+      throw error instanceof Error ? error : new Error('Erro ao consultar live search');
+    }
 
     const payload = data as { items?: Array<Record<string, unknown>>; total?: number } | null;
     const rows = Array.isArray(payload?.items) ? payload.items : [];
