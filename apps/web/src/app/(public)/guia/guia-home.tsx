@@ -3,8 +3,12 @@ import { guiaHomePath, isHomeSwitchActive } from '@/lib/site/home-switch';
 import React from 'react';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { createClient } from '@supabase/supabase-js';
-import { createServerSideClient } from '@/lib/supabase/server';
+import {
+  createPublicDirectoryClient,
+  type PublicBusinessesSearchResponse,
+  type PublicDirectoryHomeData,
+  type PublicDirectoryHomeSettings,
+} from '@/lib/directory/public-directory-types';
 import { resolveTenantBrandContext } from '@/lib/tenant/tenant-brand';
 import { StructuredData } from '@/components/seo/StructuredData';
 import { buildCitiesByState } from '@/lib/geo/brazil-states';
@@ -83,6 +87,88 @@ function SectionDivider() {
   );
 }
 
+interface GuiaDirectBusinessRow {
+  id: string;
+  slug: string | null;
+  name: string;
+  description: string | null;
+  logo_url: string | null;
+  plan_tier: string | null;
+  publication_status?: string | null;
+  is_active?: boolean | null;
+  category?: string | null;
+  created_at?: string | null;
+  is_pedra_fundamental?: boolean | null;
+  business_locations?: Array<{
+    street?: string | null;
+    number?: string | null;
+    neighborhood?: string | null;
+    city?: string | null;
+    state?: string | null;
+    postal_code?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    is_headquarters?: boolean | null;
+    created_at?: string | null;
+  }> | null;
+  business_categories?: Array<{
+    is_primary?: boolean | null;
+    categories?: { id?: string; slug?: string | null; name?: string | null; icon?: string | null } | null;
+  }> | null;
+  business_media?: Array<{ url?: string | null; media_type?: string | null; display_order?: number | null }> | null;
+  business_benefits?: Array<{ id?: string; title?: string | null; is_active?: boolean | null }> | null;
+  business_events?: Array<{ id?: string; title?: string | null; is_active?: boolean | null }> | null;
+}
+
+interface GuiaFeaturedCategoryRow {
+  id: string;
+  category_id: string | null;
+  custom_title: string | null;
+  icon_name: string | null;
+  display_order: number | null;
+  categories?: { id: string; name: string; slug: string; icon: string | null } | Array<{ id: string; name: string; slug: string; icon: string | null }> | null;
+}
+
+function unwrapSingleRelation<T>(rel: T | T[] | null | undefined): T | null {
+  if (Array.isArray(rel)) return rel[0] ?? null;
+  return rel ?? null;
+}
+
+interface GuiaBannerRow {
+  id: string;
+  title: string | null;
+  subtitle: string | null;
+  cta_text: string | null;
+  cta_url: string | null;
+  image_desktop_url: string | null;
+  image_mobile_url: string | null;
+  start_at?: string | null;
+  end_at?: string | null;
+}
+
+type GuiaScheduledBannerRow = Omit<GuiaBannerRow, 'image_desktop_url'> & {
+  image_desktop_url: string;
+};
+
+interface GuiaBannerExtraRow {
+  id: string;
+  action_type: string | null;
+  target_image_url: string | null;
+  target_pdf_url: string | null;
+}
+
+interface GuiaHeadquartersRow {
+  business_id: string;
+  street: string | null;
+  number: string | null;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 export default async function GuiaHomePage({ searchParams }: Props) {
   const homeSwitchActive = isHomeSwitchActive();
   const params = await searchParams;
@@ -101,40 +187,36 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   const host = headersList.get('host') ?? 'localhost:3000';
   const userAgent = headersList.get('user-agent') || '';
   const platform = /android|iphone|ipad|ipod|mobile/i.test(userAgent) ? 'web_mobile' : 'web_desktop';
-  const supabase = await createServerSideClient();
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const dbReader = supabaseUrl && serviceRoleKey
-    ? createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      })
-    : supabase;
+  const supabase = createPublicDirectoryClient(false);
+  const dbReader = createPublicDirectoryClient(true);
   const brand = await resolveTenantBrandContext();
 
   // Resolve primeiro as preferências do tenant público para que Hero, busca e
   // paginação não dependam do sucesso da RPC agregadora da Home.
-  let directPublicSettings: any = null;
+  let directPublicSettings: PublicDirectoryHomeSettings | null = null;
   try {
-    const { data: publicTenantId } = await (supabase as any)
+    const { data: publicTenantId } = await supabase
       .rpc('_resolve_public_tenant_id', { p_host: host });
     if (publicTenantId) {
-      const { data } = await (supabase as any)
+      const { data } = await supabase
         .from('directory_home_settings')
         .select('hero_title, hero_subtitle, hero_search_placeholder, default_page_size, sections_config, sponsored_display_mode, sponsored_marquee_speed, sponsored_logo_style')
         .eq('tenant_id', publicTenantId)
         .maybeSingle();
-      directPublicSettings = data;
+      directPublicSettings = data ?? null;
     }
-  } catch (_settingsErr) { }
+  } catch {
+    // Fallback para configurações padrão
+  }
   const configuredPageSize = Math.min(100, Math.max(1, Number(directPublicSettings?.default_page_size) || 12));
 
   // Parallel RPC execution
   const [homeDataRes, searchRes, lodgeFacets, confirmedConnections, connectionsFeed] = await Promise.all([
-    (supabase as any).rpc('public_directory_home_data', {
+    supabase.rpc('public_directory_home_data', {
       p_host: host,
       p_city: city || null,
     }),
-    (supabase as any).rpc('public_businesses_search', {
+    supabase.rpc('public_businesses_search', {
       p_host: host,
       p_query: searchQuery || null,
       p_city: city || null,
@@ -156,7 +238,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
     getConnectionsFeedAction(COMPACT_SHOWCASE_LIMIT, { onePerBusiness: true }),
   ]);
 
-  const homeData: any = homeDataRes.data || {
+  const homeData: PublicDirectoryHomeData = homeDataRes.data || {
     settings: {
       hero_title: 'Encontre empresas, serviços e conexões de confiança',
       hero_subtitle: 'Descubra oportunidades dentro de uma rede que valoriza relacionamento, credibilidade e propósito.',
@@ -178,26 +260,26 @@ export default async function GuiaHomePage({ searchParams }: Props) {
     available_cities: [],
   };
 
-  let searchData: any = searchRes.data;
+  let searchData: PublicBusinessesSearchResponse | null = searchRes.data;
 
   if (!q.trim() && (!searchData || !searchData.items || searchData.items.length === 0)) {
     try {
-      const directQuery = (supabase as any)
+      const directQuery = supabase
         .from('businesses')
         .select('id, slug, name, description, logo_url, plan_tier, publication_status, is_active, category, business_locations(city, state, latitude, longitude, is_headquarters), business_categories(is_primary, categories(slug, name))')
         .eq('publication_status', 'published')
         .eq('is_active', true);
 
       const { data: directBiz } = await directQuery;
-      let filteredBiz = directBiz || [];
+      let filteredBiz = (directBiz || []) as GuiaDirectBusinessRow[];
 
       if (cat) {
         const normCat = cat.toLowerCase();
-        filteredBiz = filteredBiz.filter((b: any) => {
+        filteredBiz = filteredBiz.filter((b) => {
           if (b.category?.toLowerCase() === normCat) return true;
           const bCats = Array.isArray(b.business_categories) ? b.business_categories : [];
-          return bCats.some((bc: any) => 
-            bc.categories?.slug?.toLowerCase() === normCat || 
+          return bCats.some((bc) =>
+            bc.categories?.slug?.toLowerCase() === normCat ||
             bc.categories?.name?.toLowerCase() === normCat
           );
         });
@@ -205,9 +287,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
 
       if (city) {
         const normCity = city.toLowerCase();
-        filteredBiz = filteredBiz.filter((b: any) => {
+        filteredBiz = filteredBiz.filter((b) => {
           const locs = Array.isArray(b.business_locations) ? b.business_locations : [];
-          return locs.some((l: any) => l.city?.toLowerCase().includes(normCity));
+          return locs.some((l) => l.city?.toLowerCase().includes(normCity));
         });
       }
 
@@ -221,7 +303,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           return 0;
         };
 
-        filteredBiz.sort((a: any, b: any) => {
+        filteredBiz.sort((a, b) => {
           if (sort === 'name') {
             return (a.name || '').localeCompare(b.name || '');
           }
@@ -240,24 +322,26 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         const paginatedBiz = filteredBiz.slice(startIndex, startIndex + configuredPageSize);
 
         searchData = {
-          items: paginatedBiz.map((b: any) => ({
-            id: b.id,
-            slug: b.slug,
-            name: b.name,
-            short_description: b.description ? b.description.slice(0, 200) : '',
-            logo_url: b.logo_url,
-            cover_url: null,
-            category_slug: b.category,
-            category_name: b.category,
-            city: pickHeadquarters(b.business_locations)?.city ?? null,
-            state: pickHeadquarters(b.business_locations)?.state ?? null,
-            latitude: pickHeadquarters(b.business_locations)?.latitude ?? null,
-            longitude: pickHeadquarters(b.business_locations)?.longitude ?? null,
-            is_verified: true,
-            is_founder: false,
-            is_pedra_fundamental: Boolean(b.is_pedra_fundamental),
-            effective_plan_code: b.plan_tier || 'esquadro',
-          })),
+          items: paginatedBiz
+            .filter((b): b is GuiaDirectBusinessRow & { slug: string } => Boolean(b.slug))
+            .map((b) => ({
+              id: b.id,
+              slug: b.slug,
+              name: b.name,
+              short_description: b.description ? b.description.slice(0, 200) : '',
+              logo_url: b.logo_url,
+              cover_url: null,
+              category_slug: b.category,
+              category_name: b.category,
+              city: pickHeadquarters(b.business_locations)?.city ?? null,
+              state: pickHeadquarters(b.business_locations)?.state ?? null,
+              latitude: pickHeadquarters(b.business_locations)?.latitude ?? null,
+              longitude: pickHeadquarters(b.business_locations)?.longitude ?? null,
+              is_verified: true,
+              is_founder: false,
+              is_pedra_fundamental: Boolean(b.is_pedra_fundamental),
+              effective_plan_code: b.plan_tier || 'esquadro',
+            })),
           total: totalItems,
           page: safePage,
           page_size: configuredPageSize,
@@ -266,7 +350,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           has_previous_page: safePage > 1,
         };
       }
-    } catch (_fallbackErr) { }
+    } catch {
+      // Fallback silencioso para listagem vazia
+    }
   }
 
   if (!Array.isArray(searchData?.items)) {
@@ -291,18 +377,18 @@ export default async function GuiaHomePage({ searchParams }: Props) {
 
   // Compatibilidade com schemas que persistem as preferências no bloco patrocinado.
   if (Array.isArray(settings.sections_config)) {
-    const sponsoredConfig = settings.sections_config.find((section: any) => section.id === 'sponsored');
+    const sponsoredConfig = settings.sections_config.find((section) => section.id === 'sponsored');
     if (sponsoredConfig) {
       // O editor administrativo persiste a configuração atual também no bloco
       // sponsored. Ele é a fonte mais recente quando colunas legadas/default
       // ainda retornam "cards" pela RPC ou pelo cache de schema.
-      if (['cards', 'logos'].includes(sponsoredConfig.display_mode)) {
+      if (sponsoredConfig.display_mode === 'cards' || sponsoredConfig.display_mode === 'logos') {
         sponsoredDisplayMode = sponsoredConfig.display_mode;
       }
       if (Number(sponsoredConfig.speed) > 0) {
         sponsoredSpeed = Number(sponsoredConfig.speed);
       }
-      if (['standard', 'clean'].includes(sponsoredConfig.logo_style)) {
+      if (sponsoredConfig.logo_style === 'standard' || sponsoredConfig.logo_style === 'clean') {
         sponsoredLogoStyle = sponsoredConfig.logo_style;
       }
     }
@@ -314,33 +400,40 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   let sponsored = (homeData.sponsored as DirectorySponsoredItem[]) || [];
 
   // Respeitar rigorosamente as Categorias em Destaque cadastradas e ativas no painel administrativo
-  let featCategoryEntries: any[] = [];
+  let featCategoryEntries: GuiaFeaturedCategoryRow[] = [];
   try {
-    const { data: featCats } = await (supabase as any)
+    const { data: featCats } = await supabase
       .from('directory_featured_categories')
       .select('id, category_id, custom_title, icon_name, display_order, categories(id, name, slug, icon)')
       .eq('is_active', true)
       .order('display_order', { ascending: true });
 
-    if (featCats && featCats.length > 0) {
-      featCategoryEntries = featCats;
-      const parsedFeat = featCats
-        .filter((fc: any) => fc.categories)
-        .map((fc: any) => ({
-          id: fc.categories.id,
-          name: fc.custom_title || fc.categories.name,
-          slug: fc.categories.slug,
-          icon_name: fc.icon_name || fc.categories.icon,
-        }));
+    const parsedEntries = (featCats || []) as GuiaFeaturedCategoryRow[];
+    if (parsedEntries.length > 0) {
+      featCategoryEntries = parsedEntries;
+      const parsedFeat = parsedEntries.flatMap((fc) => {
+        const catRel = unwrapSingleRelation(fc.categories);
+        if (!catRel) return [];
+        return [
+          {
+            id: catRel.id,
+            name: fc.custom_title || catRel.name,
+            slug: catRel.slug,
+            icon_name: fc.icon_name || catRel.icon,
+          },
+        ];
+      });
 
       if (parsedFeat.length > 0) {
         categories = parsedFeat;
       }
     }
-  } catch (_fcErr) { }
+  } catch {
+    // Fallback silencioso para categorias padrão
+  }
 
   // Normalização explícita de available_cities
-  const rawCities = homeData.available_cities || homeData.availableCities;
+  const rawCities = homeData.available_cities;
   let availableCities: string[] = Array.isArray(rawCities)
     ? rawCities.filter(
       (c): c is string => typeof c === 'string' && c.trim().length > 0
@@ -356,24 +449,24 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // Fallback para Banners se a RPC falhar, retornar vazio ou só trouxer banners sem imagem válida
   if (banners.length === 0) {
     try {
-      const { data: dbBanners } = await (dbReader as any)
+      const { data: dbBanners } = await dbReader
         .from('directory_banners')
         .select('id, title, subtitle, cta_text, cta_url, image_desktop_url, image_mobile_url, start_at, end_at')
         .eq('is_active', true)
         .order('display_order');
 
       const now = Date.now();
-      const scheduled = (dbBanners || []).filter(
-        (b: any) =>
+      const scheduled = ((dbBanners || []) as GuiaBannerRow[]).filter(
+        (b): b is GuiaScheduledBannerRow =>
           isUsableBannerImage(b.image_desktop_url) &&
           (!b.start_at || new Date(b.start_at).getTime() <= now) &&
           (!b.end_at || new Date(b.end_at).getTime() >= now),
       );
 
       if (scheduled.length > 0) {
-        banners = scheduled.map((b: any) => ({
+        banners = scheduled.map((b) => ({
           id: b.id,
-          title: b.title,
+          title: b.title ?? '',
           subtitle: b.subtitle,
           cta_text: b.cta_text,
           cta_url: b.cta_url,
@@ -381,27 +474,30 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           image_mobile_url: b.image_mobile_url || null,
         }));
       }
-    } catch (_banErr) { }
+    } catch {
+      // Fallback silencioso para carrossel de banners
+    }
   }
 
   // Enriquecimento retrocompatível dos destinos de banner (image_modal / pdf_document / action_type)
   if (banners.length > 0) {
     try {
-      const { data: extraRows } = await (dbReader as any)
+      const { data: extraRows } = await dbReader
         .from('directory_banners')
         .select('id, action_type, target_image_url, target_pdf_url')
         .in(
           'id',
           banners.map((b) => b.id).filter(Boolean),
         );
-      if (Array.isArray(extraRows) && extraRows.length > 0) {
-        const extraMap = new Map<string, any>(extraRows.map((r: any) => [r.id, r]));
+      const typedExtraRows = (extraRows || []) as GuiaBannerExtraRow[];
+      if (typedExtraRows.length > 0) {
+        const extraMap = new Map<string, GuiaBannerExtraRow>(typedExtraRows.map((r) => [r.id, r]));
         banners = banners.map((b) => {
           const extra = extraMap.get(b.id);
           return extra
             ? {
                 ...b,
-                action_type: extra.action_type ?? null,
+                action_type: (extra.action_type as DirectoryBannerItem['action_type']) ?? null,
                 target_image_url: extra.target_image_url ?? null,
                 target_pdf_url: extra.target_pdf_url ?? null,
               }
@@ -416,7 +512,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // Fallback para Categorias se não houver destaques nem retorno da RPC
   if (!categories || categories.length === 0) {
     try {
-      const { data: dbCats } = await (supabase as any)
+      const { data: dbCats } = await supabase
         .from('categories')
         .select('id, name, slug, icon')
         .eq('is_active', true)
@@ -424,20 +520,22 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         .limit(12);
 
       if (dbCats && dbCats.length > 0) {
-        categories = dbCats.map((c: any) => ({
+        categories = dbCats.map((c) => ({
           id: c.id,
           name: c.name,
           slug: c.slug,
           icon_name: c.icon,
         }));
       }
-    } catch (_catErr) { }
+    } catch {
+      // Fallback silencioso para categorias
+    }
   }
 
   // Fallback para Empresas Patrocinadas / Destaques se a RPC falhar ou retornar vazio
   if (!sponsored || sponsored.length === 0) {
     try {
-      const { data: dbSponsored } = await (supabase as any)
+      const { data: dbSponsored } = await supabase
         .from('businesses')
         .select('id, slug, name, description, logo_url, plan_tier, category, business_locations(city, state, is_headquarters, created_at), business_media(url, media_type, display_order)')
         .eq('publication_status', 'published')
@@ -445,31 +543,36 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         .order('created_at', { ascending: false })
         .limit(6);
 
-      if (dbSponsored && dbSponsored.length > 0) {
-        sponsored = dbSponsored.map((b: any) => {
-          const locs = pickHeadquarters(b.business_locations) ?? { city: null, state: null };
-          const medias = Array.isArray(b.business_media) ? b.business_media : [];
-          const coverMedia = medias.find((m: any) => m.media_type === 'image') || medias[0];
-          return {
-            id: b.id,
-            slug: b.slug,
-            name: b.name,
-            short_description: b.description ? b.description.slice(0, 200) : '',
-            logo_url: b.logo_url,
-            cover_url: coverMedia ? coverMedia.url : null,
-            category_name: b.category,
-            city: locs.city || null,
-            state: locs.state || null,
-          };
-        });
+      const typedSponsored = (dbSponsored || []) as GuiaDirectBusinessRow[];
+      if (typedSponsored.length > 0) {
+        sponsored = typedSponsored
+          .filter((b): b is GuiaDirectBusinessRow & { slug: string } => Boolean(b.slug))
+          .map((b) => {
+            const locs = pickHeadquarters(b.business_locations) ?? { city: null, state: null };
+            const medias = Array.isArray(b.business_media) ? b.business_media : [];
+            const coverMedia = medias.find((m) => m.media_type === 'image') || medias[0];
+            return {
+              id: b.id,
+              slug: b.slug,
+              name: b.name,
+              short_description: b.description ? b.description.slice(0, 200) : '',
+              logo_url: b.logo_url,
+              cover_url: coverMedia?.url ?? null,
+              category_name: b.category ?? null,
+              city: locs.city || null,
+              state: locs.state || null,
+            };
+          });
       }
-    } catch (_spErr) { }
+    } catch {
+      // Fallback silencioso para destaques
+    }
   }
 
   // Empresas Fundadoras — Pedra Fundamental (reconhecimento histórico dedicado)
   let foundersItems: DirectorySponsoredItem[] = [];
   try {
-    const { data: pfRecs } = await (supabase as any)
+    const { data: pfRecs } = await supabase
       .from('business_recognitions')
       .select('business_id, businesses!inner(id, slug, name, description, logo_url, plan_tier, category, is_active, publication_status, business_locations(city, state, is_headquarters))')
       .eq('recognition_key', 'pedra_fundamental')
@@ -477,53 +580,63 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       .eq('businesses.is_active', true)
       .eq('businesses.publication_status', 'published');
 
-    if (pfRecs && pfRecs.length > 0) {
-      foundersItems = pfRecs.map((r: any) => {
-        const b = r.businesses;
+    const typedPfRecs = (pfRecs || []) as Array<{
+      business_id: string;
+      businesses: GuiaDirectBusinessRow | GuiaDirectBusinessRow[] | null;
+    }>;
+    if (typedPfRecs.length > 0) {
+      foundersItems = typedPfRecs.flatMap((r) => {
+        const b = unwrapSingleRelation(r.businesses);
+        if (!b || !b.slug) return [];
         const locs = pickHeadquarters(b.business_locations) ?? { city: null, state: null };
-        return {
-          id: b.id,
-          slug: b.slug,
-          name: b.name,
-          short_description: b.description ? b.description.slice(0, 200) : '',
-          logo_url: b.logo_url,
-          cover_url: null,
-          category_name: b.category,
-          city: locs.city || null,
-          state: locs.state || null,
-          is_pedra_fundamental: true,
-        };
-      });
-    }
-
-    // Fallback: se não houver registros em business_recognitions, buscar por flag is_pedra_fundamental
-    if (foundersItems.length === 0) {
-      const { data: pfBiz } = await (supabase as any)
-        .from('businesses')
-        .select('id, slug, name, description, logo_url, plan_tier, category, business_locations(city, state, is_headquarters)')
-        .eq('is_pedra_fundamental', true)
-        .eq('publication_status', 'published')
-        .eq('is_active', true);
-
-      if (pfBiz && pfBiz.length > 0) {
-        foundersItems = pfBiz.map((b: any) => {
-          const locs = pickHeadquarters(b.business_locations) ?? { city: null, state: null };
-          return {
+        return [
+          {
             id: b.id,
             slug: b.slug,
             name: b.name,
             short_description: b.description ? b.description.slice(0, 200) : '',
             logo_url: b.logo_url,
             cover_url: null,
-            category_name: b.category,
+            category_name: b.category ?? null,
             city: locs.city || null,
             state: locs.state || null,
             is_pedra_fundamental: true,
-          };
-        });
+          },
+        ];
+      });
+    }
+
+    // Fallback: se não houver registros em business_recognitions, buscar por flag is_pedra_fundamental
+    if (foundersItems.length === 0) {
+      const { data: pfBiz } = await supabase
+        .from('businesses')
+        .select('id, slug, name, description, logo_url, plan_tier, category, business_locations(city, state, is_headquarters)')
+        .eq('is_pedra_fundamental', true)
+        .eq('publication_status', 'published')
+        .eq('is_active', true);
+
+      const typedPfBiz = (pfBiz || []) as GuiaDirectBusinessRow[];
+      if (typedPfBiz.length > 0) {
+        foundersItems = typedPfBiz
+          .filter((b): b is GuiaDirectBusinessRow & { slug: string } => Boolean(b.slug))
+          .map((b) => {
+            const locs = pickHeadquarters(b.business_locations) ?? { city: null, state: null };
+            return {
+              id: b.id,
+              slug: b.slug,
+              name: b.name,
+              short_description: b.description ? b.description.slice(0, 200) : '',
+              logo_url: b.logo_url,
+              cover_url: null,
+              category_name: b.category ?? null,
+              city: locs.city || null,
+              state: locs.state || null,
+              is_pedra_fundamental: true,
+            };
+          });
       }
     }
-  } catch (_pfErr) {
+  } catch {
     // Degradação graciosa
   }
 
@@ -532,16 +645,17 @@ export default async function GuiaHomePage({ searchParams }: Props) {
     try {
       const citySet = new Set<string>();
 
-      const { data: activeBiz } = await (supabase as any)
+      const { data: activeBiz } = await supabase
         .from('businesses')
         .select('id, business_locations(city)')
         .eq('publication_status', 'published')
         .eq('is_active', true);
 
-      if (activeBiz && activeBiz.length > 0) {
-        activeBiz.forEach((b: any) => {
+      const typedActiveBiz = (activeBiz || []) as GuiaDirectBusinessRow[];
+      if (typedActiveBiz.length > 0) {
+        typedActiveBiz.forEach((b) => {
           const locs = Array.isArray(b.business_locations) ? b.business_locations : [];
-          locs.forEach((l: any) => {
+          locs.forEach((l) => {
             if (l.city && typeof l.city === 'string' && l.city.trim()) {
               citySet.add(l.city.trim());
             }
@@ -550,7 +664,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       }
 
       availableCities = Array.from(citySet).sort();
-    } catch (_e) { }
+    } catch {
+      // Fallback silencioso
+    }
   }
 
   console.log('[GuiaPage Server Log] availableCities immediately before render:', availableCities);
@@ -561,15 +677,15 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // (e empresas novas costumam não ter coordenadas), então completamos com business_locations.
   if (businessItems.length > 0) {
     try {
-      const { data: locRows } = await (supabase as any)
+      const { data: locRows } = await supabase
         .from('business_locations')
         .select('business_id, street, number, neighborhood, city, state, postal_code, latitude, longitude, is_headquarters, created_at')
         .in('business_id', businessItems.map((b) => b.id))
         .order('is_headquarters', { ascending: false })
         .order('created_at', { ascending: true });
 
-      const headquartersByBusiness = new Map<string, any>();
-      for (const row of locRows || []) {
+      const headquartersByBusiness = new Map<string, GuiaHeadquartersRow>();
+      for (const row of (locRows || []) as GuiaHeadquartersRow[]) {
         if (!headquartersByBusiness.has(row.business_id)) headquartersByBusiness.set(row.business_id, row);
       }
 
@@ -590,7 +706,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           address_line: loc.street ? addressLine : null,
         };
       });
-    } catch (_locErr) { }
+    } catch {
+      // Fallback silencioso
+    }
   }
 
   // Enriquecimento em lote com o total de visualizações por atualização (event_name = 'view')
@@ -604,15 +722,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
 
   if (allCardBizIds.length > 0) {
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      const dbReader = supabaseUrl && serviceRoleKey
-        ? createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
-        : supabase;
-
       const [countsMap, { data: attrRows }] = await Promise.all([
         resolveCanonicalViewsCountsMap(allCardBizIds, dbReader),
-        (dbReader as any)
+        dbReader
           .from('business_attributes')
           .select('business_id, attribute_key, attribute_value')
           .in('business_id', allCardBizIds)
@@ -622,7 +734,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       const logoBgMap: Record<string, string> = {};
       if (attrRows && attrRows.length > 0) {
         for (const row of attrRows) {
-          if (row.attribute_value) {
+          if (row.attribute_value && row.business_id) {
             logoBgMap[row.business_id] = row.attribute_value.trim();
           }
         }
@@ -640,7 +752,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         item.views_count = countsMap[item.id] ?? 0;
         item.logo_background_color = logoBgMap[item.id] || null;
       });
-    } catch (_viewsErr) {
+    } catch {
       // Degradação graciosa
     }
   }
@@ -648,7 +760,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // Busca todas as empresas publicadas com coordenadas para exibição completa com pins no mapa geral
   let mapBusinesses: PublicSearchResultItem[] = [];
   try {
-    const { data: allMapRows, error: mapRowsErr } = await (supabase as any)
+    const { data: allMapRows, error: mapRowsErr } = await supabase
       .from('businesses')
       .select('id, slug, name, description, logo_url, category, plan_tier, is_active, publication_status, business_locations(street, number, neighborhood, city, state, postal_code, latitude, longitude, is_headquarters), business_benefits(id, title, is_active), business_events(id, title, is_active)')
       .eq('publication_status', 'published')
@@ -658,10 +770,13 @@ export default async function GuiaHomePage({ searchParams }: Props) {
       console.warn('[GuiaPage] Aviso ao buscar businesses com relações completas para o mapa:', mapRowsErr.message);
     }
 
-    if (allMapRows && allMapRows.length > 0) {
-      mapBusinesses = allMapRows.map((b: any) => {
+    const typedMapRows = (allMapRows || []) as GuiaDirectBusinessRow[];
+    if (typedMapRows.length > 0) {
+      mapBusinesses = typedMapRows
+        .filter((b): b is GuiaDirectBusinessRow & { slug: string } => Boolean(b.slug))
+        .map((b) => {
         const locs = Array.isArray(b.business_locations) ? b.business_locations : [];
-        const hq = locs.find((l: any) => l.is_headquarters) || locs[0] || null;
+        const hq = locs.find((l) => l.is_headquarters) || locs[0] || null;
         const street = hq ? [hq.street, hq.number].filter(Boolean).join(', ') : null;
         const cityState = hq ? [hq.city, hq.state].filter(Boolean).join(' - ') : null;
         const addressLine = hq
@@ -669,12 +784,12 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           : null;
 
         const rawBenefits = Array.isArray(b.business_benefits)
-          ? b.business_benefits.filter((ben: any) => ben.is_active)
+          ? b.business_benefits.filter((ben) => ben.is_active)
           : [];
         const hasBenefits = rawBenefits.length > 0;
 
         const rawEvents = Array.isArray(b.business_events)
-          ? b.business_events.filter((ev: any) => ev.is_active)
+          ? b.business_events.filter((ev) => ev.is_active)
           : [];
         const hasEvents = rawEvents.length > 0;
 
@@ -685,8 +800,8 @@ export default async function GuiaHomePage({ searchParams }: Props) {
           short_description: b.description ? b.description.slice(0, 200) : '',
           logo_url: b.logo_url,
           cover_url: null,
-          category_slug: b.category,
-          category_name: b.category,
+          category_slug: b.category ?? null,
+          category_name: b.category ?? null,
           city: hq?.city ?? null,
           state: hq?.state ?? null,
           latitude: hq?.latitude != null ? Number(hq.latitude) : null,
@@ -700,7 +815,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         };
       });
     }
-  } catch (_mapErr) {
+  } catch {
     mapBusinesses = [];
   }
 
@@ -708,18 +823,18 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   if (mapBusinesses.length === 0) {
     if (businessItems.length > 0) {
       try {
-        const { data: activeBenefits } = await (supabase as any)
+        const { data: activeBenefits } = await supabase
           .from('business_benefits')
           .select('business_id')
           .eq('is_active', true)
           .in('business_id', businessItems.map((b) => b.id));
 
-        const bizWithBenefits = new Set((activeBenefits || []).map((ab: any) => ab.business_id));
+        const bizWithBenefits = new Set((activeBenefits || []).map((ab) => ab.business_id));
         mapBusinesses = businessItems.map((b) => ({
           ...b,
           has_benefits: bizWithBenefits.has(b.id),
         }));
-      } catch (_fbBenErr) {
+      } catch {
         mapBusinesses = businessItems;
       }
     } else {
@@ -734,25 +849,33 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // Exibe apenas categorias com empresas cadastradas, priorizando a ordem das que estão em destaque no painel e completando com as demais.
   const homeCategories = resolveHomeCategories({
     categoriesWithBusinesses: filterCategories,
-    featuredCategories: featCategoryEntries.map((fc: any) => ({
-      category_id: fc.category_id || fc.categories?.id,
-      custom_title: fc.custom_title,
-      icon_name: fc.icon_name,
-      display_order: fc.display_order,
-    })),
+    featuredCategories: featCategoryEntries.flatMap((fc) => {
+      const catRel = unwrapSingleRelation(fc.categories);
+      const categoryId = fc.category_id || catRel?.id;
+      return categoryId
+        ? [
+            {
+              category_id: categoryId,
+              custom_title: fc.custom_title,
+              icon_name: fc.icon_name,
+              display_order: fc.display_order,
+            },
+          ]
+        : [];
+    }),
     fallbackCategories: categories,
   });
 
   // Categorias PRINCIPAIS (marcadas como principal no prontuário 360 das empresas publicadas; secundárias não contam).
-  let primaryCategories: DirectoryCategoryItem[] = [];
+  let primaryCategories: DirectoryCategoryItem[];
   try {
-    const { data: primaryRows } = await (supabase as any)
+    const { data: primaryRows } = await supabase
       .from('businesses')
       .select('id, business_categories!inner(is_primary, categories(id, slug, name, icon))')
       .eq('publication_status', 'published')
       .eq('is_active', true)
       .eq('business_categories.is_primary', true);
-    primaryCategories = derivePrimaryCategories((primaryRows as any[]) ?? []);
+    primaryCategories = derivePrimaryCategories(primaryRows ?? []);
   } catch {
     primaryCategories = [];
   }
@@ -760,7 +883,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   // Carrossel "Explore por Categoria": destaques do painel; sem destaque, as principais (máx. 10); as demais ficam em "Ver todas".
   const mainHomeCategories = selectMainHomeCategories(
     homeCategories,
-    featCategoryEntries.map((fc: any) => fc.category_id || fc.categories?.id),
+    featCategoryEntries.map((fc) => fc.category_id || unwrapSingleRelation(fc.categories)?.id),
     primaryCategories,
   );
 
@@ -768,9 +891,9 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   const sectionNodes: Record<string, React.ReactNode> = {
     hero: (
       <DirectoryHero
-        title={settings.hero_title}
-        subtitle={settings.hero_subtitle}
-        searchPlaceholder={settings.hero_search_placeholder}
+        title={settings.hero_title ?? undefined}
+        subtitle={settings.hero_subtitle ?? undefined}
+        searchPlaceholder={settings.hero_search_placeholder ?? undefined}
         selectedCity={city}
         confirmedConnections={confirmedConnections}
       />
@@ -799,8 +922,8 @@ export default async function GuiaHomePage({ searchParams }: Props) {
         page={searchData.page}
         pageSize={searchData.page_size}
         totalPages={searchData.total_pages}
-        hasNextPage={searchData.has_next_page}
-        hasPreviousPage={searchData.has_previous_page}
+        hasNextPage={searchData.has_next_page ?? searchData.page < searchData.total_pages}
+        hasPreviousPage={searchData.has_previous_page ?? searchData.page > 1}
         availableCities={availableCities}
         categories={filterCategories}
         searchQuery={q}
@@ -817,7 +940,7 @@ export default async function GuiaHomePage({ searchParams }: Props) {
   };
 
   const visibleSections = normalizeHomeSections(settings.sections_config).filter(
-    (section) => section.enabled && sectionNodes[section.id],
+    (section) => section.enabled && Boolean(sectionNodes[section.id]),
   );
   const renderedSections = visibleSections.map((section, index) => (
     <React.Fragment key={section.id}>

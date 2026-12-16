@@ -7,6 +7,15 @@ import {
   resolveCanonicalViewsCountsMap,
   resolveSingleBusinessCanonicalViewsCount,
 } from '@/lib/analytics/canonical-views-reader';
+import type {
+  InstitutionalRecognitionRow,
+  PublicBusinessAttributeRow,
+  PublicBusinessesSearchItem,
+  PublicDirectoryBannerItem,
+  PublicDirectoryCategoryItem,
+  PublicDirectoryDatabase,
+  PublicDirectoryFunctions,
+} from '@/lib/directory/public-directory-types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -17,7 +26,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Version',
 };
 
-export async function OPTIONS() {
+export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
 }
 
@@ -26,6 +35,23 @@ function canonicalHost() {
   if (configured) return configured;
   if (process.env.NODE_ENV !== 'production') return 'localhost:3000';
   return 'conexaomaconica.com.br';
+}
+
+interface CoverAttributesOverlay {
+  cover_offset_y?: number;
+  cover_zoom?: number;
+  cover_fit_mode?: 'cover' | 'contain' | null;
+  cover_background_color?: string | null;
+  logo_background_color?: string | null;
+}
+
+async function safeRows<T>(query: PromiseLike<{ data: T[] | null }>): Promise<{ data: T[] }> {
+  try {
+    const res = await query;
+    return { data: Array.isArray(res.data) ? res.data : [] };
+  } catch {
+    return { data: [] };
+  }
 }
 
 export async function GET(request: Request) {
@@ -56,12 +82,14 @@ export async function GET(request: Request) {
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !supabaseKey) return NextResponse.json({ error: 'Supabase público não configurado' }, { status: 503 });
-    const supabase = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const dbReader = serviceRoleKey
-      ? createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
-      : supabase;
-    const db = supabase as any;
-    const adminDb = dbReader as any;
+    const db = createClient<PublicDirectoryDatabase>(supabaseUrl, supabaseKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const adminDb = serviceRoleKey
+      ? createClient<PublicDirectoryDatabase>(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      })
+      : db;
 
     if (slugParam) {
       const { data: detailRows } = await db.rpc('public_business_detail', { p_host: host, p_business_slug: slugParam });
@@ -73,53 +101,60 @@ export async function GET(request: Request) {
       if (bizId) {
         const [vCount, { data: attrRows }, { data: recRows }, { data: certRows }, { data: svcRows }, { data: benRows }, { data: eventsRows }, { data: postsRows }] = await Promise.all([
           resolveSingleBusinessCanonicalViewsCount(bizId, adminDb).catch(() => 0),
-          adminDb
-            .from('business_attributes')
-            .select('attribute_key, attribute_value')
-            .eq('business_id', bizId)
-            .then((r: any) => r, () => ({ data: [] })),
-          db
-            .from('institutional_recognitions')
-            .select('key, title, description, seal_url, compact_seal_url, header_display, header_scale, card_display, is_active, priority_order')
-            .in('key', ['pedra_fundamental', 'selo_ouro', 'selo_prata', 'selo_bronze', 'coluna_de_honra'])
-            .order('priority_order', { ascending: true })
-            .then((r: any) => r, () => ({ data: [] })),
-          adminDb
-            .from('business_certifications')
-            .select('id, image_url, display_order, zoom_percent')
-            .eq('business_id', bizId)
-            .order('display_order', { ascending: true })
-            .order('created_at', { ascending: true })
-            .then((r: any) => r, () => ({ data: [] })),
-          adminDb
-            .from('business_services')
-            .select('id, image_url, action_url')
-            .eq('business_id', bizId)
-            .eq('is_active', true)
-            .then((r: any) => r, () => ({ data: [] })),
-          adminDb
-            .from('business_benefits')
-            .select('id, external_url, discount_percentage')
-            .eq('business_id', bizId)
-            .eq('is_active', true)
-            .then((r: any) => r, () => ({ data: [] })),
-          adminDb
-            .from('business_events')
-            .select('id, title, description, starts_at, ends_at, location_name, address, cover_image_url, external_ticket_url, publication_status, is_active')
-            .eq('business_id', bizId)
-            .eq('is_active', true)
-            .eq('publication_status', 'published')
-            .order('starts_at', { ascending: false })
-            .then((r: any) => r, () => ({ data: [] })),
-          adminDb
-            .from('business_posts')
-            .select('id, title, summary, content, cover_image_url, published_at, created_at, publication_status, is_active')
-            .eq('business_id', bizId)
-            .eq('is_active', true)
-            .eq('publication_status', 'published')
-            .order('published_at', { ascending: false })
-            .order('created_at', { ascending: false })
-            .then((r: any) => r, () => ({ data: [] })),
+          safeRows<Pick<PublicBusinessAttributeRow, 'attribute_key' | 'attribute_value'>>(
+            adminDb
+              .from('business_attributes')
+              .select('attribute_key, attribute_value')
+              .eq('business_id', bizId)
+          ),
+          safeRows<InstitutionalRecognitionRow>(
+            db
+              .from('institutional_recognitions')
+              .select('key, title, description, seal_url, compact_seal_url, header_display, header_scale, card_display, is_active, priority_order')
+              .in('key', ['pedra_fundamental', 'selo_ouro', 'selo_prata', 'selo_bronze', 'coluna_de_honra'])
+              .order('priority_order', { ascending: true })
+          ),
+          safeRows<{ id: string; image_url: string; display_order: number; zoom_percent: number }>(
+            adminDb
+              .from('business_certifications')
+              .select('id, image_url, display_order, zoom_percent')
+              .eq('business_id', bizId)
+              .order('display_order', { ascending: true })
+              .order('created_at', { ascending: true })
+          ),
+          safeRows<{ id: string; image_url: string | null; action_url?: string | null }>(
+            adminDb
+              .from('business_services')
+              .select('id, image_url, action_url')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+          ),
+          safeRows<{ id: string; external_url: string | null; discount_percentage: number | null }>(
+            adminDb
+              .from('business_benefits')
+              .select('id, external_url, discount_percentage')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+          ),
+          safeRows(
+            adminDb
+              .from('business_events')
+              .select('id, title, description, starts_at, ends_at, location_name, address, cover_image_url, external_ticket_url, publication_status, is_active')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+              .eq('publication_status', 'published')
+              .order('starts_at', { ascending: false })
+          ),
+          safeRows(
+            adminDb
+              .from('business_posts')
+              .select('id, title, summary, content, cover_image_url, published_at, created_at, publication_status, is_active')
+              .eq('business_id', bizId)
+              .eq('is_active', true)
+              .eq('publication_status', 'published')
+              .order('published_at', { ascending: false })
+              .order('created_at', { ascending: false })
+          ),
         ]);
         if (Array.isArray(eventsRows)) {
           detail.events = eventsRows;
@@ -128,21 +163,24 @@ export async function GET(request: Request) {
           detail.posts = postsRows;
         }
         if (Array.isArray(detail.services)) {
-          const serviceExtras = new Map<string, { image_url?: string; action_url?: string }>(
-            (Array.isArray(svcRows) ? svcRows : []).map((s: any) => [String(s.id), s])
+          const serviceExtras = new Map<string, { image_url?: string | null; action_url?: string | null }>(
+            (Array.isArray(svcRows) ? svcRows : []).map((s) => [String(s.id), s])
           );
-          detail.services = detail.services.map((s: any) => ({
-            ...s,
-            action_url: serviceExtras.get(String(s.id))?.action_url ?? null,
-              image_url: s.image_url ?? serviceExtras.get(String(s.id))?.image_url ?? null,
-          }));
+          detail.services = detail.services.map((s) => {
+            const extra = s.id ? serviceExtras.get(String(s.id)) : undefined;
+            return {
+              ...s,
+              action_url: extra?.action_url ?? null,
+              image_url: s.image_url ?? extra?.image_url ?? null,
+            };
+          });
         }
         if (Array.isArray(detail.benefits)) {
-          const benMap = new Map<string, any>(
-            (Array.isArray(benRows) ? benRows : []).map((b: any) => [String(b.id), b])
+          const benMap = new Map<string, { external_url: string | null; discount_percentage: number | null }>(
+            (Array.isArray(benRows) ? benRows : []).map((b) => [String(b.id), b])
           );
-          detail.benefits = detail.benefits.map((b: any) => {
-            const extra: any = benMap.get(String(b.id));
+          detail.benefits = detail.benefits.map((b) => {
+            const extra = b.id ? benMap.get(String(b.id)) : undefined;
             const rawPct = b.discount_percentage ?? extra?.discount_percentage ?? null;
             const numPct = rawPct != null ? Number(rawPct) : null;
             return {
@@ -156,9 +194,9 @@ export async function GET(request: Request) {
         // Certificações de mercado (ISO etc.): exclusivas do Plano Acácia.
         detail.certifications = planAllowsCertifications(detail.effective_plan_code || detail.plan_code || detail.plan_tier)
           ? (Array.isArray(certRows) ? certRows : [])
-              .filter((c: any) => c?.image_url)
-              .slice(0, MAX_BUSINESS_CERTIFICATIONS)
-              .map((c: any) => ({ id: String(c.id), url: String(c.image_url), zoom_percent: normalizeCertificationZoom(c.zoom_percent) }))
+            .filter((c) => Boolean(c.image_url))
+            .slice(0, MAX_BUSINESS_CERTIFICATIONS)
+            .map((c) => ({ id: String(c.id), url: String(c.image_url), zoom_percent: normalizeCertificationZoom(c.zoom_percent) }))
           : [];
         if (Array.isArray(recRows) && recRows.length > 0) {
           detail.recognitions = recRows;
@@ -180,25 +218,36 @@ export async function GET(request: Request) {
       return NextResponse.json({ detail }, { headers: { 'Cache-Control': 'no-store', ...corsHeaders } });
     }
 
+    const resolveSettings = async () => {
+      const { data: tenantId, error } = await db.rpc('_resolve_public_tenant_id', { p_host: host });
+      if (error || !tenantId) return { data: null, error: error ?? new Error('Tenant não resolvido') };
+      return adminDb
+        .from('directory_home_settings')
+        .select('hero_title, hero_subtitle, hero_search_placeholder, sections_config')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    };
+
+    const resolveActiveCategories = async (): Promise<{ data: PublicDirectoryCategoryItem[] | null }> => {
+      try {
+        const res = await db.rpc('public_directory_categories', { p_host: host });
+        return { data: res.data ?? null };
+      } catch {
+        return { data: null };
+      }
+    };
+
     const [{ data: settings, error: settingsError }, { data: homeData, error: homeError }, { data: activeCategories }, { data: recognitions }] = await Promise.all([
-      db
-        .rpc('_resolve_public_tenant_id', { p_host: host })
-        .then(async ({ data: tenantId, error }: { data: string | null; error: Error | null }) => {
-          if (error || !tenantId) return { data: null, error: error ?? new Error('Tenant não resolvido') };
-          return adminDb
-            .from('directory_home_settings')
-            .select('hero_title, hero_subtitle, hero_search_placeholder, sections_config')
-            .eq('tenant_id', tenantId)
-            .maybeSingle();
-        }),
+      resolveSettings(),
       db.rpc('public_directory_home_data', { p_host: host, p_city: city }),
-      db.rpc('public_directory_categories', { p_host: host }).then((r: any) => r, () => ({ data: null })),
-      db
-        .from('institutional_recognitions')
-        .select('key, title, description, seal_url, compact_seal_url, header_display, header_scale, card_display, is_active, priority_order')
-        .in('key', ['pedra_fundamental', 'selo_ouro', 'selo_prata', 'selo_bronze', 'coluna_de_honra'])
-        .order('priority_order', { ascending: true })
-        .then((r: any) => r, () => ({ data: [] })),
+      resolveActiveCategories(),
+      safeRows<InstitutionalRecognitionRow>(
+        db
+          .from('institutional_recognitions')
+          .select('key, title, description, seal_url, compact_seal_url, header_display, header_scale, card_display, is_active, priority_order')
+          .in('key', ['pedra_fundamental', 'selo_ouro', 'selo_prata', 'selo_bronze', 'coluna_de_honra'])
+          .order('priority_order', { ascending: true })
+      ),
     ]);
 
     if (settingsError || homeError) {
@@ -207,7 +256,7 @@ export async function GET(request: Request) {
         { status: 503, headers: { 'Cache-Control': 'no-store', ...corsHeaders } }
       );
     }
-    const payload = (homeData && typeof homeData === 'object' ? homeData : {}) as Record<string, unknown>;
+    const payload = homeData && typeof homeData === 'object' ? homeData : {};
     const clientPlatformRaw = (request.headers.get('x-client-platform') || request.headers.get('user-agent') || '').toLowerCase();
     const detectedPlatform = /ios|iphone|ipad/.test(clientPlatformRaw)
       ? 'ios'
@@ -217,7 +266,7 @@ export async function GET(request: Request) {
     const cycleParam = params.get('cycle')?.trim() || null;
     const validCycle = cycleParam && /^[0-9a-f-]{36}$/i.test(cycleParam) ? cycleParam : null;
 
-    const searchRpcParams: Record<string, unknown> = {
+    const searchRpcParams: PublicDirectoryFunctions['public_businesses_search']['Args'] = {
       p_host: host,
       p_query: query,
       p_city: city,
@@ -242,18 +291,18 @@ export async function GET(request: Request) {
       );
     }
 
-    const rawBusinesses: any[] = Array.isArray(searchData?.items) ? searchData.items : [];
-    const rawSponsored: any[] = Array.isArray(payload.sponsored) ? payload.sponsored : [];
+    const rawBusinesses: PublicBusinessesSearchItem[] = Array.isArray(searchData?.items) ? searchData.items : [];
+    const rawSponsored: PublicBusinessesSearchItem[] = Array.isArray(payload.sponsored) ? payload.sponsored : [];
     const allBizIds = Array.from(
       new Set(
         [...rawBusinesses, ...rawSponsored]
-          .map((b: any) => b?.id)
+          .map((b) => b?.id)
           .filter((id): id is string => typeof id === 'string' && id.length > 0)
       )
     );
 
     const viewsMap = new Map<string, number>();
-    const attrsMap = new Map<string, Record<string, any>>();
+    const attrsMap = new Map<string, CoverAttributesOverlay>();
     const validCoverMap = new Map<string, string>();
 
     for (const b of [...rawBusinesses, ...rawSponsored]) {
@@ -265,23 +314,25 @@ export async function GET(request: Request) {
     if (allBizIds.length > 0) {
       const missingCoverBizIds = allBizIds.filter((id) => !validCoverMap.has(id));
       const [canonicalCountsMap, { data: attrRows }, { data: coverMediaRows }] = await Promise.all([
-        resolveCanonicalViewsCountsMap(allBizIds, adminDb).catch(() => ({} as Record<string, number>)),
-        adminDb
-          .from('business_attributes')
-          .select('business_id, attribute_key, attribute_value')
-          .in('business_id', allBizIds)
-          .in('attribute_key', ['cover_offset_y', 'cover_zoom', 'cover_fit_mode', 'cover_background_color', 'logo_background_color', 'logo_bg_color'])
-          .then((r: any) => r, () => ({ data: [] })),
+        resolveCanonicalViewsCountsMap(allBizIds, adminDb).catch((): Record<string, number> => ({})),
+        safeRows<PublicBusinessAttributeRow>(
+          adminDb
+            .from('business_attributes')
+            .select('business_id, attribute_key, attribute_value')
+            .in('business_id', allBizIds)
+            .in('attribute_key', ['cover_offset_y', 'cover_zoom', 'cover_fit_mode', 'cover_background_color', 'logo_background_color', 'logo_bg_color'])
+        ),
         missingCoverBizIds.length > 0
-          ? adminDb
+          ? safeRows<{ business_id: string; url: string; media_type: string; display_order: number }>(
+            adminDb
               .from('business_media')
               .select('business_id, url, media_type, display_order')
               .in('business_id', missingCoverBizIds)
               .in('media_type', ['cover', 'image'])
               .order('display_order', { ascending: true })
               .order('created_at', { ascending: true })
-              .then((r: any) => r, () => ({ data: [] }))
-          : Promise.resolve({ data: [] }),
+          )
+          : Promise.resolve({ data: [] as Array<{ business_id: string; url: string; media_type: string; display_order: number }> }),
       ]);
 
       if (Array.isArray(coverMediaRows)) {
@@ -299,10 +350,13 @@ export async function GET(request: Request) {
       if (Array.isArray(attrRows)) {
         for (const row of attrRows) {
           if (!row?.business_id) continue;
-          const current = attrsMap.get(row.business_id) || {};
+          const current: CoverAttributesOverlay = attrsMap.get(row.business_id) || {};
           if (row.attribute_key === 'cover_offset_y') current.cover_offset_y = Number(row.attribute_value);
           if (row.attribute_key === 'cover_zoom') current.cover_zoom = Number(row.attribute_value);
-          if (row.attribute_key === 'cover_fit_mode') current.cover_fit_mode = row.attribute_value;
+          if (row.attribute_key === 'cover_fit_mode') {
+            current.cover_fit_mode =
+              row.attribute_value === 'cover' || row.attribute_value === 'contain' ? row.attribute_value : null;
+          }
           if (row.attribute_key === 'cover_background_color') current.cover_background_color = row.attribute_value;
           if (row.attribute_key === 'logo_background_color' || row.attribute_key === 'logo_bg_color') current.logo_background_color = row.attribute_value;
           attrsMap.set(row.business_id, current);
@@ -310,13 +364,13 @@ export async function GET(request: Request) {
       }
     }
 
-    const enrichBiz = (b: any) => {
+    const enrichBiz = (b: PublicBusinessesSearchItem) => {
       if (!b || typeof b !== 'object') return b;
       const extra = attrsMap.get(b.id) || {};
       const resolvedCover = isSafeImageCoverUrl(b.cover_url)
         ? b.cover_url.trim()
         : (validCoverMap.get(b.id) ?? null);
-      const publicBusiness = { ...b };
+      const publicBusiness: PublicBusinessesSearchItem = { ...b };
       delete publicBusiness.matched_by_sql;
       delete publicBusiness.sql_rank;
       delete publicBusiness.relevance_score;
@@ -328,10 +382,10 @@ export async function GET(request: Request) {
       };
     };
 
-    const activeCatsArray = Array.isArray(activeCategories) ? activeCategories : [];
-    const homeCatsArray = Array.isArray(payload.categories) ? payload.categories : [];
+    const activeCatsArray: PublicDirectoryCategoryItem[] = Array.isArray(activeCategories) ? activeCategories : [];
+    const homeCatsArray: PublicDirectoryCategoryItem[] = Array.isArray(payload.categories) ? payload.categories : [];
     const seenSlugs = new Set<string>();
-    const mergedCats: any[] = [];
+    const mergedCats: PublicDirectoryCategoryItem[] = [];
     for (const c of activeCatsArray) {
       if (c?.slug && !seenSlugs.has(c.slug)) {
         seenSlugs.add(c.slug);
@@ -356,29 +410,32 @@ export async function GET(request: Request) {
       homeCategories = [];
     }
 
-    const rawBanners = Array.isArray(payload.banners) ? payload.banners : [];
-    let enrichedBanners = rawBanners;
+    const rawBanners: PublicDirectoryBannerItem[] = Array.isArray(payload.banners) ? payload.banners : [];
+    let enrichedBanners: PublicDirectoryBannerItem[] = rawBanners;
     if (rawBanners.length > 0) {
       try {
         const bannerIds = rawBanners
-          .map((b: any) => b?.id)
-          .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+          .map((b) => b?.id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0);
         if (bannerIds.length > 0) {
           const { data: extraRows } = await adminDb
             .from('directory_banners')
             .select('id, action_type, target_image_url, target_pdf_url')
             .in('id', bannerIds);
           if (Array.isArray(extraRows) && extraRows.length > 0) {
-            const extraMap = new Map<string, any>(extraRows.map((r: any) => [r.id, r]));
-            enrichedBanners = rawBanners.map((b: any) => {
-              const extra = extraMap.get(b?.id);
+            const extraMap = new Map<
+              string,
+              { id: string; action_type: string | null; target_image_url: string | null; target_pdf_url: string | null }
+            >(extraRows.map((r) => [r.id, r]));
+            enrichedBanners = rawBanners.map((b) => {
+              const extra = b?.id ? extraMap.get(b.id) : undefined;
               return extra
                 ? {
-                    ...b,
-                    action_type: extra.action_type ?? null,
-                    target_image_url: extra.target_image_url ?? null,
-                    target_pdf_url: extra.target_pdf_url ?? null,
-                  }
+                  ...b,
+                  action_type: extra.action_type ?? null,
+                  target_image_url: extra.target_image_url ?? null,
+                  target_pdf_url: extra.target_pdf_url ?? null,
+                }
                 : b;
             });
           }
@@ -388,7 +445,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const rpcSettings = (payload.settings && typeof payload.settings === 'object' ? payload.settings : {}) as Record<string, unknown>;
+    const rpcSettings = payload.settings && typeof payload.settings === 'object' ? payload.settings : {};
     return NextResponse.json({
       settings: settings ?? rpcSettings,
       banners: enrichedBanners,

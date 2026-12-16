@@ -87,7 +87,14 @@ export interface PublicDirectoryHomeSettings {
   hero_subtitle?: string | null;
   hero_search_placeholder?: string | null;
   default_page_size?: number | null;
-  sections_config?: Array<{ id: string; enabled?: boolean; order?: number }> | null;
+  sections_config?: Array<{
+    id: string;
+    enabled?: boolean;
+    order?: number;
+    display_mode?: string;
+    speed?: number;
+    logo_style?: string;
+  }> | null;
   sponsored_display_mode?: 'cards' | 'logos' | null;
   sponsored_marquee_speed?: number | null;
   sponsored_logo_style?: 'standard' | 'clean' | null;
@@ -154,13 +161,21 @@ export interface PublicBusinessDetailRecord {
     external_url?: string | null;
     [key: string]: unknown;
   }>;
+  services?: Array<{
+    id?: string;
+    image_url?: string | null;
+    action_url?: string | null;
+    [key: string]: unknown;
+  }>;
+  events?: unknown[];
+  posts?: unknown[];
   certifications?: Array<{ id: string; url: string; zoom_percent: number }>;
   recognitions?: unknown[];
-  media?: Array<{ url?: string | null; media_type?: string | null; [key: string]: unknown }>;
+  media?: Array<{ url?: string | null; media_type?: string | null; display_order?: number | null; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 
-export interface InstitutionalRecognitionRow {
+export type InstitutionalRecognitionRow = {
   key: string;
   title: string;
   description: string | null;
@@ -171,9 +186,9 @@ export interface InstitutionalRecognitionRow {
   card_display: string | null;
   is_active: boolean;
   priority_order: number | null;
-}
+};
 
-export interface PublicDirectoryFunctions {
+export type PublicDirectoryFunctions = {
   _resolve_public_tenant_id: {
     Args: { p_host: string };
     Returns: string | null;
@@ -220,11 +235,194 @@ export interface PublicDirectoryFunctions {
     };
     Returns: PublicBusinessesSearchResponse;
   };
-}
+};
+
+export type PublicDirectoryExtraTables = {
+  businesses: {
+    Row: AppDatabase['public']['Tables']['businesses']['Row'] & {
+      city?: string | null;
+      state?: string | null;
+      is_pedra_fundamental?: boolean | null;
+      views_count?: number | null;
+      search_keywords?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['businesses']['Insert'] & Record<string, unknown>;
+    Update: AppDatabase['public']['Tables']['businesses']['Update'] & Record<string, unknown>;
+    Relationships: AppDatabase['public']['Tables']['businesses']['Relationships'];
+  };
+  directory_home_settings: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      hero_title: string;
+      hero_subtitle: string | null;
+      hero_search_placeholder: string | null;
+      default_page_size: number;
+      sections_config: Array<{
+        id: string;
+        enabled?: boolean;
+        order?: number;
+        display_mode?: string;
+        speed?: number;
+        logo_style?: string;
+      }>;
+      sponsored_display_mode: 'cards' | 'logos' | null;
+      sponsored_marquee_speed: number | null;
+      sponsored_logo_style: 'standard' | 'clean' | null;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [
+      {
+        foreignKeyName: 'directory_home_settings_tenant_id_fkey';
+        columns: ['tenant_id'];
+        isOneToOne: true;
+        referencedRelation: 'tenants';
+        referencedColumns: ['id'];
+      },
+    ];
+  };
+  directory_banners: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      title: string;
+      subtitle: string | null;
+      cta_text: string | null;
+      cta_url: string | null;
+      action_type: string | null;
+      target_image_url: string | null;
+      target_pdf_url: string | null;
+      image_desktop_url: string;
+      image_mobile_url: string | null;
+      city: string | null;
+      display_order: number;
+      is_active: boolean;
+      start_at: string | null;
+      end_at: string | null;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [
+      {
+        foreignKeyName: 'directory_banners_tenant_id_fkey';
+        columns: ['tenant_id'];
+        isOneToOne: false;
+        referencedRelation: 'tenants';
+        referencedColumns: ['id'];
+      },
+    ];
+  };
+  directory_featured_categories: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      category_id: string;
+      custom_title: string | null;
+      icon_name: string | null;
+      display_order: number;
+      is_active: boolean;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [
+      {
+        foreignKeyName: 'directory_featured_categories_category_id_fkey';
+        columns: ['category_id'];
+        isOneToOne: false;
+        referencedRelation: 'categories';
+        referencedColumns: ['id'];
+      },
+      {
+        foreignKeyName: 'directory_featured_categories_tenant_id_fkey';
+        columns: ['tenant_id'];
+        isOneToOne: false;
+        referencedRelation: 'tenants';
+        referencedColumns: ['id'];
+      },
+    ];
+  };
+  business_recognitions: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      business_id: string;
+      recognition_key: string;
+      is_active: boolean;
+      granted_at: string;
+      granted_by: string | null;
+      revoked_at: string | null;
+      justification: string | null;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [
+      {
+        foreignKeyName: 'fk_business_recognitions_business_tenant';
+        columns: ['business_id', 'tenant_id'];
+        isOneToOne: false;
+        referencedRelation: 'businesses';
+        referencedColumns: ['id', 'tenant_id'];
+      },
+      {
+        foreignKeyName: 'business_recognitions_recognition_key_fkey';
+        columns: ['recognition_key'];
+        isOneToOne: false;
+        referencedRelation: 'institutional_recognitions';
+        referencedColumns: ['key'];
+      },
+    ];
+  };
+  institutional_recognitions: {
+    Row: InstitutionalRecognitionRow & {
+      id: string;
+      tooltip: string | null;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+  business_certifications: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      business_id: string;
+      image_url: string;
+      storage_path: string | null;
+      display_order: number;
+      zoom_percent: number;
+      content_hash: string | null;
+      created_at: string;
+      updated_at: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [
+      {
+        foreignKeyName: 'fk_bus_certifications_business';
+        columns: ['tenant_id', 'business_id'];
+        isOneToOne: false;
+        referencedRelation: 'businesses';
+        referencedColumns: ['tenant_id', 'id'];
+      },
+    ];
+  };
+};
 
 export type PublicDirectoryDatabase = Omit<AppDatabase, 'public'> & {
-  public: Omit<AppDatabase['public'], 'Functions'> & {
-    Functions: AppDatabase['public']['Functions'] & PublicDirectoryFunctions;
+  public: Omit<AppDatabase['public'], 'Tables' | 'Functions'> & {
+    Tables: Omit<AppDatabase['public']['Tables'], keyof PublicDirectoryExtraTables> & PublicDirectoryExtraTables;
+    Functions: Omit<AppDatabase['public']['Functions'], keyof PublicDirectoryFunctions> & PublicDirectoryFunctions;
   };
 };
 
