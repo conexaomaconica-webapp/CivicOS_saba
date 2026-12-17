@@ -96,8 +96,9 @@ interface RotationSettingsRow {
 interface AuditLogRow {
   id: string;
   created_at: string;
-  action_type: string;
-  metadata: { actor_email?: string; summary?: string } | null;
+  action: string;
+  reason: string | null;
+  after_value: { actor_email?: string; summary?: string } | null;
 }
 
 interface BusinessPreviewRow {
@@ -282,9 +283,9 @@ export async function getAdminSmartRotationOverviewAction(): Promise<ActionRespo
         .eq('publication_status', 'published'),
       adminDb
         .from<AuditLogRow>('admin_audit_logs')
-        .select('id, created_at, action_type, before_state, after_state, metadata')
+        .select('id, created_at, action, reason, before_value, after_value')
         .eq('tenant_id', auth.tenantId)
-        .in('action_type', ['ROTATION_SETTINGS_UPDATED', 'ROTATION_SETTINGS_RESET', 'ROTATION_CYCLE_FORCED'])
+        .in('action', ['ROTATION_SETTINGS_UPDATED', 'ROTATION_SETTINGS_RESET', 'ROTATION_CYCLE_FORCED'])
         .order('created_at', { ascending: false })
         .limit(15),
     ]);
@@ -303,9 +304,9 @@ export async function getAdminSmartRotationOverviewAction(): Promise<ActionRespo
     const auditHistory: SmartRotationAuditEntry[] = (Array.isArray(auditRes.data) ? auditRes.data : []).map((row) => ({
       id: String(row.id),
       created_at: String(row.created_at),
-      action_type: String(row.action_type),
-      actor_email: String(row.metadata?.actor_email || 'admin'),
-      summary: String(row.metadata?.summary || row.action_type),
+      action_type: String(row.action),
+      actor_email: String(row.after_value?.actor_email || 'admin'),
+      summary: String(row.reason || row.after_value?.summary || row.action),
     }));
 
     return {
@@ -399,18 +400,16 @@ export async function saveSmartRotationSettingsAction(
         .in('status', ['active', 'superseded']);
     }
 
+    const summary = `Rotatividade: ${s.rotation_enabled ? 'Ativa' : 'Inativa'} | Impulsionamento: ${s.smart_boost_enabled ? 'Ativo' : 'Inativo'} | Ciclo: ${s.renewal_interval_hours}h`;
     const { error: auditErr } = await adminDb.from('admin_audit_logs').insert({
       tenant_id: auth.tenantId,
-      admin_id: auth.userId,
-      action_type: 'ROTATION_SETTINGS_UPDATED',
+      actor_id: auth.userId,
+      action: 'ROTATION_SETTINGS_UPDATED',
       entity_type: 'business_rotation_settings',
       entity_id: auth.tenantId,
-      before_state: beforeRow || null,
-      after_state: payload,
-      metadata: {
-        actor_email: auth.userEmail,
-        summary: `Rotatividade: ${s.rotation_enabled ? 'Ativa' : 'Inativa'} | Impulsionamento: ${s.smart_boost_enabled ? 'Ativo' : 'Inativo'} | Ciclo: ${s.renewal_interval_hours}h`,
-      },
+      before_value: beforeRow || null,
+      after_value: { ...payload, actor_email: auth.userEmail, summary },
+      reason: summary,
     });
     if (auditErr) {
       return { success: false, error: auditErr.message };
@@ -557,16 +556,15 @@ export async function forceGenerateRotationCycleAction(): Promise<ActionResponse
       return { success: false, error: rpcErr?.message || 'Não foi possível gerar o ciclo de distribuição.' };
     }
 
+    const summary = `Nova distribuição gerada manualmente (ciclo ${String(cycleId).slice(0, 8)}).`;
     const { error: auditErr } = await adminDb.from('admin_audit_logs').insert({
       tenant_id: auth.tenantId,
-      admin_id: auth.userId,
-      action_type: 'ROTATION_CYCLE_FORCED',
+      actor_id: auth.userId,
+      action: 'ROTATION_CYCLE_FORCED',
       entity_type: 'business_rotation_cycles',
       entity_id: String(cycleId),
-      metadata: {
-        actor_email: auth.userEmail,
-        summary: `Nova distribuição gerada manualmente (ciclo ${String(cycleId).slice(0, 8)}).`,
-      },
+      after_value: { cycle_id: String(cycleId), actor_email: auth.userEmail, summary },
+      reason: summary,
     });
     if (auditErr) {
       return { success: false, error: auditErr.message };
