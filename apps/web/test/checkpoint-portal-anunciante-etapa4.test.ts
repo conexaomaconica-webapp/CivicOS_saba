@@ -8,25 +8,24 @@ vi.mock('../src/lib/supabase/server', () => ({
     return Promise.resolve({
       from: vi.fn().mockImplementation((table: string) => {
         if (table === 'businesses') {
+          const business = {
+            id: 'biz_001',
+            owner_id: 'user_anunciante_1',
+            tenant_id: '11111111-1111-4111-8111-111111111111',
+            name: 'Empresa Teste Fraterna',
+            slug: 'empresa-teste-fraterna',
+            city: 'Feira de Santana',
+            state: 'BA',
+            whatsapp: '75999998888',
+            description: 'Prestação de serviços contábeis e consultoria tributária fraterna.',
+            logo_url: 'https://exemplo.com/logo.png',
+            cover_url: 'https://exemplo.com/cover.png',
+          };
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
-            order: vi.fn().mockReturnThis(),
-            limit: vi.fn().mockReturnThis(),
-            maybeSingle: vi.fn().mockResolvedValue({
-              data: {
-                id: 'biz_001',
-                name: 'Empresa Teste Fraterna',
-                slug: 'empresa-teste-fraterna',
-                city: 'Feira de Santana',
-                state: 'BA',
-                whatsapp: '75999998888',
-                description: 'Prestação de serviços contábeis e consultoria tributária fraterna.',
-                logo_url: 'https://exemplo.com/logo.png',
-                cover_url: 'https://exemplo.com/cover.png',
-              },
-              error: null,
-            }),
+            order: vi.fn().mockResolvedValue({ data: [business], error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: business, error: null }),
           };
         }
         if (table === 'analytics_events') {
@@ -39,11 +38,15 @@ vi.mock('../src/lib/supabase/server', () => ({
           };
         }
         return {
+          in: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
           select: vi.fn().mockReturnThis(),
           maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
         };
       }),
-      rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
+      rpc: vi.fn((name: string) => Promise.resolve({ data: name === 'get_canonical_business_views_counts' ? { biz_001: mockEvents.filter(event => event.event_name === 'view').length } : null, error: null })),
       auth: {
         getUser: vi.fn().mockResolvedValue({
           data: { user: { id: 'user_anunciante_1' } },

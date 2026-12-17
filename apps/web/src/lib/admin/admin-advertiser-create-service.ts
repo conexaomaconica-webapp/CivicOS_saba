@@ -5,6 +5,7 @@ import { canWriteCampaignControls, isCampaignCutoverReady, isCampaignPreviewRead
 import { createClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
 import { resolveCanonicalAdminTenant } from './admin-tenant-context';
+import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
 import { validateEmail, validateName, validatePassword } from '@/lib/auth/validation';
 import { sanitizeCnpj, validatePhone } from '@/lib/onboarding/onboarding-validation';
 import type { AppDatabase } from '@/types/database-extensions';
@@ -68,6 +69,7 @@ export async function createAdminAdvertiserAction(
     // 1. Resolve primeiro o tenant público canônico do domínio. O perfil de um
     // administrador de plataforma pode pertencer ao tenant global e não deve
     // deslocar novos anunciantes para fora do diretório público.
+    if (input.tenantId !== tenantId) return { success: false, error: 'Tenant incompatível com o cadastro.' };
     const responsibleName = input.responsibleName.trim();
     const responsibleEmail = input.responsibleEmail.trim().toLowerCase();
     const temporaryPassword = input.temporaryPassword;
@@ -128,7 +130,7 @@ export async function createAdminAdvertiserAction(
     if (!plan && !['esquadro', 'compasso', 'acacia'].includes(planCode)) {
       return { success: false, error: 'Plano não disponível.' };
     }
-    if (duplicate && (!isLaunchPromo && !campaignId || duplicate.publication_status !== 'draft' || duplicate.commercial_status !== 'pre_cadastro')) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
+    if (duplicate && (duplicate.publication_status !== 'draft' || duplicate.commercial_status !== 'pre_cadastro')) return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
     if (duplicate && isLaunchPromo && duplicate.plan_tier !== 'acacia') return { success: false, error: 'Este documento (CNPJ/CPF) já está cadastrado neste tenant.' };
 
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -168,6 +170,13 @@ export async function createAdminAdvertiserAction(
         return { success: false, error: 'Já existe um cadastro para este documento.' };
       }
     }
+    if (duplicate && !isLaunchPromo && !campaignId) {
+      const { data: responsible, error } = await adminClient.from('business_responsibles')
+        .select('id').eq('tenant_id', tenantId).eq('business_id', duplicate.id).maybeSingle();
+      if (error || responsible || duplicate.plan_tier !== planCode) {
+        return { success: false, error: 'Já existe um cadastro para este documento.' };
+      }
+    }
     if (isLaunchPromo && !duplicate) {
       const enrollment = await validateCampaignEnrollment(adminClient, {
         tenantId,
@@ -181,6 +190,10 @@ export async function createAdminAdvertiserAction(
     }
 
     const existingProfile = await findInternalProfileByEmail(adminClient, responsibleEmail);
+
+    if (existingProfile?.id === admin.id || duplicate?.owner_id === admin.id || isPlatformAdminRole(existingProfile?.role)) {
+      return { success: false, error: 'Informe a conta do anunciante responsável.' };
+    }
 
     let ownerId = duplicate?.owner_id ?? existingProfile?.id ?? null;
     let temporaryPasswordCreated = false;
@@ -236,60 +249,17 @@ export async function createAdminAdvertiserAction(
       return { success: false, error: businessError?.message ?? 'Não foi possível criar a empresa.' };
     }
 
-    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
+    // A chave composta e a FK da migration 083 protegem o tenant e o responsável existente.
     try {
-      await (adminClient as any).from('business_responsibles').insert({
+      const { error } = await adminClient.from('business_responsibles').upsert({
         tenant_id: tenantId,
         business_id: business.id,
         name: responsibleName,
-        email: responsibleEmail,
-        phone: phone || null,
-        is_primary: true,
-      });
-    } catch (_respErr) {
-      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
-    }
-
-    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
-    try {
-      await (adminClient as any).from('business_responsibles').insert({
-        tenant_id: tenantId,
-        business_id: business.id,
-        name: responsibleName,
-        email: responsibleEmail,
-        phone: phone || null,
-        is_primary: true,
-      });
-    } catch (_respErr) {
-      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
-    }
-
-    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
-    try {
-      await (adminClient as any).from('business_responsibles').insert({
-        tenant_id: tenantId,
-        business_id: business.id,
-        name: responsibleName,
-        email: responsibleEmail,
-        phone: phone || null,
-        is_primary: true,
-      });
-    } catch (_respErr) {
-      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
-    }
-
-    // Registra o responsável real da empresa em business_responsibles (separado do admin criador)
-    try {
-      await (adminClient as any).from('business_responsibles').insert({
-        tenant_id: tenantId,
-        business_id: business.id,
-        name: responsibleName,
-        email: responsibleEmail,
-        phone: phone || null,
-        is_primary: true,
-      });
-    } catch (_respErr) {
-      console.warn('[admin-advertiser-create] Falha não impeditiva ao registrar business_responsibles.');
+      }, { onConflict: 'tenant_id,business_id', ignoreDuplicates: true });
+      if (error) throw error;
+    } catch {
+      console.error('[admin-advertiser-create] Falha ao persistir o responsável empresarial.');
+      return { success: false, error: 'Cadastro parcial. O responsável da empresa ainda precisa ser confirmado.' };
     }
 
     // Vincula a categoria principal na tabela relacional business_categories

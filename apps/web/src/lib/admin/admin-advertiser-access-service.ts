@@ -76,7 +76,8 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
     ] = await Promise.all([
       reader
         .from('business_responsibles')
-        .select('name, email, phone, avatar_url')
+        .select('*')
+        .eq('tenant_id', biz.tenant_id)
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .limit(1)

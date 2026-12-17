@@ -254,7 +254,7 @@ export async function getAdvertiserPlanBillingDTOAction(targetBusinessId?: strin
           version: contractRes.contract.version || 'v1.0',
           sha256_hash: contractRes.contract.sha256_hash,
           signed_at: contractRes.contract.accepted_at || contractRes.contract.signed_at,
-          ip_address: contractRes.contract.ip_address,
+          ip_address: '',
           user_agent: contractRes.contract.user_agent,
           rendered_text: contractRes.contract.rendered_text,
         };

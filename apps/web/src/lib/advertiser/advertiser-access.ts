@@ -81,7 +81,8 @@ async function resolveAdvertiserIdentityForBusiness(
   try {
     const { data } = await reader
       .from('business_responsibles')
-      .select('name, email, phone, avatar_url')
+      .select('*')
+      .eq('tenant_id', business.tenant_id)
       .eq('business_id', business.id)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -111,16 +112,16 @@ async function resolveAdvertiserIdentityForBusiness(
 
     // Se o owner_id da empresa aponta para um administrador mas há um responsável real distinto,
     // prioriza os dados do responsável real e sinaliza o conflito de titularidade.
-    if (ownerIsAdmin && responsibleRow && (!ownerProfile?.email || responsibleRow.email !== ownerProfile?.email)) {
+    if (ownerIsAdmin) {
       return {
         userId: null,
-        name: responsibleRow.name || null,
-        email: responsibleRow.email || null,
-        phone: responsibleRow.phone || null,
-        avatarUrl: responsibleRow.avatar_url || null,
+        name: responsibleRow?.name || null,
+        email: responsibleRow?.email || null,
+        phone: responsibleRow?.phone || null,
+        avatarUrl: responsibleRow?.avatar_url || null,
         city: null,
         state: null,
-        source: 'business_responsible',
+        source: responsibleRow ? 'business_responsible' : 'none',
         ownerIsAdminConflict: true,
       };
     }

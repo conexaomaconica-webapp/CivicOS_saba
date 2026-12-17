@@ -366,13 +366,15 @@ describe('Etapa C — Painel do Anunciante (/anunciante/resultados)', () => {
       funnel: { views: 0, interactions: 0, whatsapp: 0, routes: 0 },
     };
 
-    render(<AdvertiserResultsClient initialData={emptyDto} />);
+    const { rerender } = render(<AdvertiserResultsClient initialData={{ ...emptyDto, business: { ...emptyDto.business, is_published: false } }} />);
+    expect(screen.getByRole('link', { name: /Pré-visualizar e aprovar anúncio/i }).getAttribute('href')).toBe('/guia/alpha-engenharia?preview=true');
+    rerender(<AdvertiserResultsClient key="published" initialData={{ ...emptyDto, business: { ...emptyDto.business, is_published: true } }} />);
 
     expect(screen.getByText(/Seu anúncio ainda está começando a receber visitas/i)).toBeTruthy();
     expect(
       screen.getByText(/Assim que visitantes e membros abrirem seu perfil e interagirem via WhatsApp/i)
     ).toBeTruthy();
-    expect(screen.getByText(/Ver meu anúncio no Guia/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ver meu anúncio no Guia/i }).getAttribute('href')).toBe('/guia/alpha-engenharia');
   });
 
   it('cobre explicitamente os 10 indicadores canônicos de telemetria e tráfego', () => {
