@@ -1,5 +1,6 @@
 'use server';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerSideClient } from '@/lib/supabase/server';
 import { findAdvertiserBusiness } from '@/lib/advertiser/advertiser-access';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
@@ -8,13 +9,122 @@ import { revalidatePath } from 'next/cache';
 import { anonymizeIpForAudit } from '@/lib/contracts/contract-constants';
 import { COMMERCIAL_STATUS } from '@/lib/commercial-onboarding-status';
 import { ensurePostSignatureCheckoutAction } from '@/lib/advertiser/advertiser-portal-checkout';
+import type { AppDatabase } from '@/types/database-extensions';
+
+type ContractStatus = 'draft' | 'awaiting_signature' | 'signed' | 'voided' | 'superseded';
+
+type ContractServiceExtraTables = {
+  businesses: {
+    Row: AppDatabase['public']['Tables']['businesses']['Row'] & {
+      commercial_status?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['businesses']['Insert'] & {
+      commercial_status?: string | null;
+    };
+    Update: AppDatabase['public']['Tables']['businesses']['Update'] & {
+      commercial_status?: string | null;
+    };
+    Relationships: AppDatabase['public']['Tables']['businesses']['Relationships'];
+  };
+  contracts: {
+    Row: {
+      id: string;
+      business_id: string;
+      tenant_id: string | null;
+      status: ContractStatus;
+      version_id: string;
+      created_at: string;
+      updated_at?: string | null;
+    };
+    Insert: Record<string, unknown>;
+    Update: {
+      status?: ContractStatus;
+      updated_at?: string;
+    };
+    Relationships: [];
+  };
+  contract_acceptances: {
+    Row: {
+      id: string;
+      contract_id: string;
+      snapshot_id: string;
+      business_id: string;
+      tenant_id: string;
+      user_id: string;
+      accepted_at: string;
+      ip_address: string | null;
+      user_agent: string | null;
+    };
+    Insert: {
+      contract_id: string;
+      snapshot_id: string;
+      business_id: string;
+      tenant_id: string;
+      user_id: string;
+      accepted_at: string;
+      ip_address: string;
+      user_agent: string;
+    };
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+  contract_snapshots: {
+    Row: {
+      id: string;
+      contract_id: string;
+      rendered_text: string;
+      sha256_hash: string;
+      created_at: string;
+      signature_image_data: string | null;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+  contract_versions: {
+    Row: {
+      id: string;
+      version: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+  advertiser_notifications: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      business_id: string;
+      type: string;
+      title: string;
+      message: string;
+      is_read: boolean;
+    };
+    Insert: {
+      tenant_id: string;
+      business_id: string;
+      type: string;
+      title: string;
+      message: string;
+      is_read: boolean;
+    };
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+};
+
+type ContractServiceDatabase = Omit<AppDatabase, 'public'> & {
+  public: Omit<AppDatabase['public'], 'Tables'> & {
+    Tables: Omit<AppDatabase['public']['Tables'], keyof ContractServiceExtraTables> & ContractServiceExtraTables;
+  };
+};
 
 export interface AdvertiserContractDTO {
   business: { id: string; name: string; legal_name: string | null; document: string | null } | null;
   contract: {
     id: string;
     snapshot_id: string;
-    status: 'draft' | 'awaiting_signature' | 'signed' | 'voided' | 'superseded';
+    status: ContractStatus;
     signed: boolean;
     version: string;
     sha256_hash: string;
@@ -40,13 +150,13 @@ export async function getAdvertiserContractAction(): Promise<AdvertiserContractD
     if (!business) return { business: null, contract: null };
 
     const summary = {
-      id: business.id as string,
-      name: business.name as string,
-      legal_name: (business.legal_name as string | null) ?? null,
-      document: (business.cnpj_cpf || business.cnpj || null) as string | null,
+      id: business.id,
+      name: business.name,
+      legal_name: business.legal_name ?? null,
+      document: business.cnpj_cpf || business.cnpj || null,
     };
 
-    const reader: any = createServiceRoleClient() ?? supabase;
+    const reader = (createServiceRoleClient() ?? supabase) as unknown as SupabaseClient<ContractServiceDatabase>;
 
     const { data: contractRows } = await reader
       .from('contracts')
@@ -55,20 +165,20 @@ export async function getAdvertiserContractAction(): Promise<AdvertiserContractD
       .order('created_at', { ascending: false })
       .limit(20);
 
-    const contracts = (contractRows || []).filter((row: any) => !['voided', 'superseded'].includes(row.status));
+    const contracts = (contractRows || []).filter((row) => !['voided', 'superseded'].includes(row.status));
     if (contracts.length === 0) return { business: summary, contract: null };
 
     const { data: acceptance } = await reader
       .from('contract_acceptances')
       .select('id, contract_id, snapshot_id, accepted_at')
-      .in('contract_id', contracts.map((row: any) => row.id))
+      .in('contract_id', contracts.map((row) => row.id))
       .order('accepted_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
     const contractRow = acceptance
-      ? contracts.find((row: any) => row.id === acceptance.contract_id)
-      : contracts.find((row: any) => row.status === 'signed') || contracts[0];
+      ? contracts.find((row) => row.id === acceptance.contract_id)
+      : contracts.find((row) => row.status === 'signed') || contracts[0];
     if (!contractRow) return { business: summary, contract: null };
 
     let snapshotQuery = reader
@@ -122,7 +232,7 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
       return { success: false, message: 'Empresa do anunciante não localizada.' };
     }
 
-    const db: any = createServiceRoleClient() ?? supabase;
+    const db = (createServiceRoleClient() ?? supabase) as unknown as SupabaseClient<ContractServiceDatabase>;
 
     // 1. Verificar vínculo maçônico aprovado antes de permitir assinatura
     const { data: masonic } = await db
@@ -133,17 +243,19 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
       .limit(1)
       .maybeSingle();
 
+    const allowedForSignatureStatuses: readonly string[] = [
+      COMMERCIAL_STATUS.VINCULO_VERIFICADO,
+      COMMERCIAL_STATUS.DADOS_COMERCIAIS_CONFERIDOS,
+      COMMERCIAL_STATUS.CONTRATO_GERADO,
+      COMMERCIAL_STATUS.CONTRATO_ENVIADO,
+      COMMERCIAL_STATUS.CONTRATO_ASSINADO,
+      COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO,
+    ];
+
     const masonicOk =
       masonic?.status === 'verified' ||
       business.masonic_validation_status === 'verified' ||
-      [
-        COMMERCIAL_STATUS.VINCULO_VERIFICADO,
-        COMMERCIAL_STATUS.DADOS_COMERCIAIS_CONFERIDOS,
-        COMMERCIAL_STATUS.CONTRATO_GERADO,
-        COMMERCIAL_STATUS.CONTRATO_ENVIADO,
-        COMMERCIAL_STATUS.CONTRATO_ASSINADO,
-        COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO,
-      ].includes(business.commercial_status);
+      Boolean(business.commercial_status && allowedForSignatureStatuses.includes(business.commercial_status));
 
     if (!masonicOk) {
       return {
@@ -232,15 +344,15 @@ export async function signAdvertiserContractFromPortalAction(contractId: string)
       .update({ status: 'signed', updated_at: nowIso })
       .eq('id', contractId);
 
-    if (
-      [
-        COMMERCIAL_STATUS.VINCULO_VERIFICADO,
-        COMMERCIAL_STATUS.DADOS_COMERCIAIS_CONFERIDOS,
-        COMMERCIAL_STATUS.CONTRATO_GERADO,
-        COMMERCIAL_STATUS.CONTRATO_ENVIADO,
-        COMMERCIAL_STATUS.CONTRATO_ASSINADO,
-      ].includes(business.commercial_status)
-    ) {
+    const advanceToPaymentStatuses: readonly string[] = [
+      COMMERCIAL_STATUS.VINCULO_VERIFICADO,
+      COMMERCIAL_STATUS.DADOS_COMERCIAIS_CONFERIDOS,
+      COMMERCIAL_STATUS.CONTRATO_GERADO,
+      COMMERCIAL_STATUS.CONTRATO_ENVIADO,
+      COMMERCIAL_STATUS.CONTRATO_ASSINADO,
+    ];
+
+    if (business.commercial_status && advanceToPaymentStatuses.includes(business.commercial_status)) {
       await db
         .from('businesses')
         .update({ commercial_status: COMMERCIAL_STATUS.AGUARDANDO_PAGAMENTO, updated_at: nowIso })

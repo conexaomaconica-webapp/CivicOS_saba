@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { assertPlatformAdminAccess } from '@/lib/admin/admin-auth-helper';
 import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
 import { validateEmail, validateName } from '@/lib/auth/validation';
@@ -13,6 +13,99 @@ import { getCommercialPlanName, normalizeCanonicalPlanCode } from '@/lib/billing
 import { normalizeMasonicLinkStatus } from '@/lib/advertiser/advertiser-contracting-state';
 import { sendEmail } from '@/lib/email/send-email';
 import type { AppDatabase } from '@/types/database-extensions';
+
+type AdminAccessExtraTables = {
+  businesses: {
+    Row: AppDatabase['public']['Tables']['businesses']['Row'] & {
+      commercial_status?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['businesses']['Insert'] & {
+      commercial_status?: string | null;
+    };
+    Update: AppDatabase['public']['Tables']['businesses']['Update'] & {
+      commercial_status?: string | null;
+    };
+    Relationships: AppDatabase['public']['Tables']['businesses']['Relationships'];
+  };
+  business_responsibles: {
+    Row: AppDatabase['public']['Tables']['business_responsibles']['Row'] & {
+      email?: string | null;
+      phone?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['business_responsibles']['Insert'];
+    Update: AppDatabase['public']['Tables']['business_responsibles']['Update'];
+    Relationships: [];
+  };
+  profiles: {
+    Row: AppDatabase['public']['Tables']['profiles']['Row'] & {
+      full_name?: string | null;
+      phone?: string | null;
+      avatar_url?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['profiles']['Insert'];
+    Update: AppDatabase['public']['Tables']['profiles']['Update'];
+    Relationships: AppDatabase['public']['Tables']['profiles']['Relationships'];
+  };
+  business_commercial_terms: {
+    Row: AppDatabase['public']['Tables']['business_commercial_terms']['Row'] & {
+      commercial_modality?: string | null;
+      is_courtesy?: boolean | null;
+      discount_percent?: number | null;
+    };
+    Insert: AppDatabase['public']['Tables']['business_commercial_terms']['Insert'];
+    Update: AppDatabase['public']['Tables']['business_commercial_terms']['Update'];
+    Relationships: AppDatabase['public']['Tables']['business_commercial_terms']['Relationships'];
+  };
+  admin_audit_logs: {
+    Row: {
+      id: string;
+      tenant_id: string;
+      actor_id: string | null;
+      entity_type: string;
+      entity_id: string;
+      action: string | null;
+      reason: string | null;
+      before_value?: Record<string, unknown> | null;
+      after_value?: Record<string, unknown> | null;
+      created_at: string;
+    };
+    Insert: {
+      tenant_id: string;
+      actor_id: string;
+      entity_type: string;
+      entity_id: string;
+      action: string;
+      before_value?: Record<string, unknown> | null;
+      after_value?: Record<string, unknown> | null;
+      reason?: string | null;
+    };
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+};
+
+type AdminAccessDatabase = Omit<AppDatabase, 'public'> & {
+  public: Omit<AppDatabase['public'], 'Tables'> & {
+    Tables: Omit<AppDatabase['public']['Tables'], keyof AdminAccessExtraTables> & AdminAccessExtraTables;
+  };
+};
+
+interface OwnerProfileRow {
+  id: string;
+  name: string | null;
+  full_name?: string | null;
+  email: string | null;
+  phone?: string | null;
+  avatar_url?: string | null;
+  role: string | null;
+}
+
+interface InviteMeta {
+  status?: string;
+  sent_at?: string;
+  expires_at?: string;
+  email?: string;
+}
 
 export interface AdminAdvertiserAccessDTO {
   businessId: string;
@@ -38,11 +131,11 @@ export interface AdminAdvertiserAccessDTO {
   history: Array<{ id: string; action: string; description: string; date: string; actor: string }>;
 }
 
-function getStrictAdminClient() {
+function getStrictAdminClient(): SupabaseClient<AdminAccessDatabase> | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  return createClient<AppDatabase>(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createClient<AdminAccessDatabase>(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
 export async function getAdminAdvertiserAccessAction(businessId: string): Promise<{
@@ -53,7 +146,8 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
   try {
     const { supabase } = await assertPlatformAdminAccess();
     const adminClient = getStrictAdminClient();
-    const reader: any = adminClient ?? supabase;
+    const fallbackSupabase: unknown = supabase;
+    const reader = adminClient ?? (fallbackSupabase as SupabaseClient<AdminAccessDatabase>);
 
     const { data: biz, error: bizErr } = await reader
       .from('businesses')
@@ -116,7 +210,7 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
         .limit(15),
     ]);
 
-    let ownerProfile: any = null;
+    let ownerProfile: OwnerProfileRow | null = null;
     let authUserActivated = false;
     if (biz.owner_id) {
       const { data: prof } = await reader
@@ -143,15 +237,10 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
         ? 'admin_conflict'
         : 'linked';
 
-    let inviteMeta: {
-      status?: string;
-      sent_at?: string;
-      expires_at?: string;
-      email?: string;
-    } = {};
+    let inviteMeta: InviteMeta = {};
     if (inviteAttrRow?.attribute_value) {
       try {
-        inviteMeta = JSON.parse(String(inviteAttrRow.attribute_value));
+        inviteMeta = JSON.parse(String(inviteAttrRow.attribute_value)) as InviteMeta;
       } catch {
         inviteMeta = {};
       }
@@ -180,14 +269,15 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
       biz.publication_status ?? null,
     );
     const planName = getCommercialPlanName(normalizeCanonicalPlanCode(biz.plan_tier));
-    const hasSignedContract = Boolean(contractRes.acceptance || contractRes.contract?.status === 'signed');
+    const resolvedContract = contractRes.contract as { status?: string | null } | null;
+    const hasSignedContract = Boolean(contractRes.acceptance || resolvedContract?.status === 'signed');
     const contractStatus: AdminAdvertiserAccessDTO['contractStatus'] = hasSignedContract
       ? 'signed'
-      : contractRes.contract
+      : resolvedContract
         ? 'awaiting_signature'
         : 'not_generated';
 
-    const invoiceList: any[] = Array.isArray(invoicesData)
+    const invoiceList = Array.isArray(invoicesData)
       ? invoicesData
       : invoicesData
         ? [invoicesData]
@@ -197,8 +287,8 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
     );
     const invoiceRow = paidInvoice ?? invoiceList[0] ?? null;
 
-    const invoiceIds = invoiceList.map((inv) => inv?.id).filter(Boolean);
-    let paymentList: any[] = [];
+    const invoiceIds = invoiceList.map((inv) => inv?.id).filter((id): id is string => Boolean(id));
+    let paymentList: Array<{ status: string | null }> = [];
     if (invoiceIds.length > 0) {
       const { data: paymentsData } = await reader
         .from('payments')
@@ -224,20 +314,26 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
       hasInvoices: Boolean(invoiceRow || paymentRow),
     });
 
-    const termsAny = termsRow as any;
-    const rawModality = String(termsAny?.commercial_modality || termsAny?.payment_method || '').toLowerCase();
+    const termsRecord = termsRow as {
+      commercial_modality?: string | null;
+      payment_method?: string | null;
+      is_courtesy?: boolean | null;
+      discount_percent?: number | null;
+      amount_cents?: number | null;
+    } | null;
+    const rawModality = String(termsRecord?.commercial_modality || termsRecord?.payment_method || '').toLowerCase();
     const hasException = Boolean(
-      termsAny?.is_courtesy === true ||
-        termsAny?.discount_percent === 100 ||
+      termsRecord?.is_courtesy === true ||
+        termsRecord?.discount_percent === 100 ||
         ['permuta_100', 'parceria', 'cortesia'].includes(rawModality) ||
-        (typeof termsAny?.amount_cents === 'number' && termsAny.amount_cents === 0),
+        (typeof termsRecord?.amount_cents === 'number' && termsRecord.amount_cents === 0),
     );
     const portalEligible =
       accountStatus === 'linked' &&
       (biz.publication_status === 'published' ||
         (masonicStatus === 'verified' && hasSignedContract && (billing.status === 'paid' || hasException)));
 
-    const creatorLog = (auditRows || []).find((a: any) =>
+    const creatorLog = (auditRows || []).find((a) =>
       String(a.action || '').includes('ADMIN_CREATE_ADVERTISER') || String(a.action || '').includes('CREATE_BUSINESS')
     );
     let adminCreatorName: string | null = null;
@@ -284,7 +380,7 @@ export async function getAdminAdvertiserAccessAction(businessId: string): Promis
         portalEligible,
         adminCreatorName,
         adminCreatorEmail,
-        history: (auditRows || []).map((a: any) => ({
+        history: (auditRows || []).map((a) => ({
           id: String(a.id),
           action: String(a.action || ''),
           description: String(a.reason || ''),
@@ -310,20 +406,21 @@ export async function linkExistingAdvertiserAccountAction(
 
     const adminClient = getStrictAdminClient();
     if (!adminClient) return { success: false, error: 'Configuração administrativa do Supabase ausente.' };
+    const baseAdminClient = adminClient as unknown as Parameters<typeof findInternalProfileByEmail>[0];
 
-    const { data: biz } = await (adminClient as any)
+    const { data: biz } = await adminClient
       .from('businesses')
       .select('id, tenant_id, owner_id, name')
       .eq('id', businessId)
       .maybeSingle();
     if (!biz) return { success: false, error: 'Empresa não localizada.' };
 
-    const profile = await findInternalProfileByEmail(adminClient, email);
+    const profile = await findInternalProfileByEmail(baseAdminClient, email);
     if (!profile?.id) {
       return { success: false, error: 'Nenhuma conta localizada para este e-mail. Envie um convite para o anunciante criar o acesso.' };
     }
 
-    const { data: targetFullProfile } = await (adminClient as any)
+    const { data: targetFullProfile } = await adminClient
       .from('profiles')
       .select('id, name, full_name, email, phone, role')
       .eq('id', profile.id)
@@ -333,13 +430,13 @@ export async function linkExistingAdvertiserAccountAction(
       return { success: false, error: 'Não é permitido vincular uma conta de administrador da plataforma como titular de empresa anunciante.' };
     }
 
-    const { error: updateErr } = await (adminClient as any)
+    const { error: updateErr } = await adminClient
       .from('businesses')
       .update({ owner_id: profile.id, updated_at: new Date().toISOString() })
       .eq('id', businessId);
     if (updateErr) return { success: false, error: `Falha ao vincular titularidade: ${updateErr.message}` };
 
-    await provisionAuthorizedMembership(adminClient, {
+    await provisionAuthorizedMembership(baseAdminClient, {
       userId: profile.id,
       tenantId: biz.tenant_id,
       profileRole: 'anunciante',
@@ -348,7 +445,7 @@ export async function linkExistingAdvertiserAccountAction(
       createdBy: admin.id,
     });
 
-    await (adminClient as any).from('admin_audit_logs').insert({
+    await adminClient.from('admin_audit_logs').insert({
       tenant_id: biz.tenant_id,
       actor_id: admin.id,
       entity_type: 'business',
@@ -380,15 +477,16 @@ export async function sendAdvertiserAccessInviteAction(
 
     const adminClient = getStrictAdminClient();
     if (!adminClient) return { success: false, error: 'Configuração administrativa do Supabase ausente.' };
+    const baseAdminClient = adminClient as unknown as Parameters<typeof findInternalProfileByEmail>[0];
 
-    const { data: biz } = await (adminClient as any)
+    const { data: biz } = await adminClient
       .from('businesses')
       .select('id, tenant_id, name, owner_id')
       .eq('id', businessId)
       .maybeSingle();
     if (!biz) return { success: false, error: 'Empresa não localizada.' };
 
-    const existing = await findInternalProfileByEmail(adminClient, email);
+    const existing = await findInternalProfileByEmail(baseAdminClient, email);
     if (existing?.id) {
       return {
         success: false,
@@ -418,12 +516,12 @@ export async function sendAdvertiserAccessInviteAction(
     }
 
     const invitedUserId = linkData.user.id;
-    await (adminClient as any)
+    await adminClient
       .from('businesses')
       .update({ owner_id: invitedUserId, updated_at: new Date().toISOString() })
       .eq('id', businessId);
 
-    await provisionAuthorizedMembership(adminClient, {
+    await provisionAuthorizedMembership(baseAdminClient, {
       userId: invitedUserId,
       tenantId: biz.tenant_id,
       profileRole: 'anunciante',
@@ -434,7 +532,7 @@ export async function sendAdvertiserAccessInviteAction(
 
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
     const sentAt = new Date().toISOString();
-    await (adminClient as any)
+    await adminClient
       .from('business_attributes')
       .upsert(
         {
@@ -461,7 +559,7 @@ export async function sendAdvertiserAccessInviteAction(
       }).catch(() => {});
     }
 
-    await (adminClient as any).from('admin_audit_logs').insert({
+    await adminClient.from('admin_audit_logs').insert({
       tenant_id: biz.tenant_id,
       actor_id: admin.id,
       entity_type: 'business',
@@ -484,14 +582,14 @@ export async function cancelPendingAdvertiserInviteAction(businessId: string): P
     const adminClient = getStrictAdminClient();
     if (!adminClient) return { success: false, error: 'Configuração administrativa do Supabase ausente.' };
 
-    const { data: biz } = await (adminClient as any)
+    const { data: biz } = await adminClient
       .from('businesses')
       .select('id, tenant_id')
       .eq('id', businessId)
       .maybeSingle();
     if (!biz) return { success: false, error: 'Empresa não localizada.' };
 
-    await (adminClient as any)
+    await adminClient
       .from('business_attributes')
       .upsert(
         {
@@ -506,7 +604,7 @@ export async function cancelPendingAdvertiserInviteAction(businessId: string): P
         { onConflict: 'business_id,attribute_key' },
       );
 
-    await (adminClient as any).from('admin_audit_logs').insert({
+    await adminClient.from('admin_audit_logs').insert({
       tenant_id: biz.tenant_id,
       actor_id: admin.id,
       entity_type: 'business',
@@ -528,14 +626,14 @@ export async function sendAdvertiserPasswordRecoveryAction(businessId: string): 
     const adminClient = getStrictAdminClient();
     if (!adminClient) return { success: false, error: 'Configuração administrativa do Supabase ausente.' };
 
-    const { data: biz } = await (adminClient as any)
+    const { data: biz } = await adminClient
       .from('businesses')
       .select('id, tenant_id, name, owner_id')
       .eq('id', businessId)
       .maybeSingle();
     if (!biz?.owner_id) return { success: false, error: 'Empresa ainda não possui conta vinculada.' };
 
-    const { data: ownerProf } = await (adminClient as any)
+    const { data: ownerProf } = await adminClient
       .from('profiles')
       .select('email, role, name, full_name')
       .eq('id', biz.owner_id)
@@ -564,7 +662,7 @@ export async function sendAdvertiserPasswordRecoveryAction(businessId: string): 
       }).catch(() => {});
     }
 
-    await (adminClient as any).from('admin_audit_logs').insert({
+    await adminClient.from('admin_audit_logs').insert({
       tenant_id: biz.tenant_id,
       actor_id: admin.id,
       entity_type: 'business',

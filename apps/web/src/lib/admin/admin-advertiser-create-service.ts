@@ -2,14 +2,14 @@
 
 import { canWriteCampaignControls, isCampaignCutoverReady, isCampaignPreviewReadOnly } from '@/lib/commercial/campaign-controls';
 
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
 import { resolveCanonicalAdminTenant } from './admin-tenant-context';
 import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
 import { validateEmail, validateName, validatePassword } from '@/lib/auth/validation';
 import { sanitizeCnpj, validatePhone } from '@/lib/onboarding/onboarding-validation';
 import type { AppDatabase } from '@/types/database-extensions';
-import { findInternalProfileByEmail } from '@/lib/member/profile-access-service';
+import { findInternalProfileByEmail, getProfileAuthorization } from '@/lib/member/profile-access-service';
 import {
   provisionAuthorizedMembership,
   type AuthorizedMembershipSource,
@@ -20,6 +20,80 @@ import {
   validateGeneralCampaignForChannel,
   type CampaignVisibility,
 } from '@/lib/commercial/campaign-availability-service';
+
+type AdminCreateExtraTables = {
+  businesses: {
+    Row: AppDatabase['public']['Tables']['businesses']['Row'] & {
+      commercial_status?: string | null;
+    };
+    Insert: AppDatabase['public']['Tables']['businesses']['Insert'] & {
+      commercial_status?: string | null;
+    };
+    Update: AppDatabase['public']['Tables']['businesses']['Update'] & {
+      commercial_status?: string | null;
+    };
+    Relationships: AppDatabase['public']['Tables']['businesses']['Relationships'];
+  };
+  plan_payment_rules: {
+    Row: {
+      plan_code: string;
+    };
+    Insert: Record<string, unknown>;
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+  admin_audit_logs: {
+    Row: AppDatabase['public']['Tables']['admin_audit_logs']['Row'] & {
+      actor_id?: string | null;
+      action?: string | null;
+      after_value?: Record<string, unknown> | null;
+      reason?: string | null;
+    };
+    Insert: {
+      tenant_id: string;
+      actor_id: string;
+      entity_type: string;
+      entity_id: string;
+      action: string;
+      after_value?: Record<string, unknown> | null;
+      reason?: string | null;
+    };
+    Update: Record<string, unknown>;
+    Relationships: [];
+  };
+};
+
+type AdminCreateExtraFunctions = {
+  finalize_pedra_campaign_signup: {
+    Args: {
+      p_tenant_id: string;
+      p_business_id: string;
+      p_actor_id: string;
+      p_condition: string;
+      p_notes: string | null;
+    };
+    Returns: unknown;
+  };
+  finalize_general_campaign_signup: {
+    Args: {
+      p_tenant_id: string;
+      p_business_id: string;
+      p_campaign_id: string;
+      p_actor_id: string;
+      p_condition: string;
+      p_expected_visibility: string | null;
+      p_notes: string | null;
+    };
+    Returns: unknown;
+  };
+};
+
+type AdminCreateDatabase = Omit<AppDatabase, 'public'> & {
+  public: Omit<AppDatabase['public'], 'Tables' | 'Functions'> & {
+    Tables: Omit<AppDatabase['public']['Tables'], keyof AdminCreateExtraTables> & AdminCreateExtraTables;
+    Functions: Omit<AppDatabase['public']['Functions'], keyof AdminCreateExtraFunctions> & AdminCreateExtraFunctions;
+  };
+};
 
 function validateAdminDocument(document: string): string | null {
   const digits = sanitizeCnpj(document);
@@ -45,7 +119,7 @@ export interface CreateAdminAdvertiserInput {
   planCode: string;
   campaignId?: string | null;
   expectedCampaignVisibility?: CampaignVisibility;
-  paymentCondition?: 'avista_1200' | 'parcelado_4x325' | 'avista' | 'parcelado' | string;
+  paymentCondition?: string;
   closingNotes?: string;
 }
 
@@ -114,11 +188,12 @@ export async function createAdminAdvertiserAction(
       return { success: false, error: 'Tenant, categoria e plano são obrigatórios.' };
     }
 
+    const typedSupabase = supabase as unknown as SupabaseClient<AdminCreateDatabase>;
     const [{ data: tenant }, { data: category }, { data: plan }, { data: duplicate }] = await Promise.all([
-      (supabase as any).from('tenants').select('id').eq('id', tenantId).maybeSingle(),
-      (supabase as any).from('categories').select('id, name').eq('id', categoryId).eq('is_active', true).maybeSingle(),
-      (supabase as any).from('plan_payment_rules').select('plan_code').or(`plan_code.eq.${planCode},plan_code.eq.${rawPlanCode}`).maybeSingle(),
-      (supabase as any)
+      typedSupabase.from('tenants').select('id').eq('id', tenantId).maybeSingle(),
+      typedSupabase.from('categories').select('id, name').eq('id', categoryId).eq('is_active', true).maybeSingle(),
+      typedSupabase.from('plan_payment_rules').select('plan_code').or(`plan_code.eq.${planCode},plan_code.eq.${rawPlanCode}`).maybeSingle(),
+      typedSupabase
         .from('businesses')
         .select('id, owner_id, publication_status, commercial_status, plan_tier')
         .eq('tenant_id', tenantId)
@@ -138,9 +213,10 @@ export async function createAdminAdvertiserAction(
     if (!serviceRoleKey || !supabaseUrl) {
       return { success: false, error: 'Configuração segura do Supabase indisponível no servidor.' };
     }
-    const adminClient = createClient<AppDatabase>(supabaseUrl, serviceRoleKey, {
+    const adminClient = createClient<AdminCreateDatabase>(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    const baseAdminClient = adminClient as unknown as Parameters<typeof findInternalProfileByEmail>[0];
 
     if (isLaunchPromo && !(await isCampaignCutoverReady(adminClient))) {
       return { success: false, error: 'Novas adesões promocionais temporariamente indisponíveis.' };
@@ -165,6 +241,9 @@ export async function createAdminAdvertiserAction(
       planCode = CANONICAL_PLAN_MAP[check.campaign.planCode.toLowerCase()] || check.campaign.planCode;
     }
     if (duplicate) {
+      if (!duplicate.owner_id) {
+        return { success: false, error: 'Já existe um cadastro para este documento.' };
+      }
       const previous = await adminClient.auth.admin.getUserById(duplicate.owner_id);
       if (previous.error || previous.data.user?.email?.trim().toLowerCase() !== responsibleEmail) {
         return { success: false, error: 'Já existe um cadastro para este documento.' };
@@ -189,9 +268,12 @@ export async function createAdminAdvertiserAction(
       }
     }
 
-    const existingProfile = await findInternalProfileByEmail(adminClient, responsibleEmail);
+    const existingProfile = await findInternalProfileByEmail(baseAdminClient, responsibleEmail);
+    const existingAuth = existingProfile
+      ? await getProfileAuthorization(baseAdminClient, existingProfile.id)
+      : null;
 
-    if (existingProfile?.id === admin.id || duplicate?.owner_id === admin.id || isPlatformAdminRole(existingProfile?.role)) {
+    if (existingProfile?.id === admin.id || duplicate?.owner_id === admin.id || isPlatformAdminRole(existingAuth?.role)) {
       return { success: false, error: 'Informe a conta do anunciante responsável.' };
     }
 
@@ -215,7 +297,7 @@ export async function createAdminAdvertiserAction(
       temporaryPasswordCreated = true;
     }
 
-    const insertPayload: any = {
+    const insertPayload: AdminCreateExtraTables['businesses']['Insert'] = {
       tenant_id: tenantId,
       owner_id: ownerId,
       name: tradingName,
@@ -229,11 +311,13 @@ export async function createAdminAdvertiserAction(
       is_active: true,
     };
 
-    const { data: business, error: businessError } = duplicate ? { data: duplicate, error: null } : await (adminClient as any)
-      .from('businesses')
-      .insert(insertPayload)
-      .select('id')
-      .single();
+    const { data: business, error: businessError } = duplicate
+      ? { data: duplicate, error: null }
+      : await adminClient
+          .from('businesses')
+          .insert(insertPayload)
+          .select('id')
+          .single();
 
     // Se o banco ainda estiver com a restrição legada que aceita apenas 14 dígitos (CNPJ) e o input for CPF (11 dígitos):
     if (businessError && (businessError.message?.includes('chk_businesses_cnpj_digits') || businessError.code === '23514')) {
@@ -264,18 +348,18 @@ export async function createAdminAdvertiserAction(
 
     // Vincula a categoria principal na tabela relacional business_categories
     try {
-      await (adminClient as any).from('business_categories').upsert({
+      await adminClient.from('business_categories').upsert({
         tenant_id: tenantId,
         business_id: business.id,
         category_id: category.id,
         is_primary: true,
       }, { onConflict: 'business_id,category_id' }).throwOnError();
-    } catch (_catErr) {
+    } catch {
       console.warn('[admin-advertiser-create] Falha não impeditiva ao vincular categoria principal.');
     }
 
     try {
-      await provisionAuthorizedMembership(adminClient, {
+      await provisionAuthorizedMembership(baseAdminClient, {
         userId: ownerId,
         tenantId,
         profileRole: 'anunciante',
@@ -284,7 +368,7 @@ export async function createAdminAdvertiserAction(
         createdBy: admin.id,
       });
     } catch (provisioningError) {
-      if (!duplicate) await (adminClient as any).from('businesses').delete().eq('id', business.id).throwOnError();
+      if (!duplicate) await adminClient.from('businesses').delete().eq('id', business.id).throwOnError();
       if (temporaryPasswordCreated) await adminClient.auth.admin.deleteUser(ownerId);
       return {
         success: false,
@@ -295,7 +379,7 @@ export async function createAdminAdvertiserAction(
     }
 
     if (isLaunchPromo) {
-      const { error } = await (adminClient as any).rpc('finalize_pedra_campaign_signup', {
+      const { error } = await adminClient.rpc('finalize_pedra_campaign_signup', {
         p_tenant_id: tenantId,
         p_business_id: business.id,
         p_actor_id: admin.id,
@@ -308,7 +392,7 @@ export async function createAdminAdvertiserAction(
         return { success: false, error: 'Adesão não confirmada. O cadastro ficou em rascunho. Confira a disponibilidade e tente novamente com o mesmo documento e e-mail.' };
       }
     } else if (campaignId) {
-      const { error } = await (adminClient as any).rpc('finalize_general_campaign_signup', {
+      const { error } = await adminClient.rpc('finalize_general_campaign_signup', {
         p_tenant_id: tenantId,
         p_business_id: business.id,
         p_campaign_id: campaignId,
@@ -322,7 +406,7 @@ export async function createAdminAdvertiserAction(
       }
     }
 
-    if (!isLaunchPromo && !campaignId) await (adminClient as any).from('admin_audit_logs').insert({
+    if (!isLaunchPromo && !campaignId) await adminClient.from('admin_audit_logs').insert({
       tenant_id: tenantId,
       actor_id: admin.id,
       entity_type: 'business',

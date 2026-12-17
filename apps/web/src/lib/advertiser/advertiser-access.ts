@@ -3,6 +3,80 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { getProfileAuthorization } from '@/lib/member/profile-access-service';
 import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
 
+export interface AdvertiserSupabaseLike {
+  auth: {
+    getUser: () => Promise<{ data: { user: { id: string; email?: string | null } | null } }>;
+  };
+  from: (table: string) => unknown;
+}
+
+export interface AdvertiserBusinessRecord {
+  id: string;
+  tenant_id: string;
+  name: string;
+  slug: string | null;
+  owner_id?: string | null;
+  legal_name?: string | null;
+  cnpj?: string | null;
+  cnpj_cpf?: string | null;
+  category?: string | null;
+  description?: string | null;
+  logo_url?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  address?: string | null;
+  plan_tier?: string | null;
+  plan_code?: string | null;
+  commercial_status?: string | null;
+  publication_status?: string | null;
+  preferred_payment_method?: string | null;
+  is_active?: boolean | null;
+  is_pedra_fundamental?: boolean | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  [key: string]: unknown;
+}
+
+interface AdvertiserResponsibleRow {
+  id?: string | null;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  avatar_url?: string | null;
+  whatsapp?: string | null;
+}
+
+interface AdvertiserOwnerProfileRow {
+  id: string;
+  name?: string | null;
+  full_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  state?: string | null;
+  avatar_url?: string | null;
+  role?: string | null;
+}
+
+interface BusinessMemberJoinRow {
+  business_id?: string | null;
+  status?: string | null;
+  businesses?: AdvertiserBusinessRecord | AdvertiserBusinessRecord[] | null;
+}
+
+interface QueryChain<T> extends PromiseLike<{ data: T[] | null; error?: unknown }> {
+  select: (columns: string) => QueryChain<T>;
+  eq: (column: string, value: unknown) => QueryChain<T>;
+  order: (column: string, opts?: { ascending?: boolean }) => QueryChain<T>;
+  limit: (count: number) => QueryChain<T>;
+  maybeSingle: () => Promise<{ data: T | null; error?: unknown }>;
+}
+
+function queryTable<T>(reader: AdvertiserSupabaseLike, table: string): QueryChain<T> {
+  return reader.from(table) as QueryChain<T>;
+}
+
 export interface AdvertiserAccountIdentity {
   userId: string | null;
   name: string | null;
@@ -16,7 +90,7 @@ export interface AdvertiserAccountIdentity {
 }
 
 export interface AdvertiserPortalContext {
-  business: any | null;
+  business: AdvertiserBusinessRecord | null;
   availableBusinesses: Array<{
     id: string;
     name: string;
@@ -59,8 +133,8 @@ export async function resolveNoBusinessRedirectPath(): Promise<string> {
 }
 
 async function resolveAdvertiserIdentityForBusiness(
-  reader: any,
-  business: any,
+  reader: AdvertiserSupabaseLike,
+  business: AdvertiserBusinessRecord | null,
   sessionUserId: string,
   sessionIsAdmin: boolean
 ): Promise<AdvertiserAccountIdentity> {
@@ -77,10 +151,9 @@ async function resolveAdvertiserIdentityForBusiness(
     };
   }
 
-  let responsibleRow: any = null;
+  let responsibleRow: AdvertiserResponsibleRow | null;
   try {
-    const { data } = await reader
-      .from('business_responsibles')
+    const { data } = await queryTable<AdvertiserResponsibleRow>(reader, 'business_responsibles')
       .select('*')
       .eq('tenant_id', business.tenant_id)
       .eq('business_id', business.id)
@@ -94,10 +167,9 @@ async function resolveAdvertiserIdentityForBusiness(
 
   const ownerId: string | null = business.owner_id ?? null;
   if (ownerId) {
-    let ownerProfile: any = null;
+    let ownerProfile: AdvertiserOwnerProfileRow | null;
     try {
-      const { data } = await reader
-        .from('profiles')
+      const { data } = await queryTable<AdvertiserOwnerProfileRow>(reader, 'profiles')
         .select('id, name, full_name, email, phone, city, state, avatar_url, role')
         .eq('id', ownerId)
         .maybeSingle();
@@ -175,13 +247,13 @@ async function resolveAdvertiserIdentityForBusiness(
  * Nunca realiza fallback arbitrário para empresas de terceiros para usuários comuns.
  */
 export async function resolveAdvertiserPortalContext(
-  supabase: any,
+  supabase: AdvertiserSupabaseLike,
   userId: string,
   preferredBusinessId?: string | null
 ): Promise<AdvertiserPortalContext> {
   const [{ data: userData }, profile] = await Promise.all([
     supabase.auth.getUser().catch(() => ({ data: { user: null } })),
-    getProfileAuthorization(supabase, userId).catch(() => null),
+    getProfileAuthorization(supabase as Parameters<typeof getProfileAuthorization>[0], userId).catch(() => null),
   ]);
 
   const isPlatformAdmin = isPlatformAdminRole(profile?.role);
@@ -192,29 +264,30 @@ export async function resolveAdvertiserPortalContext(
     isPlatformAdmin,
   };
 
-  const reader: any = isPlatformAdmin ? (createServiceRoleClient() ?? supabase) : supabase;
+  const reader: AdvertiserSupabaseLike = isPlatformAdmin
+    ? ((createServiceRoleClient() as unknown as AdvertiserSupabaseLike | null) ?? supabase)
+    : supabase;
 
   // 1. Empresas diretamente vinculadas ao usuário (dono ou membro ativo)
   const [{ data: ownedRows }, { data: memberRows }] = await Promise.all([
-    reader
-      .from('businesses')
+    queryTable<AdvertiserBusinessRecord>(reader, 'businesses')
       .select('*')
       .eq('owner_id', userId)
       .order('created_at', { ascending: false }),
-    reader
-      .from('business_members')
+    queryTable<BusinessMemberJoinRow>(reader, 'business_members')
       .select('business_id, status, businesses!inner(*)')
       .eq('user_id', userId),
   ]);
 
-  const authorizedMap = new Map<string, any>();
+  const authorizedMap = new Map<string, AdvertiserBusinessRecord>();
   for (const b of ownedRows || []) {
     if (b?.id) authorizedMap.set(b.id, b);
   }
   for (const m of memberRows || []) {
     const memberStatus = String(m?.status || 'active').toLowerCase();
     if (memberStatus === 'revoked' || memberStatus === 'rejected') continue;
-    const biz = m?.businesses;
+    const rawBiz = m?.businesses;
+    const biz = Array.isArray(rawBiz) ? rawBiz[0] : rawBiz;
     if (biz?.id && !authorizedMap.has(biz.id)) {
       authorizedMap.set(biz.id, biz);
     }
@@ -225,8 +298,8 @@ export async function resolveAdvertiserPortalContext(
 
   // 2. Se informou businessId explícito
   if (normalizedPreferred) {
-    if (authorizedMap.has(normalizedPreferred)) {
-      const selected = authorizedMap.get(normalizedPreferred);
+    const selected = authorizedMap.get(normalizedPreferred);
+    if (selected) {
       const isAdminPreview = isPlatformAdmin && selected.owner_id !== userId;
       const advertiserAccount = await resolveAdvertiserIdentityForBusiness(reader, selected, userId, isPlatformAdmin);
       return {
@@ -246,8 +319,7 @@ export async function resolveAdvertiserPortalContext(
     }
 
     if (isPlatformAdmin) {
-      const { data: previewBiz } = await reader
-        .from('businesses')
+      const { data: previewBiz } = await queryTable<AdvertiserBusinessRecord>(reader, 'businesses')
         .select('*')
         .eq('id', normalizedPreferred)
         .maybeSingle();
@@ -299,7 +371,7 @@ export async function resolveAdvertiserPortalContext(
 
   // 3. Sem businessId explícito: usuário comum com 1+ empresas autorizadas
   if (authorizedBusinesses.length > 0 && !isPlatformAdmin) {
-    const primary = authorizedBusinesses[0];
+    const primary = authorizedBusinesses[0]!;
     const advertiserAccount = await resolveAdvertiserIdentityForBusiness(reader, primary, userId, false);
     return {
       business: primary,
@@ -320,7 +392,7 @@ export async function resolveAdvertiserPortalContext(
   // 4. Administrador de plataforma em pré-visualização:
   //    Nunca confunde a sessão administrativa com a titularidade do anunciante.
   if (isPlatformAdmin) {
-    let query = reader.from('businesses').select('*');
+    let query = queryTable<AdvertiserBusinessRecord>(reader, 'businesses').select('*');
     if (profile?.tenant_id) {
       query = query.eq('tenant_id', profile.tenant_id);
     }
@@ -332,7 +404,7 @@ export async function resolveAdvertiserPortalContext(
 
     const targetBiz =
       activeFallback ??
-      (await reader.from('businesses').select('*').order('created_at', { ascending: false }).limit(1).maybeSingle())?.data ??
+      (await queryTable<AdvertiserBusinessRecord>(reader, 'businesses').select('*').order('created_at', { ascending: false }).limit(1).maybeSingle())?.data ??
       null;
 
     if (targetBiz) {
@@ -378,10 +450,10 @@ export async function resolveAdvertiserPortalContext(
  * Mantida para compatibilidade com chamadores existentes, delegando à resolução canônica.
  */
 export async function findAdvertiserBusiness(
-  supabase: any,
+  supabase: AdvertiserSupabaseLike,
   userId: string,
   preferredBusinessId?: string | null
-): Promise<any | null> {
+): Promise<AdvertiserBusinessRecord | null> {
   const ctx = await resolveAdvertiserPortalContext(supabase, userId, preferredBusinessId);
   return ctx.business;
 }
@@ -389,7 +461,10 @@ export async function findAdvertiserBusiness(
 /**
  * A empresa informada, somente se for do usuário logado (dono ou equipe) ou se o usuário for master/admin.
  */
-export async function findOwnBusinessById(supabase: any, businessId: string): Promise<any | null> {
+export async function findOwnBusinessById(
+  supabase: AdvertiserSupabaseLike,
+  businessId: string
+): Promise<AdvertiserBusinessRecord | null> {
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user || !businessId) return null;
 
