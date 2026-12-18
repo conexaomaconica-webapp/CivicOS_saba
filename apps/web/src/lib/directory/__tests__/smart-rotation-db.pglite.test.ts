@@ -360,13 +360,15 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     expect(afterDeactivate.items.some((x: SearchRpcItem) => x.id === targetId)).toBe(false);
 
     // Busca textual e ordenação alfabética preservam comportamento original
+    const searchName = targetName === 'Empresa 36' ? 'Empresa 35' : 'Empresa 36';
     const searchRes = (
       await db.query<{ result: SearchRpcResult }>(
-        `SELECT public.public_businesses_search('localhost:3000', p_query => 'Empresa 36', p_city => 'Salvador') AS result`,
+        `SELECT public.public_businesses_search('localhost:3000', p_query => $1, p_city => 'Salvador') AS result`,
+        [searchName],
       )
     ).rows[0]!.result;
     expect(searchRes.rotation_cycle_id).toBeNull();
-    expect(searchRes.items[0]!.name).toBe('Empresa 36');
+    expect(searchRes.items[0]?.name).toBe(searchName);
 
     const alphaRes = (
       await db.query<{ result: SearchRpcResult }>(
