@@ -23,7 +23,7 @@ export const revalidate = 0;
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Version',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Version, X-Client-Platform, Cache-Control, Pragma',
 };
 
 export function OPTIONS() {
@@ -277,7 +277,7 @@ export async function GET(request: Request) {
       p_page: slugsFilter && slugsFilter.length > 0 ? 1 : page,
       p_page_size: slugsFilter && slugsFilter.length > 0 ? Math.max(slugsFilter.length, 50) : pageSize,
       p_rotation_cycle_id: validCycle,
-      p_origin: 'home',
+      p_origin: params.get('origin') === 'directory' ? 'directory' : 'home',
       p_platform: detectedPlatform,
     };
     if (slugsFilter && slugsFilter.length > 0) {
@@ -452,6 +452,7 @@ export async function GET(request: Request) {
       categories: mergedCats,
       home_categories: homeCategories,
       sponsored: rawSponsored.map(enrichBiz),
+      rotation_cycle_id: searchData?.rotation_cycle_id ?? null,
       businesses: rawBusinesses.map(enrichBiz),
       recognitions: Array.isArray(recognitions) ? recognitions : [],
       pagination: { page, page_size: pageSize, total: Number(searchData?.total || 0), total_pages: Number(searchData?.total_pages || 0) },

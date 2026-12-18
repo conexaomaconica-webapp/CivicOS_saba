@@ -9402,7 +9402,7 @@ function EmpresasScreen({
     setLoading(true);
     setErrorMessage(null);
     guideServiceRef.current
-      .loadHome({ query: q, city: c, category: cat })
+      .loadHome({ query: q, city: c, category: cat, origin: 'directory' })
       .then((data) => {
         if (reqSeq !== requestSeqRef.current) return;
         setGuideData(data);
@@ -9441,7 +9441,7 @@ function EmpresasScreen({
   });
 
   const businesses = guideData?.businesses ?? [];
-  const baseList = search.trim() ? businesses : sortBusinessesByTier(businesses);
+  const baseList = search.trim() || guideData?.rotation_cycle_id ? businesses : sortBusinessesByTier(businesses);
   const sorted = baseList.map((b) =>
     viewsOverrides?.[b.id] !== undefined
       ? { ...b, views_count: Math.max(viewsOverrides[b.id]!, b.views_count ?? 0) }
@@ -10523,7 +10523,7 @@ function Home({
       />
     ),
     all_businesses: guideData ? (() => {
-      const baseList = search.trim() ? guideData.businesses : sortBusinessesByTier(guideData.businesses);
+      const baseList = search.trim() || guideData.rotation_cycle_id ? guideData.businesses : sortBusinessesByTier(guideData.businesses);
       const sorted = baseList.map((b) =>
         viewsOverrides?.[b.id] !== undefined
           ? { ...b, views_count: Math.max(viewsOverrides[b.id]!, b.views_count ?? 0) }

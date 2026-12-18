@@ -41,7 +41,6 @@ async function setupValidationDb(businessCount = 36) {
       publication_status TEXT NOT NULL DEFAULT 'published',
       plan_tier TEXT NOT NULL DEFAULT 'esquadro',
       views_count BIGINT NOT NULL DEFAULT 0,
-      published_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE TABLE public.business_locations (
@@ -95,6 +94,7 @@ async function setupValidationDb(businessCount = 36) {
   `);
 
   await db.exec(readFileSync(MIGRATION_276_PATH, 'utf8'));
+  await db.exec(readFileSync(resolve(REPO_ROOT, 'supabase/migrations/277_fix_business_rotation.sql'), 'utf8'));
 
   await db.exec(`
     INSERT INTO public.categories (id, name, slug) VALUES
@@ -108,7 +108,7 @@ async function setupValidationDb(businessCount = 36) {
     const name = `Empresa ${String(i).padStart(3, '0')}`;
     const catId = `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${((i - 1) % 3) + 1}`;
     await db.exec(`
-      INSERT INTO public.businesses (id, tenant_id, slug, name, plan_tier, views_count, published_at)
+      INSERT INTO public.businesses (id, tenant_id, slug, name, plan_tier, views_count, created_at)
       VALUES ('${id}', '${TENANT_A}', 'empresa-${i}', '${name}', 'esquadro', 42, now() - interval '${2 + (i % 40)} days');
       INSERT INTO public.business_locations (tenant_id, business_id, state, city)
       VALUES ('${TENANT_A}', '${id}', 'BA', 'Salvador');
@@ -174,12 +174,12 @@ describe('IMPULSO-2.2 — Validações Obrigatórias Complementares', () => {
         published_at: string;
         weighted_impressions: string;
       }>(`
-        SELECT b.id, b.name, b.published_at::text,
+        SELECT b.id, b.name, b.created_at::text AS published_at,
                COALESCE(SUM(CASE WHEN ae.metadata->>'origin' = 'home' THEN 1.5 ELSE 1.0 END), 0)::text AS weighted_impressions
         FROM public.businesses b
         LEFT JOIN public.analytics_events ae
           ON ae.business_id = b.id AND ae.event_name = 'search_impression'
-        GROUP BY b.id, b.name, b.published_at
+        GROUP BY b.id, b.name, b.created_at
         ORDER BY b.id
       `)
     ).rows;

@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+
 export function serviceActionUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const link = value.trim();
@@ -158,6 +160,7 @@ export type MobileGuideHomeData = {
   /** Categorias principais da home (regra do servidor, com reserva local). */
   main_categories: MobileGuideCategory[];
   sponsored: MobileGuideSponsoredBusiness[];
+  rotation_cycle_id?: string | null;
   businesses: MobileGuideSponsoredBusiness[];
   available_cities: string[];
 };
@@ -348,6 +351,7 @@ function parseHomeData(value: unknown, activeCategoriesList?: unknown[]): Mobile
     categories,
     main_categories: pickMainCategories(categories, rawMainCats),
     sponsored: parseBusinesses(Array.isArray(payload.sponsored) ? payload.sponsored : []),
+    rotation_cycle_id: typeof payload.rotation_cycle_id === 'string' ? payload.rotation_cycle_id : null,
     businesses: parseBusinesses(Array.isArray(payload.businesses) ? payload.businesses : []),
     available_cities: Array.isArray(payload.available_cities)
       ? payload.available_cities.filter((city): city is string => typeof city === 'string')
@@ -364,6 +368,7 @@ async function loadFromDirectSupabase(
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3dnp0d3NqY2psanBocXR0aXdzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU3ODk4MTIsImV4cCI6MjEwMTM2NTgxMn0.1p7e82BNjYQBKkOdbSlXZ0WLiV-Hl8T-IGicUTn9GHc';
   const host = 'localhost:3000';
 
+  const origin = typeof filters === 'object' ? filters.origin ?? 'home' : 'home';
   let cityParam: string | null = null;
   let queryParam: string | null = null;
   let categoryParam: string | null = null;
@@ -385,6 +390,7 @@ async function loadFromDirectSupabase(
   };
 
   const bffUrl = new URL('https://www.conexaomaconica.com.br/api/mobile/guide');
+  bffUrl.searchParams.set('origin', origin);
   if (cityParam) bffUrl.searchParams.set('city', cityParam);
   if (queryParam) bffUrl.searchParams.set('q', queryParam);
   if (categoryParam) bffUrl.searchParams.set('category', categoryParam);
@@ -408,6 +414,8 @@ async function loadFromDirectSupabase(
         p_category_slug: categoryParam,
         p_verified: null,
         p_has_benefits: hasBenefitsParam,
+        p_origin: origin,
+        p_platform: Capacitor.getPlatform(),
         p_sort: 'relevance',
         p_page: 1,
         p_page_size: 100,
@@ -424,6 +432,7 @@ async function loadFromDirectSupabase(
       {
         headers: {
           Accept: 'application/json',
+          'x-client-platform': Capacitor.getPlatform(),
           'Cache-Control': 'no-cache',
           Pragma: 'no-cache',
         },
@@ -439,6 +448,7 @@ async function loadFromDirectSupabase(
   const categoriesPayload = categoriesRes && categoriesRes.ok ? await categoriesRes.json() : [];
   const bffPayload = bffRes && bffRes.ok ? await bffRes.json().catch(() => null) : null;
 
+  const directoryPayload = searchRes.ok ? searchPayload : { items: bffPayload?.businesses, rotation_cycle_id: bffPayload?.rotation_cycle_id };
   const extraById = new Map<string, Record<string, unknown>>();
   const validCoverById = new Map<string, string>();
 
@@ -518,7 +528,8 @@ async function loadFromDirectSupabase(
       ...homePayload,
       banners: mergedBanners,
       sponsored: mergeExtra(Array.isArray(homePayload?.sponsored) ? homePayload.sponsored : []),
-      businesses: mergeExtra(Array.isArray(searchPayload?.items) ? searchPayload.items : []),
+      rotation_cycle_id: directoryPayload?.rotation_cycle_id,
+      businesses: mergeExtra(Array.isArray(directoryPayload?.items) ? directoryPayload.items : []),
       home_categories: bffPayload && Array.isArray((bffPayload as Record<string, unknown>).home_categories) ? (bffPayload as Record<string, unknown>).home_categories : [],
     },
     Array.isArray(categoriesPayload) ? categoriesPayload : [],
@@ -526,6 +537,7 @@ async function loadFromDirectSupabase(
 }
 
 export type GuideFilters = {
+  origin?: 'home' | 'directory';
   city?: string;
   query?: string;
   category?: string;
@@ -1455,7 +1467,8 @@ export function createMobileGuideService(
         if (categoryParam?.trim()) url.searchParams.set('category', categoryParam.trim());
         if (hasBenefitsParam) url.searchParams.set('has_benefits', 'true');
 
-        const response = await fetchWithTimeout(fetchImpl, url, { headers: { Accept: 'application/json' } }, 1500);
+        if (typeof filters === 'object' && filters.origin) url.searchParams.set('origin', filters.origin);
+        const response = await fetchWithTimeout(fetchImpl, url, { headers: { 'x-client-platform': Capacitor.getPlatform(), Accept: 'application/json' } }, 1500);
         if (!response.ok) {
           throw new MobileGuideServiceError(`Guia indisponível (${response.status})`);
         }

@@ -105,7 +105,6 @@ interface BusinessPreviewRow {
   id: string;
   name: string;
   plan_tier: string | null;
-  published_at: string | null;
   created_at: string;
   business_categories: Array<{ categories: { slug: string } | null }> | null;
 }
@@ -392,14 +391,6 @@ export async function saveSmartRotationSettingsAction(
       return { success: false, error: upsertErr.message };
     }
 
-    if (!s.rotation_enabled) {
-      await adminDb
-        .from<SmartRotationCycleSummary>('business_rotation_cycles')
-        .update({ status: 'invalidated' })
-        .eq('tenant_id', auth.tenantId)
-        .in('status', ['active', 'superseded']);
-    }
-
     const summary = `Rotatividade: ${s.rotation_enabled ? 'Ativa' : 'Inativa'} | Impulsionamento: ${s.smart_boost_enabled ? 'Ativo' : 'Inativo'} | Ciclo: ${s.renewal_interval_hours}h`;
     const { error: auditErr } = await adminDb.from('admin_audit_logs').insert({
       tenant_id: auth.tenantId,
@@ -450,7 +441,7 @@ export async function previewSmartRotationDistributionAction(
     const [businessesRes, historyRes, impressionRes] = await Promise.all([
       adminDb
         .from<BusinessPreviewRow>('businesses')
-        .select('id, name, plan_tier, published_at, created_at, business_categories(categories(slug))')
+        .select('id, name, plan_tier, created_at, business_categories(categories(slug))')
         .eq('tenant_id', auth.tenantId)
         .eq('is_active', true)
         .eq('publication_status', 'published')
@@ -468,6 +459,9 @@ export async function previewSmartRotationDistributionAction(
         .gte('created_at', windowStart)
         .limit(5000),
     ]);
+
+    const queryError = businessesRes.error || historyRes.error || impressionRes.error;
+    if (queryError) return { success: false, error: queryError.message };
 
     const historyMap = new Map<string, { fp: number; lastCycle: number | null }>();
     for (const h of Array.isArray(historyRes.data) ? historyRes.data : []) {
@@ -494,7 +488,7 @@ export async function previewSmartRotationDistributionAction(
         name: String(b.name),
         category_slug: catSlug,
         plan_code: b.plan_tier || 'esquadro',
-        published_at: b.published_at || b.created_at,
+        published_at: b.created_at,
         weighted_impressions: impMap.get(String(b.id)) ?? 0,
         first_page_appearances: hist?.fp ?? 0,
         last_first_page_cycle_number: hist?.lastCycle ?? null,

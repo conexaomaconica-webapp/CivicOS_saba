@@ -47,7 +47,6 @@ async function setupPgliteDb() {
       publication_status TEXT NOT NULL DEFAULT 'published',
       plan_tier TEXT NOT NULL DEFAULT 'esquadro',
       views_count BIGINT NOT NULL DEFAULT 0,
-      published_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
@@ -196,6 +195,7 @@ async function setupPgliteDb() {
 
   const migrationSql = readFileSync(MIGRATION_276_PATH, 'utf8');
   await db.exec(migrationSql);
+  await db.exec(readFileSync(resolve(REPO_ROOT, 'supabase/migrations/277_fix_business_rotation.sql'), 'utf8'));
 
   // Popula 36 empresas em Tenant A (Salvador/BA) + 2 em Feira de Santana + 1 oculta + 1 em Tenant B
   await db.exec(`
@@ -210,7 +210,7 @@ async function setupPgliteDb() {
     const name = `Empresa ${String(i).padStart(2, '0')}`;
     const catId = `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${((i - 1) % 3) + 1}`;
     await db.exec(`
-      INSERT INTO public.businesses (id, tenant_id, slug, name, plan_tier, published_at)
+      INSERT INTO public.businesses (id, tenant_id, slug, name, plan_tier, created_at)
       VALUES ('${id}', '${TENANT_A}', 'empresa-${i}', '${name}', 'esquadro', now() - interval '60 days');
       INSERT INTO public.business_locations (tenant_id, business_id, state, city)
       VALUES ('${TENANT_A}', '${id}', 'BA', 'Salvador');
@@ -254,6 +254,33 @@ describe('IMPULSO — Testes Reais em PostgreSQL (PGlite)', () => {
     const eventsCount = await db.query<{ cnt: string }>(`SELECT count(*) AS cnt FROM public.analytics_events`);
     expect(Number(eventsCount.rows[0]!.cnt)).toBe(0);
     await db.close();
+  });
+
+  it('renova o ciclo regional ao redistribuir e descarta a ordem anterior ao salvar ajustes', async () => {
+    const db = await setupPgliteDb();
+    try {
+      await db.exec(`INSERT INTO public.business_rotation_settings (tenant_id, rotation_enabled) VALUES ('${TENANT_A}', true)`);
+      const regional = await db.query<{ id: string }>(
+        `SELECT public.ensure_business_rotation_cycle('${TENANT_A}', NULL, 'Salvador') AS id`,
+      );
+      expect(regional.rows[0]!.id).toBeTruthy();
+      const global = await db.query<{ id: string }>(
+        `SELECT public.ensure_business_rotation_cycle('${TENANT_A}', NULL, NULL, true, 'manual') AS id`,
+      );
+      expect(global.rows[0]!.id).toBeTruthy();
+      const previous = await db.query<{ status: string }>(
+        'SELECT status FROM public.business_rotation_cycles WHERE id = $1', [regional.rows[0]!.id],
+      );
+      expect(previous.rows[0]!.status).toBe('superseded');
+      await db.exec(`UPDATE public.business_rotation_settings SET first_page_size = 6, apply_on_directory_without_search = true WHERE tenant_id = '${TENANT_A}'`);
+      const refreshed = await db.query<{ result: SearchRpcResult }>(
+        `SELECT public.public_businesses_search('localhost:3000', p_origin => 'directory', p_rotation_cycle_id => '${global.rows[0]!.id}') AS result`,
+      );
+      expect(refreshed.rows[0]!.result.rotation_cycle_id).toBeTruthy();
+      expect(refreshed.rows[0]!.result.rotation_cycle_id).not.toBe(global.rows[0]!.id);
+    } finally {
+      await db.close();
+    }
   });
 
   it('cobre 36 empresas em 3 ciclos, mantém paginação estável na virada de ciclo e filtra inativas', async () => {

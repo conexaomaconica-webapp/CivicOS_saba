@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
   SlidersHorizontal,
@@ -60,6 +60,10 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
   const [generating, setGenerating] = useState(false);
   const [confirmGenerateOpen, setConfirmGenerateOpen] = useState(false);
   const [previewItems, setPreviewItems] = useState<RotationScoredItem[] | null>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (previewItems) previewRef.current?.focus();
+  }, [previewItems]);
   const [previewMode, setPreviewMode] = useState<string>('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -628,7 +632,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
 
       {/* Prévia da Distribuição (Dry-Run) */}
       {previewItems && (
-        <section className="bg-white p-6 rounded-2xl border border-amber-300 shadow-xs space-y-4">
+        <section ref={previewRef} tabIndex={-1} aria-label="Distribuição simulada" className="bg-white p-6 rounded-2xl border border-amber-300 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-bold text-stone-900">
@@ -661,6 +665,7 @@ export function VisibilidadeClient({ initialOverview }: VisibilidadeClientProps)
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
+                {previewItems.length === 0 && <tr><td colSpan={6} className="py-3">Nenhuma empresa publicada para esta distribuição.</td></tr>}
                 {previewItems.map((item) => (
                   <tr key={item.business_id}>
                     <td className="py-2 pr-3 font-semibold">{item.position}</td>
