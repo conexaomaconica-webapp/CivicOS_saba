@@ -23,7 +23,27 @@ type BusinessServiceRow = {
   updated_at: string;
 };
 
+type BusinessResponsibleRow = {
+  id: string;
+  tenant_id: string;
+  business_id: string;
+  name: string;
+  business_role: string | null;
+  community_label: string | null;
+  organization: string | null;
+  avatar_url: string | null;
+  whatsapp: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CustomTables = {
+  business_responsibles: {
+    Row: BusinessResponsibleRow;
+    Insert: Pick<BusinessResponsibleRow, 'tenant_id' | 'business_id' | 'name'> & Partial<BusinessResponsibleRow>;
+    Update: Partial<BusinessResponsibleRow>;
+    Relationships: [];
+  };
   business_services: {
     Row: BusinessServiceRow;
     Insert: Pick<BusinessServiceRow, 'tenant_id' | 'business_id' | 'name'> &

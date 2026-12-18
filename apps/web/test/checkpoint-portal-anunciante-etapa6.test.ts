@@ -2,25 +2,32 @@ import { describe, it, expect, vi } from 'vitest';
 import { getAdvertiserNotificationsDTOAction, markNotificationAsReadAction } from '../src/lib/advertiser/advertiser-notifications-service';
 import { getAdvertiserPlanBillingDTOAction } from '../src/lib/advertiser/advertiser-billing-service';
 
+vi.mock('@/app/actions/contract-actions', () => ({
+  getSignedContractSnapshotAction: vi.fn().mockResolvedValue({
+    success: true,
+    contract: { snapshot_id: 'signed', sha256_hash: 'a'.repeat(64), ip_address: '192.0.2.1' },
+  }),
+}));
+
 vi.mock('../src/lib/supabase/server', () => ({
   createServerSideClient: vi.fn().mockImplementation(() => {
     return Promise.resolve({
       from: vi.fn().mockImplementation((table: string) => {
         if (table === 'businesses') {
+          const business = {
+            id: 'biz_001',
+            owner_id: 'user_anunciante_1',
+            tenant_id: '11111111-1111-4111-8111-111111111111',
+            name: 'Comandos - Terceirização e Segurança Eletrônica',
+            slug: 'comandos-terceirizacao-e-seguranca-eletronica',
+            cnpj: '12.345.678/0001-90',
+            plan_code: 'esquadro',
+          };
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
-            limit: vi.fn().mockReturnThis(),
-            maybeSingle: vi.fn().mockResolvedValue({
-              data: {
-                id: 'biz_001',
-                name: 'Comandos - Terceirização e Segurança Eletrônica',
-                slug: 'comandos-terceirizacao-e-seguranca-eletronica',
-                cnpj: '12.345.678/0001-90',
-                plan_code: 'ouro',
-              },
-              error: null,
-            }),
+            order: vi.fn().mockResolvedValue({ data: [business], error: null }),
+            maybeSingle: vi.fn().mockResolvedValue({ data: business, error: null }),
           };
         }
         if (table === 'operational_notifications') {
@@ -37,6 +44,10 @@ vi.mock('../src/lib/supabase/server', () => ({
           return chain;
         }
         return {
+          in: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockReturnThis(),
           select: vi.fn().mockReturnThis(),
           maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
         };
@@ -72,17 +83,13 @@ describe('Portal do Anunciante — Etapa 6 & Auditoria Golden Path Completa (/an
 
   it('3. Conceptual Correction — Verificação: Pedra Fundamental NÃO é benefício de upgrade', async () => {
     const dto = await getAdvertiserPlanBillingDTOAction();
-    if (dto.upgradeRecommendation) {
-      const text = dto.upgradeRecommendation.highlight_features.join(' ');
-      expect(text).not.toContain('Pedra Fundamental');
-    }
+    expect(dto.plan?.next_plan?.code).toBe('compasso');
+    expect(JSON.stringify(dto.plan?.next_plan)).not.toContain('Pedra Fundamental');
   });
 
   it('4. Conceptual Correction — Verificação: IP omitido da DTO pública do contrato', async () => {
     const dto = await getAdvertiserPlanBillingDTOAction();
-    if (dto.contract) {
-      expect(dto.contract.ip_address).toBe('');
-      expect(dto.contract.sha256_hash.length).toBe(64);
-    }
+    expect(dto.contract?.ip_address).toBe('');
+    expect(dto.contract?.sha256_hash).toBe('a'.repeat(64));
   });
 });

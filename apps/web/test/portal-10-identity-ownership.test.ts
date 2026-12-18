@@ -266,6 +266,17 @@ describe('PORTAL-10K — Identidade, Titularidade, Vínculo, Pagamentos Pix e Is
     expect(deriveCanonicalBillingStatus({ invoiceStatus: 'open', paymentStatus: 'confirmed', hasInvoices: true }).status).toBe('paid');
   });
 
+  it('preserva a sessão administrativa e oculta o perfil do admin quando falta o responsável', async () => {
+    state.authUser = { id: 'admin', email: 'admin@example.test', user_metadata: {} };
+    state.profileRole = 'platform_admin';
+    state.ownedBusinesses = [{ id: 'draft', owner_id: 'admin', tenant_id: TENANT_ID }];
+    const ctx = await resolveAdvertiserPortalContext(mockSupabase, 'admin', 'draft');
+    expect(ctx.sessionActor.userId).toBe('admin');
+    expect(ctx.advertiserAccount).toMatchObject({
+      source: 'none', userId: null, name: null, email: null, phone: null, ownerIsAdminConflict: true,
+    });
+  });
+
   it('Cenário 5 & 9: admin em pré-visualização preserva sessão admin e exibe identidade real do anunciante (nunca dados do admin)', async () => {
     state.authUser = { id: 'usr-admin-1', email: 'admin@cm.com', user_metadata: { name: 'Admin Criador' } };
     state.profileRole = 'platform_admin';

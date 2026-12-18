@@ -43,7 +43,7 @@ vi.mock('../src/lib/supabase/server', () => ({
           error: null,
         }),
         single: () => Promise.resolve({ data: { id: 'srv-1' }, error: null }),
-        then: (resolve: any) => resolve({ data: [{ id: 'srv-1', title: 'Portaria Remota', is_active: true }], count: 1, error: null }),
+        then: (resolve: any) => resolve({ data: table === 'businesses' ? [{ id: 'biz_001', owner_id: 'user_anunciante_1', tenant_id: 'tenant_1' }] : table === 'business_members' ? [] : [{ id: 'srv-1', title: 'Portaria Remota', is_active: true }], count: 1, error: null }),
       };
       return c;
     };
