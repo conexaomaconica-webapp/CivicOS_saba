@@ -4,6 +4,7 @@ import { AdminShell } from '@/components/admin/AdminShell';
 import { getAsaasDynamicConfig } from '@/lib/payment/asaas-config-service';
 import { isCommercialModuleEnvEnabled } from '@/lib/commercial/feature-flag';
 import { createServerSideClient } from '@/lib/supabase/server';
+import { getProfileAuthorization } from '@/lib/member/profile-access-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,20 +26,23 @@ export default async function AdminLayout({
     isSandbox = false;
   }
 
+  let userRole = '';
   let allowedModules: string[] | null = null;
   try {
     const supabase = await createServerSideClient();
     const { data } = await supabase.auth.getUser();
-    const metaModules = data?.user?.user_metadata?.allowed_modules;
-    const userRole = String(data?.user?.app_metadata?.role || data?.user?.user_metadata?.role || '').toLowerCase();
-    if (
-      Array.isArray(metaModules) &&
-      metaModules.length > 0 &&
-      !['master', 'superadmin', 'platform_admin'].includes(userRole)
-    ) {
-      allowedModules = metaModules.map(String);
+    if (data?.user) {
+      const profile = await getProfileAuthorization(supabase, data.user.id);
+      userRole = String(profile?.role || data.user.app_metadata?.role || data.user.user_metadata?.role || '')
+        .trim()
+        .toLowerCase();
+      const metaModules = data.user.user_metadata?.allowed_modules;
+      if (Array.isArray(metaModules) && metaModules.length > 0 && userRole !== 'master') {
+        allowedModules = metaModules.map(String);
+      }
     }
   } catch {
+    userRole = '';
     allowedModules = null;
   }
 
@@ -46,6 +50,7 @@ export default async function AdminLayout({
     <AdminShell
       isSandbox={isSandbox}
       showCommercial={isCommercialModuleEnvEnabled()}
+      userRole={userRole}
       allowedModules={allowedModules}
     >
       {children}

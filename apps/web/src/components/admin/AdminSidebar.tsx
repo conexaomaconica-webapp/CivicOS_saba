@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
 import {
   Search,
   LayoutDashboard,
@@ -325,7 +324,7 @@ const commercialNavSection: NavSection = {
 export function AdminSidebar({
   isMobileOpen = false,
   onMobileClose,
-  userRole = 'master',
+  userRole = '',
   showCommercial = false,
   allowedModules = null,
 }: AdminSidebarProps) {
@@ -361,7 +360,7 @@ export function AdminSidebar({
     return pathname?.startsWith(path);
   };
 
-  const isSuperAdmin = isPlatformAdminRole(userRole);
+  const isSuperAdmin = userRole.trim().toLowerCase() === 'master';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#3B0B14] text-stone-200 border-r border-[#C9A227]/30">

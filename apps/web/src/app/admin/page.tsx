@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import {
   Building2 as BuildingIcon,
   CheckCircle2 as CheckIcon,
@@ -18,12 +19,50 @@ import {
 } from 'lucide-react';
 import { getAdminDashboardMetricsAction } from '@/lib/admin/admin-dashboard-service';
 import { getCommercialPlanName } from '@/lib/admin/approval-display';
+import { createServerSideClient } from '@/lib/supabase/server';
+import { getProfileAuthorization } from '@/lib/member/profile-access-service';
+
+const MODULE_HOME_ROUTES: Record<string, string> = {
+  bolao: '/admin/bolao',
+  empresas: '/admin/empresas',
+  aprovacoes: '/admin/aprovacoes',
+  contratacoes: '/admin/contratacoes',
+  lojas: '/admin/lojas',
+  planos: '/admin/planos',
+  pagamentos: '/admin/pagamentos',
+  campanhas: '/admin/campanhas',
+  expansao: '/admin/expansao',
+  visibilidade: '/admin/visibilidade',
+  eventos: '/admin/eventos',
+  pesquisas: '/admin/pesquisas',
+  conexoes: '/admin/conexoes',
+  reviews: '/admin/reviews',
+  marca: '/admin/marca',
+  settings: '/admin/settings',
+};
 
 export const metadata = {
   title: 'Mesa de Comando Operacional · Admin Conexão Maçônica',
 };
 
 export default async function AdminDashboardPage() {
+  const supabase = await createServerSideClient();
+  const { data: authData } = await supabase.auth.getUser();
+  if (authData?.user) {
+    const profile = await getProfileAuthorization(supabase, authData.user.id);
+    const role = String(profile?.role || authData.user.app_metadata?.role || '').trim().toLowerCase();
+    const metaModules = authData.user.user_metadata?.allowed_modules;
+    if (role !== 'master' && Array.isArray(metaModules) && metaModules.length > 0) {
+      const modules = metaModules.map(String);
+      if (!modules.includes('dashboard')) {
+        const firstTarget = modules.map((m) => MODULE_HOME_ROUTES[m]).find(Boolean);
+        if (firstTarget) {
+          redirect(firstTarget);
+        }
+      }
+    }
+  }
+
   const data = await getAdminDashboardMetricsAction();
 
   const monthlyFormatted = data.kpis.confirmedMonthlyRevenueBrl.toLocaleString('pt-BR', {

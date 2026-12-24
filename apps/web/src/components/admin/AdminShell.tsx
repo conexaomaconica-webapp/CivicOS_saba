@@ -10,12 +10,58 @@ interface AdminShellProps {
   children: React.ReactNode;
   isSandbox?: boolean;
   showCommercial?: boolean;
+  userRole?: string;
   allowedModules?: string[] | null;
 }
 
 import { usePathname } from 'next/navigation';
 
-export function AdminShell({ children, isSandbox, showCommercial = false, allowedModules = null }: AdminShellProps) {
+const MODULE_PATH_PREFIXES: Record<string, string[]> = {
+  dashboard: ['/admin'],
+  risco: ['/admin/risco'],
+  contratacoes: ['/admin/contratacoes'],
+  aprovacoes: ['/admin/aprovacoes'],
+  empresas: ['/admin/empresas'],
+  lojas: ['/admin/lojas'],
+  planos: ['/admin/planos'],
+  campanhas: ['/admin/campanhas'],
+  bolao: ['/admin/bolao'],
+  expansao: ['/admin/expansao'],
+  pagamentos: ['/admin/pagamentos'],
+  guia: ['/admin/guia', '/admin/categorias', '/admin/banners', '/admin/destaques'],
+  visibilidade: ['/admin/visibilidade'],
+  eventos: ['/admin/eventos'],
+  pesquisas: ['/admin/pesquisas'],
+  conexoes: ['/admin/conexoes'],
+  comunicacao: ['/admin/notificacoes', '/admin/comunicacao'],
+  reviews: ['/admin/reviews'],
+  marca: ['/admin/marca'],
+  settings: ['/admin/settings'],
+};
+
+function isPathAllowedForModules(pathname: string | null, allowedModules: string[] | null): boolean {
+  if (!pathname || !allowedModules || allowedModules.length === 0) return true;
+  for (const mod of allowedModules) {
+    const prefixes = MODULE_PATH_PREFIXES[mod];
+    if (!prefixes) continue;
+    for (const prefix of prefixes) {
+      if (prefix === '/admin') {
+        if (pathname === '/admin') return true;
+      } else if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function AdminShell({
+  children,
+  isSandbox,
+  showCommercial = false,
+  userRole = '',
+  allowedModules = null,
+}: AdminShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
@@ -49,13 +95,31 @@ export function AdminShell({ children, isSandbox, showCommercial = false, allowe
         <AdminSidebar
           isMobileOpen={mobileOpen}
           onMobileClose={() => setMobileOpen(false)}
+          userRole={userRole}
           showCommercial={showCommercial}
           allowedModules={allowedModules}
         />
 
         {/* Conteúdo Principal da Rota Administrativa */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-x-hidden min-w-0">
-          {children}
+          {isPathAllowedForModules(pathname, allowedModules) ? (
+            children
+          ) : (
+            <div className="mx-auto max-w-lg rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+              <h2 className="text-lg font-bold text-[#5B1422]">Acesso restrito a este módulo</h2>
+              <p className="mt-2 text-sm text-stone-600">
+                Seu perfil possui permissão apenas para os módulos liberados no menu lateral.
+              </p>
+              {allowedModules && allowedModules[0] && MODULE_PATH_PREFIXES[allowedModules[0]]?.[0] && (
+                <Link
+                  href={MODULE_PATH_PREFIXES[allowedModules[0]]![0]!}
+                  className="mt-5 inline-flex items-center rounded-xl bg-[#5B1422] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#470E1A]"
+                >
+                  Ir para o módulo liberado
+                </Link>
+              )}
+            </div>
+          )}
         </main>
       </div>
 
