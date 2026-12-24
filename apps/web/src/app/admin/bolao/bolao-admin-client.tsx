@@ -62,6 +62,8 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [bankTxId, setBankTxId] = useState('');
   const [reviewerName, setReviewerName] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
+  const [reviewReceiptUrl, setReviewReceiptUrl] = useState<string | null>(null);
+  const [reviewReceiptLoading, setReviewReceiptLoading] = useState(false);
 
   // Form da campanha (inicializa FAQ com as perguntas padrão editáveis se ainda não houver FAQ salvo)
   const [campaignForm, setCampaignForm] = useState<BolaoCampaign>(() => ({
@@ -143,6 +145,18 @@ export function BolaoAdminClient({ initialData }: Props) {
     setBankTxId(entry.bank_transaction_id || '');
     setReviewerName(entry.reviewed_by_name || '');
     setInternalNotes(entry.internal_notes || '');
+    setReviewReceiptUrl(null);
+    if (entry.has_receipt) {
+      setReviewReceiptLoading(true);
+      void getAdminBolaoReceiptSignedUrlAction(entry.id).then((res) => {
+        if (res.success && res.url) {
+          setReviewReceiptUrl(res.url);
+        }
+        setReviewReceiptLoading(false);
+      });
+    } else {
+      setReviewReceiptLoading(false);
+    }
   }
 
   async function handleSaveReview(e: React.FormEvent) {
@@ -865,7 +879,7 @@ export function BolaoAdminClient({ initialData }: Props) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form
             onSubmit={handleSaveReview}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#5B1422]">
@@ -880,7 +894,7 @@ export function BolaoAdminClient({ initialData }: Props) {
               </button>
             </div>
 
-            <div className="rounded-xl bg-stone-50 p-3 text-xs text-stone-700">
+            <div className="rounded-xl bg-stone-50 p-3 text-xs text-stone-700 space-y-1">
               <p>
                 <strong>{selectedEntry.full_name}</strong> ({selectedEntry.cpf_masked})
               </p>
@@ -890,6 +904,49 @@ export function BolaoAdminClient({ initialData }: Props) {
               </p>
               {selectedEntry.payer_name && <p>Pagador informado: {selectedEntry.payer_name}</p>}
             </div>
+
+            {selectedEntry.has_receipt ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-900">Comprovante anexado</span>
+                  {reviewReceiptUrl && (
+                    <a
+                      href={reviewReceiptUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#5B1422] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#470E1A]"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      Abrir em nova aba
+                    </a>
+                  )}
+                </div>
+                {reviewReceiptLoading ? (
+                  <p className="text-xs text-stone-500">Carregando comprovante...</p>
+                ) : reviewReceiptUrl ? (
+                  reviewReceiptUrl.toLowerCase().includes('.pdf') ? (
+                    <p className="text-xs text-stone-700">
+                      Arquivo PDF pronto — clique em <strong>Abrir em nova aba</strong> acima para visualizar.
+                    </p>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={reviewReceiptUrl}
+                      alt="Comprovante enviado pelo participante"
+                      className="max-h-56 w-full rounded-lg border border-stone-200 bg-white object-contain"
+                    />
+                  )
+                ) : (
+                  <p className="text-xs text-amber-800">
+                    Não foi possível carregar a prévia automática. Use o botão &ldquo;Abrir&rdquo; na listagem.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-500">
+                Nenhum comprovante foi anexado ainda pelo participante.
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
