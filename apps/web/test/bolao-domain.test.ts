@@ -67,17 +67,17 @@ describe('Bolão Conexão entre Irmãos — Regras de Domínio', () => {
     expect(maskCpf('52998224725')).toBe('***.982.247-**');
   });
 
-  it('bloqueia abertura da campanha enquanto faltarem campos obrigatórios', () => {
+  it('bloqueia abertura da campanha enquanto faltarem campos essenciais', () => {
     const draft = makeCompleteCampaign({
       status: 'draft',
       price_confirmed: false,
       pix_key: null,
-      rules_original_custody: null,
+      pix_beneficiary_name: null,
     });
     const missing = getMissingRequiredFieldsForOpen(draft);
     expect(missing).toContain('Confirmação do valor unitário da cota');
     expect(missing).toContain('Chave Pix da lotérica');
-    expect(missing).toContain('Regra: eventual guarda dos originais pela lotérica');
+    expect(missing).toContain('Nome empresarial do favorecido Pix');
   });
 
   it('bloqueia novas solicitações após o horário de encerramento no servidor', () => {

@@ -61,14 +61,11 @@ const TREVO_DRAFT_CAMPAIGN: BolaoCampaign = {
 };
 
 describe('Validação completa do módulo Bolão Conexão entre Irmãos', () => {
-  it('mantém a campanha Trevo Loterias bloqueada para abertura enquanto faltam campos obrigatórios', () => {
+  it('mantém a campanha Trevo Loterias bloqueada para abertura enquanto faltam campos essenciais', () => {
     const missing = getMissingRequiredFieldsForOpen(TREVO_DRAFT_CAMPAIGN);
     expect(missing).toContain('Data e horário de encerramento');
-    expect(missing).toContain('Responsável operacional da lotérica');
     expect(missing).toContain('Chave Pix da lotérica');
     expect(missing).toContain('Nome empresarial do favorecido Pix');
-    expect(missing).toContain('Contato de atendimento');
-    expect(missing).toContain('Link do grupo de WhatsApp');
     expect(isCampaignOpenAt(TREVO_DRAFT_CAMPAIGN)).toBe(false);
   });
 

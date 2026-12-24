@@ -20,6 +20,7 @@ import {
   BOLAO_CAMPAIGN_STATUS_LABELS,
   BOLAO_ENTRY_STATUS_LABELS,
   buildWhatsAppInviteUrl,
+  DEFAULT_BOLAO_FAQ_ITEMS,
   formatCentsBRL,
   type BolaoCampaign,
   type BolaoCampaignStatus,
@@ -61,8 +62,14 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [reviewerName, setReviewerName] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
 
-  // Form da campanha
-  const [campaignForm, setCampaignForm] = useState<BolaoCampaign>(initialData.campaign);
+  // Form da campanha (inicializa FAQ com as perguntas padrão editáveis se ainda não houver FAQ salvo)
+  const [campaignForm, setCampaignForm] = useState<BolaoCampaign>(() => ({
+    ...initialData.campaign,
+    faq_items:
+      initialData.campaign.faq_items && initialData.campaign.faq_items.length > 0
+        ? initialData.campaign.faq_items
+        : DEFAULT_BOLAO_FAQ_ITEMS,
+  }));
   const [quotaPriceReais, setQuotaPriceReais] = useState((initialData.campaign.quota_price_cents / 100).toFixed(2));
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
@@ -93,7 +100,13 @@ export function BolaoAdminClient({ initialData }: Props) {
       );
       if (res.success && res.data) {
         setData(res.data);
-        setCampaignForm(res.data.campaign);
+        setCampaignForm({
+          ...res.data.campaign,
+          faq_items:
+            res.data.campaign.faq_items && res.data.campaign.faq_items.length > 0
+              ? res.data.campaign.faq_items
+              : DEFAULT_BOLAO_FAQ_ITEMS,
+        });
         setQuotaPriceReais((res.data.campaign.quota_price_cents / 100).toFixed(2));
       }
     });
@@ -659,7 +672,9 @@ export function BolaoAdminClient({ initialData }: Props) {
           </div>
 
           <div className="space-y-3 border-t border-stone-200 pt-4">
-            <h3 className="text-sm font-bold text-[#5B1422]">Regras obrigatórias antes da abertura</h3>
+            <h3 className="text-sm font-bold text-[#5B1422]">
+              Regras e textos informativos (deixe em branco qualquer item que não desejar exibir)
+            </h3>
             {(
               [
                 ['rules_assembly_and_registration', 'Critério de montagem e registro dos jogos'],
@@ -685,8 +700,8 @@ export function BolaoAdminClient({ initialData }: Props) {
           </div>
 
           <div className="space-y-3 border-t border-stone-200 pt-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#5B1422]">Perguntas frequentes adicionais (FAQ)</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#5B1422]">Perguntas frequentes (FAQ) — editáveis</h3>
               <button
                 type="button"
                 onClick={() =>
@@ -702,8 +717,7 @@ export function BolaoAdminClient({ initialData }: Props) {
             </div>
             {(campaignForm.faq_items || []).length === 0 ? (
               <p className="text-xs text-stone-500">
-                As perguntas padrão já aparecem na página pública. Clique em &ldquo;+ Adicionar pergunta&rdquo; para
-                incluir perguntas extras.
+                Nenhuma pergunta configurada. Clique em &ldquo;+ Adicionar pergunta&rdquo; para incluir itens no FAQ.
               </p>
             ) : (
               <div className="space-y-3">

@@ -930,7 +930,10 @@ export function BolaoPublicClient({ campaign }: Props) {
           Perguntas frequentes
         </h2>
         <div className="mt-4 divide-y divide-[#EFE6D5]">
-          {[...DEFAULT_BOLAO_FAQ_ITEMS, ...(campaign.faq_items || [])].map((item, idx) => (
+          {(campaign.faq_items && campaign.faq_items.length > 0
+            ? campaign.faq_items
+            : DEFAULT_BOLAO_FAQ_ITEMS
+          ).map((item, idx) => (
             <div key={`${item.question}-${idx}`} className="py-3.5 first:pt-0 last:pb-0">
               <p className="text-sm font-semibold text-[#2A1419]">{item.question}</p>
               <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-[#6B5459]">{item.answer}</p>

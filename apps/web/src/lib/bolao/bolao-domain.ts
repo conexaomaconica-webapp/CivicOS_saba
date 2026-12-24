@@ -262,8 +262,10 @@ export function validateReceiptFile(file: { mimeType: string; sizeBytes: number 
 }
 
 /**
- * Lista os campos obrigatórios ausentes para permitir a abertura da campanha.
- * Bloqueia publicação/abertura enquanto faltarem dados da lotérica, Pix, prazo ou regras.
+ * Lista os campos essenciais ausentes para permitir a abertura da campanha.
+ * Em rascunho, qualquer configuração parcial pode ser salva normalmente.
+ * Campos opcionais (regras extras, responsável operacional, banco, contato)
+ * podem ficar em branco se a lotérica não precisar exibi-los.
  */
 export function getMissingRequiredFieldsForOpen(campaign: Partial<BolaoCampaign>): string[] {
   const missing: string[] = [];
@@ -281,44 +283,11 @@ export function getMissingRequiredFieldsForOpen(campaign: Partial<BolaoCampaign>
   if (!hasText(campaign.lottery_name)) {
     missing.push('Nome da casa lotérica parceira');
   }
-  if (!hasText(campaign.lottery_operator_name)) {
-    missing.push('Responsável operacional da lotérica');
-  }
   if (!hasText(campaign.pix_key)) {
     missing.push('Chave Pix da lotérica');
   }
   if (!hasText(campaign.pix_beneficiary_name)) {
     missing.push('Nome empresarial do favorecido Pix');
-  }
-  if (!hasText(campaign.support_contact)) {
-    missing.push('Contato de atendimento');
-  }
-  if (!hasText(campaign.whatsapp_group_link)) {
-    missing.push('Link do grupo de WhatsApp');
-  }
-  if (!hasText(campaign.rules_assembly_and_registration)) {
-    missing.push('Regra: critério de montagem e registro dos jogos');
-  }
-  if (!hasText(campaign.rules_quota_equivalence)) {
-    missing.push('Regra: equivalência entre cotas e recibos oficiais');
-  }
-  if (!hasText(campaign.rules_unused_balance)) {
-    missing.push('Regra: destinação ou devolução de saldo não utilizado');
-  }
-  if (!hasText(campaign.rules_late_payments)) {
-    missing.push('Regra: pagamentos recebidos fora do prazo');
-  }
-  if (!hasText(campaign.rules_campaign_cancellation)) {
-    missing.push('Regra: cancelamento da campanha');
-  }
-  if (!hasText(campaign.rules_receipt_delivery)) {
-    missing.push('Regra: entrega dos recibos oficiais');
-  }
-  if (!hasText(campaign.rules_original_custody)) {
-    missing.push('Regra: eventual guarda dos originais pela lotérica');
-  }
-  if (!hasText(campaign.privacy_notice)) {
-    missing.push('Aviso de privacidade (incluindo prazo de retenção)');
   }
 
   return missing;
