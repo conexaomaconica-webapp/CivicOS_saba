@@ -50,11 +50,24 @@ function formatClosingDate(closingAt: string | null, timezone: string): string {
   if (!closingAt) return '28/12/2026 (horário a confirmar)';
   const d = new Date(closingAt);
   if (Number.isNaN(d.getTime())) return '28/12/2026 (horário a confirmar)';
-  return `${new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-    timeZone: timezone || 'America/Sao_Paulo',
-  }).format(d)} (${timezone || 'America/Sao_Paulo'})`;
+  const tz = (timezone || 'America/Sao_Paulo').trim() || 'America/Sao_Paulo';
+  try {
+    return `${new Intl.DateTimeFormat('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: tz,
+    }).format(d)} (${tz})`;
+  } catch {
+    try {
+      return `${new Intl.DateTimeFormat('pt-BR', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        timeZone: 'America/Sao_Paulo',
+      }).format(d)} (America/Sao_Paulo)`;
+    } catch {
+      return '28/12/2026';
+    }
+  }
 }
 
 export function BolaoPublicClient({ campaign }: Props) {
@@ -928,15 +941,17 @@ export function BolaoPublicClient({ campaign }: Props) {
           Perguntas frequentes
         </h2>
         <div className="mt-4 divide-y divide-[#EFE6D5]">
-          {(campaign.faq_items && campaign.faq_items.length > 0
+          {(Array.isArray(campaign.faq_items) && campaign.faq_items.length > 0
             ? campaign.faq_items
             : DEFAULT_BOLAO_FAQ_ITEMS
-          ).map((item, idx) => (
-            <div key={`${item.question}-${idx}`} className="py-3.5 first:pt-0 last:pb-0">
-              <p className="text-sm font-semibold text-[#2A1419]">{item.question}</p>
-              <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-[#6B5459]">{item.answer}</p>
-            </div>
-          ))}
+          )
+            .filter((item) => item && typeof item.question === 'string' && typeof item.answer === 'string')
+            .map((item, idx) => (
+              <div key={`${item.question}-${idx}`} className="py-3.5 first:pt-0 last:pb-0">
+                <p className="text-sm font-semibold text-[#2A1419]">{item.question}</p>
+                <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-[#6B5459]">{item.answer}</p>
+              </div>
+            ))}
         </div>
       </section>
       {/* MODAL DE CONFIRMAÇÃO APÓS ENVIO DO COMPROVANTE */}
