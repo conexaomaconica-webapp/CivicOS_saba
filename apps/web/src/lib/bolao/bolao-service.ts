@@ -78,6 +78,7 @@ export interface PublicBolaoCampaignDTO {
   timezone: string;
   lottery_name: string | null;
   lottery_logo_url: string | null;
+  share_image_url: string | null;
   lottery_operator_name: string | null;
   pix_bank_name: string | null;
   support_contact: string | null;
@@ -147,6 +148,7 @@ export async function getPublicBolaoCampaign(
         timezone: row.timezone,
         lottery_name: row.lottery_name,
         lottery_logo_url: row.lottery_logo_url ?? null,
+        share_image_url: row.share_image_url ?? null,
         lottery_operator_name: row.lottery_operator_name,
         pix_bank_name: row.pix_bank_name,
         support_contact: row.support_contact,
@@ -728,6 +730,8 @@ export async function saveAdminBolaoCampaignAction(
       lottery_name: input.lottery_name !== undefined ? input.lottery_name?.trim() || null : current.lottery_name,
       lottery_logo_url:
         input.lottery_logo_url !== undefined ? input.lottery_logo_url?.trim() || null : (current.lottery_logo_url ?? null),
+      share_image_url:
+        input.share_image_url !== undefined ? input.share_image_url?.trim() || null : (current.share_image_url ?? null),
       lottery_operator_name:
         input.lottery_operator_name !== undefined
           ? input.lottery_operator_name?.trim() || null
@@ -813,6 +817,7 @@ export async function saveAdminBolaoCampaignAction(
         timezone: merged.timezone,
         lottery_name: merged.lottery_name,
         lottery_logo_url: merged.lottery_logo_url ?? null,
+        share_image_url: merged.share_image_url ?? null,
         lottery_operator_name: merged.lottery_operator_name,
         lottery_document: merged.lottery_document,
         lottery_city: merged.lottery_city,
@@ -1148,6 +1153,76 @@ export async function uploadAdminBolaoLotteryLogoAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Erro ao enviar logomarca da lotérica.',
+    };
+  }
+}
+
+const ALLOWED_SHARE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_SHARE_IMAGE_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB
+
+export async function uploadAdminBolaoShareImageAction(
+  formData: FormData,
+): Promise<{ success: boolean; url?: string; error?: string }> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const file = formData.get('shareImage');
+    if (!(file instanceof File)) {
+      return { success: false, error: 'Selecione uma imagem para o card de compartilhamento.' };
+    }
+    if (!ALLOWED_SHARE_IMAGE_MIMES.has(file.type)) {
+      return { success: false, error: 'Formato inválido. Use PNG, JPG ou WEBP.' };
+    }
+    if (file.size <= 0 || file.size > MAX_SHARE_IMAGE_SIZE_BYTES) {
+      return { success: false, error: 'A imagem deve ter no máximo 4 MB.' };
+    }
+
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const storagePath = `bolao/${tenantId}/share-card-${Date.now()}.${ext}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    const { error: uploadErr } = await adminDb.storage
+      .from('business-assets')
+      .upload(storagePath, buffer, { contentType: file.type, upsert: true });
+
+    if (uploadErr) {
+      return { success: false, error: `Falha ao enviar imagem do card: ${uploadErr.message}` };
+    }
+
+    const publicUrl = adminDb.storage.from('business-assets').getPublicUrl(storagePath).data.publicUrl;
+
+    const { data: camp } = await adminDb
+      .from('bolao_campaigns')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('slug', DEFAULT_SLUG)
+      .maybeSingle();
+
+    if (camp) {
+      await adminDb
+        .from('bolao_campaigns')
+        .update({ share_image_url: publicUrl })
+        .eq('id', camp.id);
+
+      await adminDb.from('bolao_audit_logs').insert({
+        tenant_id: tenantId,
+        campaign_id: camp.id,
+        actor_id: user.id,
+        actor_email: user.email || null,
+        action: 'BOLAO_SHARE_IMAGE_UPDATED',
+        reason: 'Imagem do card de compartilhamento (WhatsApp/OG) atualizada via upload.',
+      });
+    }
+
+    revalidatePath('/bolao-da-virada');
+    revalidatePath('/admin/bolao');
+    return { success: true, url: publicUrl };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Erro ao enviar imagem do card.',
     };
   }
 }

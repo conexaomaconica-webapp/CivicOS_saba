@@ -95,6 +95,7 @@ export interface BolaoCampaign {
   timezone: string;
   lottery_name: string | null;
   lottery_logo_url?: string | null;
+  share_image_url?: string | null;
   lottery_operator_name: string | null;
   lottery_document: string | null;
   lottery_city: string | null;

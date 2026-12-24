@@ -10,11 +10,39 @@ export const revalidate = 0;
 export async function generateMetadata(): Promise<Metadata> {
   const { campaign } = await getPublicBolaoCampaign();
   const isDraft = !campaign || campaign.status === 'draft';
+  const title = 'Bolão Conexão entre Irmãos — Mega da Virada 2026';
+  const description =
+    'Escolha uma ou mais cotas de R$ 50 e participe com a Trevo Loterias, parceira da Conexão Maçônica. Pagamento via Pix diretamente à lotérica.';
+  const shareImage = campaign?.share_image_url || null;
+
   return {
-    title: 'Bolão Conexão entre Irmãos — Mega da Virada | Conexão Maçônica',
-    description:
-      'Um convite aos irmãos para participar de um bolão organizado com a lotérica parceira da Conexão Maçônica.',
+    title: `${title} | Conexão Maçônica`,
+    description,
     robots: isDraft ? { index: false, follow: false } : { index: true, follow: true },
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+      locale: 'pt_BR',
+      ...(shareImage
+        ? {
+            images: [
+              {
+                url: shareImage,
+                width: 1200,
+                height: 630,
+                alt: title,
+              },
+            ],
+          }
+        : {}),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      ...(shareImage ? { images: [shareImage] } : {}),
+    },
   };
 }
 

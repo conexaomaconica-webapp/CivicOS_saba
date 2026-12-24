@@ -34,6 +34,7 @@ import {
   reviewAdminBolaoEntryAction,
   saveAdminBolaoCampaignAction,
   uploadAdminBolaoLotteryLogoAction,
+  uploadAdminBolaoShareImageAction,
   type AdminBolaoOverviewDTO,
 } from '@/lib/bolao/bolao-service';
 
@@ -72,6 +73,27 @@ export function BolaoAdminClient({ initialData }: Props) {
   }));
   const [quotaPriceReais, setQuotaPriceReais] = useState((initialData.campaign.quota_price_cents / 100).toFixed(2));
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingShareImage, setUploadingShareImage] = useState(false);
+
+  async function handleShareImageUpload(file: File | null) {
+    if (!file) return;
+    setFeedback(null);
+    setUploadingShareImage(true);
+    try {
+      const fd = new FormData();
+      fd.set('shareImage', file);
+      const res = await uploadAdminBolaoShareImageAction(fd);
+      if (!res.success || !res.url) {
+        setFeedback({ type: 'error', text: res.error || 'Erro ao enviar imagem do card.' });
+        return;
+      }
+      setCampaignForm((prev) => ({ ...prev, share_image_url: res.url! }));
+      setFeedback({ type: 'success', text: 'Card de compartilhamento (WhatsApp) enviado com sucesso.' });
+      refreshData();
+    } finally {
+      setUploadingShareImage(false);
+    }
+  }
 
   async function handleLogoUpload(file: File | null) {
     if (!file) return;
@@ -606,6 +628,43 @@ export function BolaoAdminClient({ initialData }: Props) {
                   className="block text-xs text-stone-600 file:mr-3 file:rounded-xl file:border-0 file:bg-[#5B1422] file:px-3.5 py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#470E1A]"
                 />
                 {uploadingLogo && <span className="text-[11px] text-stone-500">Enviando...</span>}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-stone-700">
+                Card de compartilhamento no WhatsApp / Redes Sociais (PNG, JPG ou WEBP — ideal 1200×630px, máx. 4 MB)
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                {campaignForm.share_image_url && (
+                  <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={campaignForm.share_image_url}
+                      alt="Prévia do card de compartilhamento"
+                      className="h-14 w-auto max-w-[200px] rounded object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCampaignForm({ ...campaignForm, share_image_url: null })}
+                      className="px-1 text-[11px] font-semibold text-red-700 hover:underline"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingShareImage}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    void handleShareImageUpload(file);
+                    e.target.value = '';
+                  }}
+                  className="block text-xs text-stone-600 file:mr-3 file:rounded-xl file:border-0 file:bg-[#5B1422] file:px-3.5 py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#470E1A]"
+                />
+                {uploadingShareImage && <span className="text-[11px] text-stone-500">Enviando...</span>}
               </div>
             </div>
 
