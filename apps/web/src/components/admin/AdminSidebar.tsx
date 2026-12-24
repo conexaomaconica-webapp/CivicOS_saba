@@ -115,6 +115,12 @@ export const adminNavSections: NavSection[] = [
         icon: Sparkles,
       },
       {
+        id: 'bolao',
+        label: 'Bolão da Virada',
+        path: '/admin/bolao',
+        icon: Award,
+      },
+      {
         id: 'expansao',
         label: 'Expansão Regional',
         path: '/admin/expansao',
