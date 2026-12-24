@@ -147,6 +147,12 @@ export function BolaoPublicClient({ campaign }: Props) {
       }
 
       setInstructions(res.data);
+      setTimeout(() => {
+        document.getElementById('instrucoes-pagamento')?.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }, 80);
     } finally {
       setSubmitting(false);
     }
@@ -552,7 +558,10 @@ export function BolaoPublicClient({ campaign }: Props) {
 
       {/* INSTRUÇÕES DE PAGAMENTO VIA PIX E ENVIO DE COMPROVANTE */}
       {instructions ? (
-        <section className="rounded-3xl border border-[#C69B3A]/50 bg-white p-6 shadow-md sm:p-8 space-y-6">
+        <section
+          id="instrucoes-pagamento"
+          className="scroll-mt-6 rounded-3xl border-2 border-[#C69B3A] bg-white p-6 shadow-lg sm:p-8 space-y-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE6D5] pb-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#8C6416]">
@@ -564,6 +573,35 @@ export function BolaoPublicClient({ campaign }: Props) {
               {BOLAO_ENTRY_STATUS_LABELS[instructions.status]}
             </span>
           </div>
+
+          {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') && (
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#5B1422]/30 bg-[#FDF2F4] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5B1422]" />
+                <div className="text-xs leading-relaxed text-[#4A0F1B] sm:text-sm">
+                  <p className="font-bold">Atenção: não esqueça de anexar o comprovante logo abaixo!</p>
+                  <p className="mt-0.5">
+                    Após fazer o Pix com os dados desta tela, <strong>envie o comprovante no campo logo abaixo</strong>{' '}
+                    para que a lotérica possa conferir e confirmar sua cota.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  document.getElementById('anexar-comprovante')?.scrollIntoView({
+                    behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                    block: 'center',
+                  })
+                }
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#5B1422] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#470E1A]"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Anexar comprovante
+                <ArrowDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="rounded-xl border border-[#E8DEC8] bg-[#FAF7F2] p-3 text-xs text-[#5B454A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -671,13 +709,19 @@ export function BolaoPublicClient({ campaign }: Props) {
             </div>
           ) : instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment' ? (
             <form
+              id="anexar-comprovante"
               onSubmit={handleReceiptUpload}
-              className="rounded-2xl border border-[#E8DEC8] bg-[#FAF7F2] p-5 space-y-4"
+              className="scroll-mt-6 rounded-2xl border-2 border-[#5B1422]/40 bg-[#FFFDF7] p-5 shadow-sm space-y-4"
             >
-              <h3 className="flex items-center gap-2 text-base font-bold text-[#5B1422]">
-                <Upload className="h-4 w-4" />
-                Enviar comprovante de pagamento
-              </h3>
+              <div>
+                <span className="inline-block rounded-full bg-[#5B1422] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F3DDA2]">
+                  Passo 2 • Obrigatório para conferência
+                </span>
+                <h3 className="mt-2 flex items-center gap-2 text-base font-bold text-[#5B1422]">
+                  <Upload className="h-4 w-4" />
+                  Vincular comprovante de pagamento Pix
+                </h3>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-[#5B454A]">
                   Nome do pagador (opcional — preencha se a transferência foi feita por outra pessoa)
