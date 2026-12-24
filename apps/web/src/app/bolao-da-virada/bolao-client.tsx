@@ -574,7 +574,59 @@ export function BolaoPublicClient({ campaign }: Props) {
             </span>
           </div>
 
-          {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') && (
+          {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
+            activeTab === 'lookup' && (
+              <form
+                id="anexar-comprovante-topo"
+                onSubmit={handleReceiptUpload}
+                className="rounded-2xl border-2 border-[#064E3B]/40 bg-[#F3FAF6] p-5 shadow-sm space-y-4"
+              >
+                <div>
+                  <span className="inline-block rounded-full bg-[#064E3B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F3DDA2]">
+                    Já fez o Pix? Envie aqui
+                  </span>
+                  <h3 className="mt-2 flex items-center gap-2 text-base font-bold text-[#064E3B]">
+                    <Upload className="h-4 w-4" />
+                    Anexar comprovante de pagamento
+                  </h3>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#3A2B2E]">
+                    Nome do pagador (opcional — preencha se o Pix foi feito por outra pessoa)
+                  </label>
+                  <input
+                    type="text"
+                    value={payerName}
+                    onChange={(e) => setPayerName(e.target.value)}
+                    placeholder="Nome completo do titular da conta pagadora"
+                    className="mt-1 w-full rounded-xl border border-[#DDD2BE] bg-white px-3 py-2 text-sm focus:border-[#064E3B] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#3A2B2E]">
+                    Arquivo do comprovante (JPG, PNG, WEBP ou PDF — máx. 5 MB)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                    className="mt-1 block w-full text-sm text-[#3A2B2E] file:mr-3 file:rounded-xl file:border-0 file:bg-[#064E3B] file:px-4 py-2 file:text-xs file:font-semibold file:text-white"
+                    required
+                  />
+                </div>
+                {uploadError && <p className="text-xs font-medium text-red-700">{uploadError}</p>}
+                <button
+                  type="submit"
+                  disabled={uploading}
+                  className="w-full rounded-xl bg-[#064E3B] px-5 py-3 text-sm font-bold text-white hover:bg-[#043927] disabled:opacity-60 sm:w-auto"
+                >
+                  {uploading ? 'Enviando comprovante...' : 'Enviar comprovante para conferência'}
+                </button>
+              </form>
+            )}
+
+          {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
+            activeTab !== 'lookup' && (
             <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#5B1422]/30 bg-[#FDF2F4] p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5B1422]" />
@@ -707,7 +759,8 @@ export function BolaoPublicClient({ campaign }: Props) {
                 </p>
               </div>
             </div>
-          ) : instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment' ? (
+          ) : (instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
+            activeTab !== 'lookup' ? (
             <form
               id="anexar-comprovante"
               onSubmit={handleReceiptUpload}
