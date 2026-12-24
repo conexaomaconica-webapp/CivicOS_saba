@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import Image from 'next/image';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
@@ -225,19 +224,9 @@ export function BolaoPublicClient({ campaign }: Props) {
     <div className="space-y-8 overflow-x-clip">
       {/* HERO EM VERDE ESMERALDA / PROFUNDO COM COMPOSIÇÃO VISUAL E IDENTIDADE CONEXÃO */}
       <section className="relative overflow-hidden rounded-3xl border border-emerald-800/40 bg-gradient-to-br from-[#022C22] via-[#064E3B] to-[#043927] p-6 text-white shadow-xl sm:p-10">
-        {/* Barra de logos oficiais (Conexão Maçônica em bordô + Trevo Loterias) */}
+        {/* Barra superior do quadro verde (Trevo Loterias + selo Mega da Virada 2026) */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-5">
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-            <div className="rounded-2xl border border-[#C69B3A]/45 bg-[#3B0B14] px-3.5 py-2 shadow-sm">
-              <Image
-                src="/logoconexao_red.png"
-                alt="Conexão Maçônica"
-                width={200}
-                height={80}
-                className="h-14 w-auto object-contain sm:h-16"
-                priority
-              />
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
             {campaign.lottery_logo_url ? (
               <div className="rounded-2xl border border-emerald-200/30 bg-white/95 px-3.5 py-2 shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -248,7 +237,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                 />
               </div>
             ) : (
-              <span className="rounded-xl border border-emerald-300/30 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-100">
+              <span className="rounded-xl border border-emerald-300/30 bg-emerald-950/60 px-3.5 py-1.5 text-xs font-semibold text-emerald-100">
                 Parceria: {lotteryDisplayName}
               </span>
             )}

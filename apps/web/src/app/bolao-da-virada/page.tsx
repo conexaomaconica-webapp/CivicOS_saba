@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import { getPublicBolaoCampaign } from '@/lib/bolao/bolao-service';
 import { BolaoPublicClient } from './bolao-client';
 
@@ -22,6 +23,19 @@ export default async function BolaoDaViradaPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#2A1419]">
+      <div className="w-full border-b border-[#C69B3A]/45 bg-[#3B0B14] py-4 shadow-sm sm:py-5">
+        <div className="mx-auto flex max-w-4xl items-center justify-center px-4">
+          <Image
+            src="/logoconexao_red.png"
+            alt="Conexão Maçônica"
+            width={280}
+            height={112}
+            className="h-20 w-auto object-contain sm:h-24"
+            priority
+          />
+        </div>
+      </div>
+
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
         {!campaign ? (
           <div className="rounded-2xl border border-[#E8DEC8] bg-white p-8 text-center shadow-sm">
