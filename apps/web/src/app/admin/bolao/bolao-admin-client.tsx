@@ -32,6 +32,7 @@ import {
   markWhatsAppInviteSentAction,
   reviewAdminBolaoEntryAction,
   saveAdminBolaoCampaignAction,
+  uploadAdminBolaoLotteryLogoAction,
   type AdminBolaoOverviewDTO,
 } from '@/lib/bolao/bolao-service';
 
@@ -63,6 +64,27 @@ export function BolaoAdminClient({ initialData }: Props) {
   // Form da campanha
   const [campaignForm, setCampaignForm] = useState<BolaoCampaign>(initialData.campaign);
   const [quotaPriceReais, setQuotaPriceReais] = useState((initialData.campaign.quota_price_cents / 100).toFixed(2));
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  async function handleLogoUpload(file: File | null) {
+    if (!file) return;
+    setFeedback(null);
+    setUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.set('logo', file);
+      const res = await uploadAdminBolaoLotteryLogoAction(fd);
+      if (!res.success || !res.url) {
+        setFeedback({ type: 'error', text: res.error || 'Erro ao enviar logomarca.' });
+        return;
+      }
+      setCampaignForm((prev) => ({ ...prev, lottery_logo_url: res.url! }));
+      setFeedback({ type: 'success', text: 'Logomarca da lotérica enviada com sucesso.' });
+      refreshData();
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
 
   function refreshData(nextFilters?: { search?: string; status?: string; dateFrom?: string; dateTo?: string }) {
     startTransition(async () => {
@@ -539,15 +561,39 @@ export function BolaoAdminClient({ initialData }: Props) {
 
             <div>
               <label className="block text-xs font-semibold text-stone-700">
-                URL da logomarca da casa lotérica (opcional)
+                Logomarca da casa lotérica (PNG, JPG, WEBP ou SVG — máx. 2 MB)
               </label>
-              <input
-                type="url"
-                value={campaignForm.lottery_logo_url || ''}
-                onChange={(e) => setCampaignForm({ ...campaignForm, lottery_logo_url: e.target.value })}
-                placeholder="https://..."
-                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                {campaignForm.lottery_logo_url && (
+                  <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={campaignForm.lottery_logo_url}
+                      alt="Prévia da logomarca da lotérica"
+                      className="h-10 w-auto max-w-[120px] object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCampaignForm({ ...campaignForm, lottery_logo_url: null })}
+                      className="text-[11px] font-semibold text-red-700 hover:underline px-1"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  disabled={uploadingLogo}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    void handleLogoUpload(file);
+                    e.target.value = '';
+                  }}
+                  className="block text-xs text-stone-600 file:mr-3 file:rounded-xl file:border-0 file:bg-[#5B1422] file:px-3.5 py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#470E1A]"
+                />
+                {uploadingLogo && <span className="text-[11px] text-stone-500">Enviando...</span>}
+              </div>
             </div>
 
             <div>

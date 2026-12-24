@@ -1075,3 +1075,80 @@ export async function getAdminBolaoReceiptSignedUrlAction(
   }
 }
 
+const ALLOWED_LOGO_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']);
+const MAX_LOGO_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+export async function uploadAdminBolaoLotteryLogoAction(
+  formData: FormData,
+): Promise<{ success: boolean; url?: string; error?: string }> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const file = formData.get('logo');
+    if (!(file instanceof File)) {
+      return { success: false, error: 'Selecione uma imagem para a logomarca da lotérica.' };
+    }
+    if (!ALLOWED_LOGO_MIMES.has(file.type)) {
+      return { success: false, error: 'Formato inválido. Use PNG, JPG, WEBP ou SVG.' };
+    }
+    if (file.size <= 0 || file.size > MAX_LOGO_SIZE_BYTES) {
+      return { success: false, error: 'A imagem deve ter no máximo 2 MB.' };
+    }
+
+    const ext =
+      file.type === 'image/png'
+        ? 'png'
+        : file.type === 'image/webp'
+          ? 'webp'
+          : file.type === 'image/svg+xml'
+            ? 'svg'
+            : 'jpg';
+    const storagePath = `bolao/${tenantId}/lottery-logo-${Date.now()}.${ext}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    const { error: uploadErr } = await adminDb.storage
+      .from('business-assets')
+      .upload(storagePath, buffer, { contentType: file.type, upsert: true });
+
+    if (uploadErr) {
+      return { success: false, error: `Falha ao enviar logomarca: ${uploadErr.message}` };
+    }
+
+    const publicUrl = adminDb.storage.from('business-assets').getPublicUrl(storagePath).data.publicUrl;
+
+    const { data: camp } = await adminDb
+      .from('bolao_campaigns')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('slug', DEFAULT_SLUG)
+      .maybeSingle();
+
+    if (camp) {
+      await adminDb
+        .from('bolao_campaigns')
+        .update({ lottery_logo_url: publicUrl })
+        .eq('id', camp.id);
+
+      await adminDb.from('bolao_audit_logs').insert({
+        tenant_id: tenantId,
+        campaign_id: camp.id,
+        actor_id: user.id,
+        actor_email: user.email || null,
+        action: 'BOLAO_LOTTERY_LOGO_UPDATED',
+        reason: 'Logomarca da casa lotérica atualizada via upload.',
+      });
+    }
+
+    revalidatePath('/bolao-da-virada');
+    revalidatePath('/admin/bolao');
+    return { success: true, url: publicUrl };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Erro ao enviar logomarca da lotérica.',
+    };
+  }
+}
+
