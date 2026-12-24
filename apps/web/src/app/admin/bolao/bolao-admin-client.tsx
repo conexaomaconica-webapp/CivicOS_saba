@@ -34,6 +34,7 @@ import {
   reviewAdminBolaoEntryAction,
   saveAdminBolaoCampaignAction,
   uploadAdminBolaoLotteryLogoAction,
+  uploadAdminBolaoReceiptAction,
   uploadAdminBolaoShareImageAction,
   type AdminBolaoOverviewDTO,
 } from '@/lib/bolao/bolao-service';
@@ -82,6 +83,29 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [internalNotes, setInternalNotes] = useState('');
   const [reviewReceiptUrl, setReviewReceiptUrl] = useState<string | null>(null);
   const [reviewReceiptLoading, setReviewReceiptLoading] = useState(false);
+  const [uploadingAdminReceipt, setUploadingAdminReceipt] = useState(false);
+
+  async function handleAdminReceiptUpload(file: File | null) {
+    if (!file || !selectedEntry) return;
+    setFeedback(null);
+    setUploadingAdminReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.set('entryId', selectedEntry.id);
+      fd.set('receipt', file);
+      const res = await uploadAdminBolaoReceiptAction(fd);
+      if (!res.success) {
+        setFeedback({ type: 'error', text: res.error || 'Erro ao anexar comprovante.' });
+        return;
+      }
+      setSelectedEntry({ ...selectedEntry, has_receipt: true });
+      if (res.signedUrl) setReviewReceiptUrl(res.signedUrl);
+      setFeedback({ type: 'success', text: 'Comprovante anexado com sucesso.' });
+      refreshData();
+    } finally {
+      setUploadingAdminReceipt(false);
+    }
+  }
 
   // Form da campanha (inicializa FAQ com as perguntas padrão editáveis se ainda não houver FAQ salvo)
   const [campaignForm, setCampaignForm] = useState<BolaoCampaign>(() => ({
@@ -912,23 +936,26 @@ export function BolaoAdminClient({ initialData }: Props) {
               {selectedEntry.payer_name && <p>Pagador informado: {selectedEntry.payer_name}</p>}
             </div>
 
-            {selectedEntry.has_receipt ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-emerald-900">Comprovante anexado</span>
-                  {reviewReceiptUrl && (
-                    <a
-                      href={reviewReceiptUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#5B1422] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#470E1A]"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      Abrir em nova aba
-                    </a>
-                  )}
-                </div>
-                {reviewReceiptLoading ? (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-stone-800">
+                  {selectedEntry.has_receipt ? 'Comprovante anexado' : 'Nenhum comprovante anexado ainda'}
+                </span>
+                {reviewReceiptUrl && (
+                  <a
+                    href={reviewReceiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#5B1422] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#470E1A]"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Abrir em nova aba
+                  </a>
+                )}
+              </div>
+
+              {selectedEntry.has_receipt && (
+                reviewReceiptLoading ? (
                   <p className="text-xs text-stone-500">Carregando comprovante...</p>
                 ) : reviewReceiptUrl ? (
                   reviewReceiptUrl.toLowerCase().includes('.pdf') ? (
@@ -939,21 +966,31 @@ export function BolaoAdminClient({ initialData }: Props) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={reviewReceiptUrl}
-                      alt="Comprovante enviado pelo participante"
+                      alt="Comprovante enviado"
                       className="max-h-56 w-full rounded-lg border border-stone-200 bg-white object-contain"
                     />
                   )
-                ) : (
-                  <p className="text-xs text-amber-800">
-                    Não foi possível carregar a prévia automática. Use o botão &ldquo;Abrir&rdquo; na listagem.
-                  </p>
-                )}
+                ) : null
+              )}
+
+              <div className="pt-1">
+                <label className="block text-[11px] font-semibold text-stone-600">
+                  {selectedEntry.has_receipt ? 'Substituir comprovante pelo admin:' : 'Anexar comprovante pelo admin (JPG, PNG, WEBP ou PDF):'}
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  disabled={uploadingAdminReceipt}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    void handleAdminReceiptUpload(file);
+                    e.target.value = '';
+                  }}
+                  className="mt-1 block w-full text-xs text-stone-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#5B1422] file:px-3 py-1.5 file:text-[11px] file:font-semibold file:text-white hover:file:bg-[#470E1A]"
+                />
+                {uploadingAdminReceipt && <p className="mt-1 text-[11px] text-stone-500">Enviando comprovante...</p>}
               </div>
-            ) : (
-              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-500">
-                Nenhum comprovante foi anexado ainda pelo participante.
-              </div>
-            )}
+            </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>

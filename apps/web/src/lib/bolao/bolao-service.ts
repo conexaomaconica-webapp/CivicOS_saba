@@ -1110,6 +1110,98 @@ export async function getAdminBolaoReceiptSignedUrlAction(
   }
 }
 
+export async function uploadAdminBolaoReceiptAction(
+  formData: FormData,
+): Promise<{ success: boolean; signedUrl?: string; error?: string }> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const entryId = String(formData.get('entryId') || '').trim();
+    const file = formData.get('receipt');
+    if (!entryId) return { success: false, error: 'Solicitação não informada.' };
+    if (!(file instanceof File)) return { success: false, error: 'Selecione um arquivo (JPG, PNG, WEBP ou PDF).' };
+
+    const fileCheck = validateReceiptFile({ mimeType: file.type, sizeBytes: file.size });
+    if (!fileCheck.valid) return { success: false, error: fileCheck.error };
+
+    const { data: entry } = await adminDb
+      .from('bolao_entries')
+      .select('id, campaign_id, reference_code, status')
+      .eq('id', entryId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle();
+
+    if (!entry) return { success: false, error: 'Solicitação não encontrada.' };
+
+    const ext =
+      file.type === 'application/pdf'
+        ? 'pdf'
+        : file.type === 'image/png'
+          ? 'png'
+          : file.type === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+    const storagePath = `${tenantId}/${entry.campaign_id}/${entry.reference_code}-admin-${Date.now()}.${ext}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    let { error: uploadErr } = await adminDb.storage
+      .from(RECEIPT_BUCKET)
+      .upload(storagePath, buffer, { contentType: file.type, upsert: true });
+
+    if (uploadErr && /bucket|not found/i.test(uploadErr.message || '')) {
+      await adminDb.storage.createBucket(RECEIPT_BUCKET, {
+        public: false,
+        fileSizeLimit: 5242880,
+        allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+      });
+      const retry = await adminDb.storage
+        .from(RECEIPT_BUCKET)
+        .upload(storagePath, buffer, { contentType: file.type, upsert: true });
+      uploadErr = retry.error;
+    }
+
+    if (uploadErr) {
+      return { success: false, error: `Falha ao enviar comprovante: ${uploadErr.message}` };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: updateErr } = await adminDb
+      .from('bolao_entries')
+      .update({
+        receipt_storage_path: storagePath,
+        receipt_mime_type: file.type,
+        receipt_size_bytes: file.size,
+        receipt_uploaded_at: nowIso,
+        status: entry.status === 'awaiting_payment' ? 'under_review' : entry.status,
+        updated_at: nowIso,
+      })
+      .eq('id', entry.id);
+
+    if (updateErr) return { success: false, error: updateErr.message };
+
+    await adminDb.from('bolao_audit_logs').insert({
+      tenant_id: tenantId,
+      campaign_id: entry.campaign_id,
+      entry_id: entry.id,
+      actor_id: user.id,
+      actor_email: user.email || null,
+      action: 'BOLAO_ADMIN_RECEIPT_UPLOADED',
+      reason: 'Comprovante anexado manualmente pelo administrador.',
+    });
+
+    const { data: signed } = await adminDb.storage.from(RECEIPT_BUCKET).createSignedUrl(storagePath, 120);
+    revalidatePath('/admin/bolao');
+    return { success: true, signedUrl: signed?.signedUrl };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Erro ao anexar comprovante.',
+    };
+  }
+}
+
 const ALLOWED_LOGO_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']);
 const MAX_LOGO_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
 
