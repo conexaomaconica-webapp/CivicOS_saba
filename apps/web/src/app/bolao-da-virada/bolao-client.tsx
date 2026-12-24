@@ -287,10 +287,6 @@ export function BolaoPublicClient({ campaign }: Props) {
                       : 'Inscrições encerradas'}
                 </button>
               )}
-
-              <span className="text-xs font-medium text-emerald-200/90">
-                Sem tarifa de serviço da lotérica
-              </span>
             </div>
           </div>
 
@@ -853,7 +849,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         <h2 className="text-lg font-bold text-[#064E3B]">Como funciona</h2>
         <ol className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            ['1', 'Escolha as cotas e preencha o cadastro.'],
+            ['1', 'Escolha a quantidade de cotas e preencha o cadastro.'],
             ['2', 'Faça o Pix diretamente à lotérica.'],
             ['3', 'Envie o comprovante e aguarde a conferência.'],
             ['4', 'Após a confirmação, receba o convite do WhatsApp, conforme sua opção.'],
@@ -885,7 +881,6 @@ export function BolaoPublicClient({ campaign }: Props) {
           <li>A arrecadação encerra em {formatClosingDate(campaign.closing_at, campaign.timezone)}.</li>
           <li>Os jogos serão definidos após o encerramento, conforme o total efetivamente recebido e confirmado.</li>
           <li>A participação corresponde exclusivamente à quantidade de cotas pagas e confirmadas pela lotérica.</li>
-          <li>Não há cobrança de tarifa de serviço pela lotérica parceira.</li>
           <li>
             O comprovante bancário e o grupo de WhatsApp <strong>não substituem</strong> o recibo oficial do Bolão
             CAIXA.

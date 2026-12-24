@@ -61,10 +61,6 @@ export const DEFAULT_BOLAO_FAQ_ITEMS: BolaoFaqItem[] = [
       'Os pagamentos são feitos diretamente para a chave Pix da casa lotérica parceira, que é responsável pela conferência dos créditos e pelo registro oficial das apostas.',
   },
   {
-    question: 'Há alguma tarifa de serviço cobrada pela lotérica?',
-    answer: 'Não. A casa lotérica parceira não cobrará tarifa de serviço neste bolão.',
-  },
-  {
     question: 'Quando os jogos e a quantidade de dezenas serão definidos?',
     answer:
       'A quantidade de jogos e de dezenas escolhidas vai depender do valor total efetivamente arrecadado e confirmado pela lotérica após o encerramento.',
