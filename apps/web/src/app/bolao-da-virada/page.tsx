@@ -14,12 +14,18 @@ export async function generateMetadata(): Promise<Metadata> {
   const description =
     'Escolha uma ou mais cotas de R$ 50 e participe com a Trevo Loterias, parceira da Conexão Maçônica. Pagamento via Pix diretamente à lotérica.';
   const shareImage = campaign?.share_image_url || null;
+  const canonicalUrl = 'https://www.conexaomaconica.com.br/bolao-da-virada';
 
   return {
     title: `${title} | Conexão Maçônica`,
     description,
     robots: isDraft ? { index: false, follow: false } : { index: true, follow: true },
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
+      url: canonicalUrl,
+      siteName: 'Conexão Maçônica',
       title,
       description,
       type: 'website',
