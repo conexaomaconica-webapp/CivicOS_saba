@@ -869,6 +869,7 @@ export default async function CompanyDetailsPage(props: Props & { searchParams?:
           plan: business.plan.commercialPlan,
           isPedraFundamental: business.recognition.pedraFundamental,
         }}
+        pageViewId={crypto.randomUUID()}
       >
         <BusinessProfileRenderer business={business} />
       </BusinessContactTracker>

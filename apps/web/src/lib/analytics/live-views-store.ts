@@ -28,6 +28,9 @@ function hydrateFromSessionStorage(): void {
     const parsed = JSON.parse(raw) as Record<string, LiveViewCacheEntry>;
     if (!parsed || typeof parsed !== 'object') return;
     const now = Date.now();
+    // Em um reload, o HTML já contém a leitura atual do servidor.
+    const navigation = window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    const documentStart = navigation?.type === 'reload' ? window.performance.timeOrigin : 0;
     for (const [bizId, entry] of Object.entries(parsed)) {
       if (
         entry &&
@@ -35,6 +38,7 @@ function hydrateFromSessionStorage(): void {
         Number.isFinite(entry.viewsCount) &&
         typeof entry.serverTimestamp === 'number' &&
         typeof entry.cachedAt === 'number' &&
+        entry.cachedAt >= documentStart &&
         now - entry.cachedAt <= LIVE_VIEWS_CACHE_TTL_MS
       ) {
         memoryStore.set(bizId, {

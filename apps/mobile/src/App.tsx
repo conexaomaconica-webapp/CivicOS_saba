@@ -2,7 +2,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { requestsVehiclePlate, VehiclePlateProposal } from '@saas/ui/vehicle-plate-proposal';
 import { Button } from '@saas/ui';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { fetchCitiesByUf } from './br-cities';
 import { resolveMobileBannerAction } from './banner-navigation';
@@ -3418,6 +3418,7 @@ function BusinessCard({
   onToggleFavorite,
   onRefer,
   showBenefitBadge = false,
+  showPedraSeal = true,
 }: {
   business: MobileGuideSponsoredBusiness;
   onSelect?: (slug: string) => void;
@@ -3426,6 +3427,7 @@ function BusinessCard({
   onToggleFavorite?: (slug: string, name?: string) => void;
   onRefer?: (name: string, slug: string) => void;
   showBenefitBadge?: boolean;
+  showPedraSeal?: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
   const [coverError, setCoverError] = useState(false);
@@ -3570,7 +3572,7 @@ function BusinessCard({
         })()}
 
         {/* Selo Pedra Fundamental (Apenas se for Pedra Fundamental) */}
-        {business.is_pedra_fundamental && (
+        {showPedraSeal && business.is_pedra_fundamental && (
           <div className="card-pedra-fundamental-seal-box" title="Condecoração Especial Pedra Fundamental">
             <img
               src={PEDRA_FUNDAMENTAL_ROUND_SEAL}
@@ -9355,6 +9357,45 @@ function LodgeDetailModal({
   );
 }
 
+export function BusinessResults(props: React.ComponentProps<typeof ExploreNoMapaSection>) {
+  const [mode, setMode] = useState<'list' | 'grid' | 'map'>('list');
+  return (
+    <>
+      <div className="business-view-options" role="group" aria-label="Visualização das empresas">
+        {([['list', 'Lista'], ['grid', 'Grade'], ['map', 'Mapa']] as const).map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'map' ? (
+        <ExploreNoMapaSection
+          {...props}
+          businesses={props.businesses.filter(({ latitude, longitude }) =>
+            typeof latitude === 'number' && Math.abs(latitude) <= 90 &&
+            typeof longitude === 'number' && Math.abs(longitude) <= 180
+          )}
+        />
+      ) : (
+        <div className={`business-list directory-results-${mode}`}>
+          {props.businesses.map((business) => (
+            <BusinessCard
+              key={business.id}
+              business={business}
+              onSelect={props.onSelectBusiness}
+              onZoomLogo={props.onZoomLogo}
+              isFavorited={props.isFavorite?.(business.slug)}
+              onToggleFavorite={props.onToggleFavorite}
+              onRefer={props.onRefer}
+              showPedraSeal={mode === 'grid'}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function EmpresasScreen({
   search,
   city,
@@ -9588,19 +9629,16 @@ function EmpresasScreen({
         </div>
       )}
 
-      <div className="business-list">
-        {displayedBusinesses.map((biz) => (
-          <BusinessCard
-            key={biz.id}
-            business={biz}
-            onSelect={onSelectBusiness}
-            onZoomLogo={onZoomLogo}
-            isFavorited={isFavorite?.(biz.slug)}
-            onToggleFavorite={onToggleFavorite}
-            onRefer={onRefer}
-          />
-        ))}
-      </div>
+      <BusinessResults
+        businesses={displayedBusinesses}
+        categories={guideData?.categories}
+        selectedCity={city}
+        onSelectBusiness={onSelectBusiness}
+        onZoomLogo={onZoomLogo}
+        isFavorite={isFavorite}
+        onToggleFavorite={onToggleFavorite}
+        onRefer={onRefer}
+      />
     </div>
   );
 }
@@ -9709,6 +9747,7 @@ function ExploreNoMapaSection({
   onToggleFavorite?: (slug: string, name?: string) => void;
   onRefer?: (name: string, slug: string) => void;
 }) {
+  const mapTitleId = useId();
   const [mapQuery, setMapQuery] = useState('');
   const [activeCatSlug, setActiveCatSlug] = useState('');
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
@@ -9902,10 +9941,10 @@ function ExploreNoMapaSection({
   const isSelectedFavorited = selectedBiz ? isFavorite?.(selectedBiz.slug) : false;
 
   return (
-    <section className="guide-section map-explore-section" aria-labelledby="map-explore-title">
+    <section className="guide-section map-explore-section" aria-labelledby={mapTitleId}>
       <div className="section-heading">
         <p className="eyebrow">Perto de você</p>
-        <h2 id="map-explore-title">Explore no Mapa</h2>
+        <h2 id={mapTitleId}>Explore no Mapa</h2>
         <p className="section-subtext">
           Localize todas as empresas parceiras no mapa interativo, busque por serviços, abra o anúncio completo ou trace sua rota.
         </p>
@@ -10537,17 +10576,16 @@ function Home({
           </div>
           <div className="business-list" style={{ marginTop: 14 }}>
             {sorted.length ? (
-              sorted.slice(0, 6).map((business) => (
-                <BusinessCard
-                  key={business.id}
-                  business={business}
-                  onSelect={onSelectBusiness}
-                  onZoomLogo={onZoomLogo}
-                  isFavorited={isFavorite?.(business.slug)}
-                  onToggleFavorite={onToggleFavorite}
-                  onRefer={onRefer}
-                />
-              ))
+              <BusinessResults
+                businesses={sorted.slice(0, 6)}
+                categories={guideData?.categories}
+                selectedCity={city}
+                onSelectBusiness={onSelectBusiness}
+                onZoomLogo={onZoomLogo}
+                isFavorite={isFavorite}
+                onToggleFavorite={onToggleFavorite}
+                onRefer={onRefer}
+              />
             ) : (
               <p className="inline-state">Nenhuma empresa publicada para os filtros atuais.</p>
             )}

@@ -214,6 +214,17 @@ describe('rastreador da página da empresa', () => {
     }));
   });
 
+  it('mede uma atualização da página da mesma empresa sem repetir a leitura em um rerender', async () => {
+    const { trackEvent, BusinessContactTracker } = await setup();
+    const profile = (pageViewId: string) => (
+      <BusinessContactTracker business={business} pageViewId={pageViewId}><p>perfil</p></BusinessContactTracker>
+    );
+    const { rerender } = render(profile('primeira-visita'));
+    rerender(profile('primeira-visita'));
+    rerender(profile('pagina-atualizada'));
+    expect(trackEvent.mock.calls.map(([event]) => event.cycleId)).toEqual(['primeira-visita', 'pagina-atualizada']);
+  });
+
   it('link de WhatsApp comum: vai ao GA4 e à medição própria', async () => {
     const { trackGa, trackEvent, BusinessContactTracker } = await setup();
     const { getByText } = render(

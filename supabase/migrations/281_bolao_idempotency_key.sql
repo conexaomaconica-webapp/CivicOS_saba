@@ -8,3 +8,4 @@ ALTER TABLE public.bolao_entries
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bolao_entries_idempotency
   ON public.bolao_entries (tenant_id, campaign_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL AND btrim(idempotency_key) <> '';
+

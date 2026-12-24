@@ -7,18 +7,12 @@ import { useFavorites } from '@/lib/directory/favorites-context';
 import { useSearchImpression } from '@/lib/analytics/use-search-impression';
 import { useLiveBusinessViewsCount } from '@/lib/analytics/live-views-store';
 import { CardReferModal } from './CardReferModal';
-import { usePedraCardDisplay, usePedraHorizontalSeal, type PedraCardDisplay } from '@/lib/directory/pedra-card-display-context';
-import {
-  type BusinessCardData,
-  PEDRA_FUNDAMENTAL_SEAL,
-  PEDRA_FUNDAMENTAL_HORIZONTAL_SEAL,
-} from './BusinessCard';
+import type { BusinessCardData } from './BusinessCard';
 import type { DiscoverySource } from '@/lib/analytics/traffic-sources';
 
 type BusinessListCardProps = {
   data: BusinessCardData;
   onViewOnMap?: (slug: string) => void;
-  pedraCardDisplay?: PedraCardDisplay;
   discoverySource?: DiscoverySource;
   priority?: boolean;
 };
@@ -60,43 +54,10 @@ function formatMasonicConnection(data: BusinessCardData): { title: string; lodge
   };
 }
 
-export function BusinessListCard({ data, onViewOnMap, pedraCardDisplay, discoverySource, priority = false }: BusinessListCardProps) {
+export function BusinessListCard({ data, onViewOnMap, discoverySource, priority = false }: BusinessListCardProps) {
   const { isFavorite, toggleFavorite } = useFavorites();
-  const contextPedraDisplay = usePedraCardDisplay();
-  const pedraHorizontalSealUrl = usePedraHorizontalSeal();
   const [referOpen, setReferOpen] = useState(false);
   const favorited = isFavorite(data.slug);
-
-  const effectivePedraDisplay =
-    data.pedra_fundamental_card_display ||
-    pedraCardDisplay ||
-    contextPedraDisplay ||
-    'circular_seal';
-
-  // Verificação da Condecoração Histórica Pedra Fundamental
-  const isPedraFundamental = Boolean(
-    data.is_pedra_fundamental ||
-    (data as any).isPedraFundamental ||
-    (data as any).recognitions?.some?.(
-      (r: any) =>
-        r === 'pedra_fundamental' ||
-        r?.key === 'pedra_fundamental' ||
-        r?.recognition_key === 'pedra_fundamental'
-    )
-  );
-
-  const [pedraSealSrc, setPedraSealSrc] = useState<string | null>(
-    isPedraFundamental ? PEDRA_FUNDAMENTAL_SEAL.primary : null
-  );
-  const [pedraSealFailed, setPedraSealFailed] = useState(false);
-
-  const handlePedraSealError = () => {
-    if (pedraSealSrc === PEDRA_FUNDAMENTAL_SEAL.primary) {
-      setPedraSealSrc(PEDRA_FUNDAMENTAL_SEAL.fallback);
-    } else {
-      setPedraSealFailed(true);
-    }
-  };
 
   const handleToggleFavorite = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -114,8 +75,6 @@ export function BusinessListCard({ data, onViewOnMap, pedraCardDisplay, discover
   };
 
   // Selo ao lado do nome: SEMPRE o plano comercial (Acácia, Compasso ou Esquadro).
-  // Pedra Fundamental e Empresa Fundadora são reconhecimentos institucionais, não planos: aparecem à direita (selo)
-  // e nunca no lugar do plano.
   const resolveBadge = () => {
     const plan = (data.effective_plan_code || (data as any).plan_tier || '').toLowerCase().trim();
     if (plan === 'ouro' || plan === 'gold' || plan === 'ouro_founder' || plan === 'acacia') {
@@ -253,53 +212,6 @@ export function BusinessListCard({ data, onViewOnMap, pedraCardDisplay, discover
             </div>
           )}
         </div>
-      )}
-
-      {/* Reconhecimento Pedra Fundamental no Modo Lista Conforme Opção do Admin */}
-      {isPedraFundamental && (
-        <>
-          {effectivePedraDisplay === 'circular_seal' && !pedraSealFailed && pedraSealSrc && (
-            <div
-              className="shrink-0 flex items-center justify-center w-18 h-18 sm:w-20 sm:h-20 transition-all duration-300 ease-out group-hover:scale-110 hover:!scale-125 cursor-pointer"
-              title="Empresa com condecoração histórica de Pedra Fundamental"
-            >
-              <img
-                src={pedraSealSrc}
-                alt="Pedra Fundamental"
-                onError={handlePedraSealError}
-                className="max-w-full max-h-full object-contain drop-shadow-md hover:drop-shadow-2xl transition-all duration-300 ease-out"
-              />
-            </div>
-          )}
-
-          {effectivePedraDisplay === 'horizontal_seal' && (
-            <div
-              className="shrink-0 flex items-center justify-center transition-all duration-300 ease-out group-hover:scale-105 hover:!scale-110 cursor-pointer"
-              title="Empresa com condecoração histórica de Pedra Fundamental"
-            >
-              <img
-                src={pedraHorizontalSealUrl || PEDRA_FUNDAMENTAL_HORIZONTAL_SEAL.fallback}
-                alt="Pedra Fundamental"
-                onError={(event) => {
-                  event.currentTarget.src = PEDRA_FUNDAMENTAL_HORIZONTAL_SEAL.fallback;
-                }}
-                className="h-8 sm:h-9 max-w-[140px] sm:max-w-[160px] object-contain drop-shadow-xs"
-              />
-            </div>
-          )}
-
-          {effectivePedraDisplay === 'badge_text' && (
-            <div
-              className="shrink-0 flex items-center justify-center transition-all duration-300 ease-out"
-              title="Empresa com condecoração histórica de Pedra Fundamental"
-            >
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-amber-400 bg-amber-100 text-amber-950 font-bold text-xs shadow-2xs hover:bg-amber-200 transition-colors">
-                <Crown className="w-3.5 h-3.5 text-amber-800 shrink-0" />
-                Pedra Fundamental
-              </span>
-            </div>
-          )}
-        </>
       )}
 
       {/* Direita: Ações e Botões */}

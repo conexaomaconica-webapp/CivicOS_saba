@@ -31,7 +31,7 @@ const SOURCE_PAGE = 'business_profile';
  * Links que já registram a medição própria sozinhos (data-cm-tracked) não são contados de novo nela, mas continuam indo
  * ao GA4 por aqui. Não altera o layout (display: contents).
  */
-export function BusinessContactTracker({ business, children }: { business: BusinessAnalyticsContext; children: React.ReactNode }) {
+export function BusinessContactTracker({ business, pageViewId, children }: { business: BusinessAnalyticsContext; pageViewId?: string; children: React.ReactNode }) {
   const value = useMemo<BusinessAnalytics>(
     () => ({
       business,
@@ -46,11 +46,12 @@ export function BusinessContactTracker({ business, children }: { business: Busin
     trackEvent({
       businessId: business.id,
       eventType: 'view',
+      cycleId: pageViewId,
       source: SOURCE_PAGE,
       city: business.city || undefined,
       state: business.state || undefined,
     });
-  }, [value, business.id, business.city, business.state]);
+  }, [value, business.id, business.city, business.state, pageViewId]);
 
   const onClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
     const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;

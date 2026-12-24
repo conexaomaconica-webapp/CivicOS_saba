@@ -285,6 +285,21 @@ button, input { font: inherit; }
 .category-pill svg { width: 14px; height: 14px; }
 .results-counter { font-size: .78rem; font-weight: 700; color: #816d63; margin: 4px 0 10px; }
 .business-list { display: grid; gap: 12px; }
+.business-view-options { display: flex; gap: 4px; margin: 10px 0; }
+.business-view-options button { min-height: 44px; padding: 0 16px; border: 1px solid #d9cabc; border-radius: 12px; background: white; color: #4b161b; font-weight: 650; }
+.business-view-options button[aria-pressed="true"] { background: #4b161b; border-color: #4b161b; color: white; }
+.directory-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.directory-results-grid .business-card-web-replica { min-width: 0; margin-bottom: 0; }
+.directory-results-grid .card-footer-row { flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.directory-results-grid .card-overlap-row { padding-inline: 6px; }
+.directory-results-grid .card-logo-box { width: 52px; height: 52px; }
+.directory-results-grid .card-pedra-fundamental-seal-box { width: 40px; height: 40px; }
+.directory-results-list .business-card-web-replica { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-bottom: 0; }
+.directory-results-list .card-cover-container { grid-column: 1 / -1; height: 50px; }
+.directory-results-list .card-overlap-row { margin-top: 0; padding: 8px; align-items: center; }
+.directory-results-list .card-logo-box { width: 52px; height: 52px; }
+.directory-results-list .card-footer-row { grid-column: 1 / -1; }
+@media (min-width: 720px) { .directory-results-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .business-card-acacia {
   border: 1.5px solid #d4af37 !important;
   background: linear-gradient(180deg, #fffdf8 0%, #fffaf2 100%) !important;
