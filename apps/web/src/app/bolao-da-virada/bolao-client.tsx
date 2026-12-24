@@ -2,11 +2,15 @@
 
 import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
+  ArrowDown,
+  Calendar,
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   FileText,
   HelpCircle,
   Info,
@@ -15,8 +19,10 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react';
+import { BolaoHeroVisual } from './bolao-hero-visual';
 import {
   BOLAO_ENTRY_STATUS_LABELS,
   calculateBolaoTotalCents,
@@ -52,6 +58,7 @@ function formatClosingDate(closingAt: string | null, timezone: string): string {
 }
 
 export function BolaoPublicClient({ campaign }: Props) {
+  const prefersReducedMotion = useReducedMotion();
   const [quotaQuantity, setQuotaQuantity] = useState(1);
   const [fullName, setFullName] = useState('');
   const [cpf, setCpf] = useState('');
@@ -205,85 +212,186 @@ export function BolaoPublicClient({ campaign }: Props) {
     }
   }
 
+  const lotteryDisplayName = campaign.lottery_name?.trim() || 'Trevo Loterias';
+
+  function scrollToForm() {
+    const el = document.getElementById('formulario-bolao');
+    if (el) {
+      el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+
   return (
-    <div className="space-y-8">
-      {/* HERO */}
-      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#5B1422] via-[#4A0F1B] to-[#2F0810] p-6 text-white shadow-lg sm:p-10">
+    <div className="space-y-8 overflow-x-clip">
+      {/* HERO EM VERDE ESMERALDA / PROFUNDO COM COMPOSIÇÃO VISUAL E IDENTIDADE CONEXÃO */}
+      <section className="relative overflow-hidden rounded-3xl border border-emerald-800/40 bg-gradient-to-br from-[#022C22] via-[#064E3B] to-[#043927] p-6 text-white shadow-xl sm:p-10">
+        {/* Barra de logos oficiais (Conexão Maçônica em bordô + Trevo Loterias) */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-5">
-          <div className="flex items-center gap-4">
-            <Image
-              src="/logoconexao_red.png"
-              alt="Conexão Maçônica"
-              width={260}
-              height={110}
-              className="h-20 w-auto object-contain sm:h-24"
-              priority
-            />
-            {campaign.lottery_logo_url && (
-              <>
-                <span className="h-12 w-px bg-white/25" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="rounded-2xl border border-[#C69B3A]/45 bg-[#3B0B14] px-3.5 py-2 shadow-sm">
+              <Image
+                src="/logoconexao_red.png"
+                alt="Conexão Maçônica"
+                width={200}
+                height={80}
+                className="h-14 w-auto object-contain sm:h-16"
+                priority
+              />
+            </div>
+            {campaign.lottery_logo_url ? (
+              <div className="rounded-2xl border border-emerald-200/30 bg-white/95 px-3.5 py-2 shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={campaign.lottery_logo_url}
-                  alt={campaign.lottery_name || 'Casa lotérica parceira'}
-                  className="h-14 w-auto max-w-[180px] rounded-xl bg-white/95 object-contain px-3 py-1.5 sm:h-16"
+                  alt={lotteryDisplayName}
+                  className="h-12 w-auto max-w-[160px] object-contain sm:h-14"
                 />
-              </>
+              </div>
+            ) : (
+              <span className="rounded-xl border border-emerald-300/30 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-100">
+                Parceria: {lotteryDisplayName}
+              </span>
             )}
           </div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#E4C578]/40 bg-[#E4C578]/15 px-3 py-1 text-xs font-semibold tracking-wide text-[#F3DDA2]">
+
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E4C578]/50 bg-[#E4C578]/15 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-[#F3DDA2]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            {campaign.subtitle}
+            Mega da Virada 2026
           </div>
         </div>
 
-        <h1 className="mt-5 text-3xl font-bold tracking-tight sm:text-4xl">Bolão Conexão entre Irmãos</h1>
-        <p className="mt-1 text-base font-semibold text-[#F3DDA2] sm:text-lg">Mega da Virada</p>
+        {/* Composição 2 colunas no desktop / empilhada e compacta no mobile */}
+        <div className="mt-6 grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              Bolão Conexão entre Irmãos
+            </h1>
+            <p className="mt-1.5 text-base font-semibold text-[#E4C578] sm:text-lg">Mega da Virada 2026</p>
 
-        <div className="mt-4 max-w-2xl space-y-3 text-sm leading-relaxed text-[#F5E9EC] sm:text-base">
-          <p>
-            Irmão, participe deste bolão com a Trevo Loterias, parceira da Conexão Maçônica. Escolha uma ou mais cotas
-            de R$ 50, preencha seu cadastro e faça o pagamento via Pix diretamente à lotérica.
-          </p>
-          <p>
-            Após a conferência e confirmação do pagamento, você receberá o convite para o grupo de WhatsApp, onde
-            compartilharemos os detalhes e as atualizações do bolão.
-          </p>
-          <p>
-            Os jogos serão definidos após o encerramento da arrecadação. A quantidade de apostas e de dezenas por jogo
-            dependerá do valor total recebido.
-          </p>
-          <p className="font-semibold text-[#F3DDA2]">Participe até 28 de dezembro.</p>
-        </div>
-
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-            <p className="text-xs uppercase tracking-wider text-[#F3DDA2]">Valor unitário da cota</p>
-            <p className="mt-1 text-2xl font-bold">{formatCentsBRL(campaign.quota_price_cents)}</p>
-            {!campaign.price_confirmed && (
-              <p className="mt-1 text-[11px] text-[#F3DDA2]/90">Sujeito à confirmação antes da abertura</p>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-            <p className="text-xs uppercase tracking-wider text-[#F3DDA2]">Prazo de participação</p>
-            <p className="mt-1 text-sm font-semibold">{formatClosingDate(campaign.closing_at, campaign.timezone)}</p>
-            <p className="mt-1 text-[11px] text-[#F5E9EC]/80">Sem tarifa de serviço da lotérica</p>
-          </div>
-
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-            <p className="text-xs uppercase tracking-wider text-[#F3DDA2]">Lotérica parceira</p>
-            <p className="mt-1 text-sm font-semibold">
-              {campaign.lottery_name || 'Em definição pela organização'}
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-emerald-50/95 sm:text-base">
+              Escolha uma ou mais cotas de {formatCentsBRL(campaign.quota_price_cents)} e participe com a{' '}
+              <strong>{lotteryDisplayName}</strong>, parceira da Conexão Maçônica. Pagamento via Pix diretamente à
+              lotérica.
             </p>
-            {campaign.lottery_operator_name && (
-              <p className="mt-1 text-[11px] text-[#F5E9EC]/80">
-                Responsável: {campaign.lottery_operator_name}
-              </p>
-            )}
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              {campaign.acceptingEntries ? (
+                <button
+                  type="button"
+                  onClick={scrollToForm}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#C69B3A] px-6 py-3.5 text-sm font-bold text-[#1F1206] shadow-md transition hover:bg-[#D4AB4C]"
+                >
+                  Escolher minhas cotas
+                  <ArrowDown className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={scrollToForm}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
+                >
+                  <Lock className="h-4 w-4 text-[#E4C578]" />
+                  {campaign.status === 'draft'
+                    ? 'Inscrições em preparação (Rascunho)'
+                    : campaign.status === 'cancelled'
+                      ? 'Campanha cancelada'
+                      : 'Inscrições encerradas'}
+                </button>
+              )}
+
+              <span className="text-xs font-medium text-emerald-200/90">
+                Sem tarifa de serviço da lotérica
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <BolaoHeroVisual />
           </div>
         </div>
       </section>
+
+      {/* DESTAQUE DO CONCURSO (BLOCO SEPARADO) */}
+      <motion.section
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: false, amount: 0.2 }}
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="rounded-3xl border border-emerald-900/15 bg-gradient-to-br from-[#FFFDF8] to-[#F3FAF6] p-6 shadow-sm sm:p-8"
+      >
+        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
+              <Sparkles className="h-3.5 w-3.5 text-[#C69B3A]" />
+              Prêmio estimado do concurso
+            </p>
+            <p className="mt-1 text-3xl font-extrabold tracking-tight text-[#064E3B] sm:text-4xl">
+              Mais de R$ 1 bilhão
+            </p>
+            <p className="mt-1.5 text-xs font-semibold text-[#5B1422]">Concurso 3100 • 18ª edição</p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:min-w-[380px]">
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-3.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                <Calendar className="h-3.5 w-3.5 text-[#C69B3A]" />
+                Data do sorteio
+              </p>
+              <p className="mt-1 text-xs font-bold text-[#1D2D27]">
+                01/01/2027 às 11h — horário de Brasília
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#C69B3A]/40 bg-white p-3.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B1422]">
+                <Clock className="h-3.5 w-3.5 text-[#C69B3A]" />
+                Prazo deste bolão
+              </p>
+              <p className="mt-1 text-xs font-bold text-[#2A1419]">
+                {formatClosingDate(campaign.closing_at, campaign.timezone)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                Cota deste bolão
+              </p>
+              <p className="mt-1 text-sm font-extrabold text-[#064E3B]">
+                {formatCentsBRL(campaign.quota_price_cents)}
+                {!campaign.price_confirmed && (
+                  <span className="ml-1.5 text-[11px] font-normal text-amber-700">(a confirmar)</span>
+                )}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-900/15 bg-white p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                Lotérica parceira
+              </p>
+              <p className="mt-1 text-xs font-bold text-[#1D2D27]">{lotteryDisplayName}</p>
+              {campaign.lottery_operator_name && (
+                <p className="text-[11px] text-[#5B6B64]">Resp.: {campaign.lottery_operator_name}</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-4 text-xs text-[#4A5A54]">
+          <p className="max-w-2xl leading-relaxed">
+            Estimativa divulgada pela CAIXA, sujeita à atualização. Eventuais prêmios serão compartilhados conforme os
+            resultados das apostas e as cotas de participação.
+          </p>
+          <a
+            href="https://caixanoticias.caixa.gov.br/Paginas/Not%C3%ADcias/2026/11-NOVEMBRO/Premio-da-Mega-da-Virada-2026-deve-ultrapassar-R-1-bilhao.aspx"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline decoration-emerald-800/40 hover:text-emerald-950"
+          >
+            Fonte oficial CAIXA
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </motion.section>
 
       {/* BANNER DE ESTADO (RASCUNHO / ENCERRADA / CANCELADA) */}
       {campaign.status === 'draft' && (
@@ -543,7 +651,10 @@ export function BolaoPublicClient({ campaign }: Props) {
         </section>
       ) : (
         /* FORMULÁRIO DE PARTICIPAÇÃO */
-        <section className="rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8">
+        <section
+          id="formulario-bolao"
+          className="scroll-mt-6 rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8"
+        >
           <div className="flex items-center justify-between gap-2 border-b border-[#EFE6D5] pb-4">
             <div>
               <h2 className="text-xl font-bold text-[#5B1422]">Solicitar participação</h2>
@@ -742,23 +853,37 @@ export function BolaoPublicClient({ campaign }: Props) {
         </section>
       )}
 
-      {/* ETAPAS DE PARTICIPAÇÃO */}
-      <section className="rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8">
-        <h2 className="text-lg font-bold text-[#5B1422]">Etapas de participação</h2>
-        <ol className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
+      {/* COMO FUNCIONA (5 ETAPAS CURTAS) */}
+      <motion.section
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: false, amount: 0.15 }}
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8"
+      >
+        <h2 className="text-lg font-bold text-[#064E3B]">Como funciona</h2>
+        <ol className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            ['1. Cadastro', 'Escolha a quantidade de cotas e informe seus dados.'],
-            ['2. Pagamento Pix', 'Transfira diretamente para a chave Pix da casa lotérica parceira.'],
-            ['3. Conferência', 'Envie o comprovante e aguarde a conferência do crédito pela lotérica.'],
-            ['4. Recibos oficiais', 'Após o encerramento e registro dos jogos, os recibos oficiais CAIXA serão disponibilizados.'],
-          ].map(([title, desc]) => (
-            <li key={title} className="rounded-2xl bg-[#FAF7F2] p-4">
-              <p className="text-sm font-bold text-[#5B1422]">{title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-[#6B5459]">{desc}</p>
+            ['1', 'Escolha as cotas e preencha o cadastro.'],
+            ['2', 'Faça o Pix diretamente à lotérica.'],
+            ['3', 'Envie o comprovante e aguarde a conferência.'],
+            ['4', 'Após a confirmação, receba o convite do WhatsApp, conforme sua opção.'],
+            ['5', 'Após o encerramento e registro dos jogos, receba os recibos oficiais.'],
+          ].map(([step, desc]) => (
+            <li key={step} className="rounded-2xl border border-emerald-900/10 bg-[#FAF7F2] p-4">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#064E3B] text-xs font-bold text-[#F3DDA2]">
+                {step}
+              </span>
+              <p className="mt-2 text-xs leading-relaxed text-[#3A2B2E]">{desc}</p>
             </li>
           ))}
         </ol>
-      </section>
+        <p className="mt-4 rounded-2xl border border-emerald-900/10 bg-[#F3FAF6] p-4 text-xs leading-relaxed text-[#254238]">
+          No bolão, os participantes dividem o custo das apostas e compartilham eventuais prêmios proporcionalmente às
+          cotas adquiridas. A quantidade de jogos e de dezenas será definida após o encerramento, conforme o total
+          efetivamente recebido.
+        </p>
+      </motion.section>
 
       {/* REGRAS E AVISO DE PRIVACIDADE */}
       <section className="rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8 space-y-4">
