@@ -228,12 +228,12 @@ export function BolaoPublicClient({ campaign }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-5">
           <div className="flex flex-wrap items-center gap-3">
             {campaign.lottery_logo_url ? (
-              <div className="rounded-2xl border border-emerald-200/30 bg-white/95 px-3.5 py-2 shadow-sm">
+              <div className="overflow-hidden rounded-xl border border-white/15 shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={campaign.lottery_logo_url}
                   alt={lotteryDisplayName}
-                  className="h-12 w-auto max-w-[160px] object-contain sm:h-14"
+                  className="block h-12 w-auto max-w-[180px] object-contain sm:h-14"
                 />
               </div>
             ) : (
