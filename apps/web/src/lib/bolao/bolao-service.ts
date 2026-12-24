@@ -130,6 +130,7 @@ export interface BolaoPaymentInstructionsDTO {
   pixQrCodeDataUrl: string | null;
   payerName: string | null;
   hasReceipt: boolean;
+  receiptSignedUrl: string | null;
   whatsappGroupLink: string | null;
 }
 
@@ -227,6 +228,17 @@ async function buildPaymentInstructions(
     }
   }
 
+  let receiptSignedUrl: string | null = null;
+  if (entry.receipt_storage_path) {
+    const adminDb = createServiceRoleClient();
+    if (adminDb) {
+      const { data: signed } = await adminDb.storage
+        .from(RECEIPT_BUCKET)
+        .createSignedUrl(entry.receipt_storage_path, 120);
+      receiptSignedUrl = signed?.signedUrl ?? null;
+    }
+  }
+
   return {
     referenceCode: entry.reference_code,
     accessToken,
@@ -241,6 +253,7 @@ async function buildPaymentInstructions(
     pixQrCodeDataUrl,
     payerName: entry.payer_name,
     hasReceipt: Boolean(entry.receipt_storage_path),
+    receiptSignedUrl,
     whatsappGroupLink: campaign.whatsapp_group_link ?? null,
   };
 }

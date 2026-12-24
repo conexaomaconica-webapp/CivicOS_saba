@@ -574,6 +574,47 @@ export function BolaoPublicClient({ campaign }: Props) {
             </span>
           </div>
 
+          {(instructions.status === 'payment_confirmed' || instructions.status === 'receipts_available') && (
+            <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700" />
+                <div>
+                  <p className="text-base font-bold text-emerald-950">
+                    Pagamento confirmado pela {lotteryDisplayName}!
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-emerald-900 sm:text-sm">
+                    Sua participação de <strong>{instructions.quotaQuantity} cota(s)</strong> já foi conferida e
+                    confirmada. Não é necessário enviar o comprovante novamente.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {instructions.receiptSignedUrl && (
+                  <a
+                    href={instructions.receiptSignedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700/30 bg-white px-4 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100/60"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Ver meu comprovante enviado
+                  </a>
+                )}
+                {instructions.whatsappGroupLink && (
+                  <a
+                    href={instructions.whatsappGroupLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Acessar grupo oficial do WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
           {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
             activeTab === 'lookup' && (
               <form
@@ -687,7 +728,8 @@ export function BolaoPublicClient({ campaign }: Props) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#C69B3A]/40 bg-[#FFFDF7] p-5 space-y-4">
+          {instructions.status !== 'payment_confirmed' && instructions.status !== 'receipts_available' && (
+            <div className="rounded-2xl border border-[#C69B3A]/40 bg-[#FFFDF7] p-5 space-y-4">
             <h3 className="text-base font-bold text-[#5B1422]">Dados para pagamento via Pix</h3>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2 text-sm">
@@ -747,7 +789,8 @@ export function BolaoPublicClient({ campaign }: Props) {
               Confira o nome do favorecido antes de transferir. O pagamento será recebido diretamente pela lotérica e
               ficará sujeito à conferência.
             </div>
-          </div>
+            </div>
+          )}
 
           {instructions.status === 'under_review' ? (
             <div className="flex items-start gap-3 rounded-2xl border border-[#C69B3A]/50 bg-[#FFF9EB] p-4 text-sm text-[#6E4D10]">
