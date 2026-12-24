@@ -324,29 +324,41 @@ export async function createBolaoEntryAction(input: {
     const accessToken = crypto.randomBytes(24).toString('hex');
     const accessTokenHash = hashAccessToken(accessToken);
 
-    const { data: inserted, error: insertErr } = await adminDb
+    const baseInsertPayload = {
+      tenant_id: tenantId,
+      campaign_id: campaign.id,
+      reference_code: referenceCode,
+      access_token_hash: accessTokenHash,
+      full_name: fullName,
+      cpf_digits: cpfCheck.digits,
+      email,
+      whatsapp_digits: phoneCheck.digits,
+      quota_quantity: quotaQuantity,
+      unit_price_cents: campaign.quota_price_cents,
+      expected_total_cents: expectedTotalCents,
+      status: 'awaiting_payment' as const,
+      is_adult_confirmed: true,
+      rules_accepted: true,
+      privacy_acknowledged: true,
+      whatsapp_invite_opt_in: Boolean(input.whatsappInviteOptIn),
+    };
+
+    let { data: inserted, error: insertErr } = await adminDb
       .from('bolao_entries')
-      .insert({
-        tenant_id: tenantId,
-        campaign_id: campaign.id,
-        reference_code: referenceCode,
-        idempotency_key: idempotencyKey,
-        access_token_hash: accessTokenHash,
-        full_name: fullName,
-        cpf_digits: cpfCheck.digits,
-        email,
-        whatsapp_digits: phoneCheck.digits,
-        quota_quantity: quotaQuantity,
-        unit_price_cents: campaign.quota_price_cents,
-        expected_total_cents: expectedTotalCents,
-        status: 'awaiting_payment',
-        is_adult_confirmed: true,
-        rules_accepted: true,
-        privacy_acknowledged: true,
-        whatsapp_invite_opt_in: Boolean(input.whatsappInviteOptIn),
-      })
+      .insert(idempotencyKey ? { ...baseInsertPayload, idempotency_key: idempotencyKey } : baseInsertPayload)
       .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path')
       .single();
+
+    // Compatibilidade caso a coluna idempotency_key ainda não tenha sido aplicada no banco
+    if (insertErr && /idempotency_key/i.test(insertErr.message || '')) {
+      const retry = await adminDb
+        .from('bolao_entries')
+        .insert(baseInsertPayload)
+        .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path')
+        .single();
+      inserted = retry.data;
+      insertErr = retry.error;
+    }
 
     if (insertErr || !inserted) {
       return { success: false, error: 'Não foi possível registrar sua solicitação. Tente novamente.' };
