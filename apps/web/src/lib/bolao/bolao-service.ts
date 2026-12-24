@@ -111,6 +111,7 @@ export interface BolaoPaymentInstructionsDTO {
   pixQrCodeDataUrl: string | null;
   payerName: string | null;
   hasReceipt: boolean;
+  whatsappGroupLink: string | null;
 }
 
 export async function getPublicBolaoCampaign(
@@ -221,6 +222,7 @@ async function buildPaymentInstructions(
     pixQrCodeDataUrl,
     payerName: entry.payer_name,
     hasReceipt: Boolean(entry.receipt_storage_path),
+    whatsappGroupLink: campaign.whatsapp_group_link ?? null,
   };
 }
 

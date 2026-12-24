@@ -14,6 +14,7 @@ import {
   HelpCircle,
   Info,
   Lock,
+  MessageCircle,
   Minus,
   Plus,
   Search,
@@ -89,6 +90,7 @@ export function BolaoPublicClient({ campaign }: Props) {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [showReceiptSuccessModal, setShowReceiptSuccessModal] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const totalCents = useMemo(() => {
@@ -206,6 +208,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         payerName: payerName.trim() || instructions.payerName,
       });
       setReceiptFile(null);
+      setShowReceiptSuccessModal(true);
     } finally {
       setUploading(false);
     }
@@ -936,6 +939,60 @@ export function BolaoPublicClient({ campaign }: Props) {
           ))}
         </div>
       </section>
+      {/* MODAL DE CONFIRMAÇÃO APÓS ENVIO DO COMPROVANTE */}
+      {showReceiptSuccessModal && instructions && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bolao-receipt-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-emerald-900/20 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 id="bolao-receipt-modal-title" className="text-base font-bold text-[#064E3B]">
+                  Comprovante recebido!
+                </h3>
+                <p className="text-xs font-mono text-[#7A6267]">{instructions.referenceCode}</p>
+              </div>
+            </div>
+
+            <p className="text-sm leading-relaxed text-[#3A2B2E]">
+              Seu comprovante foi enviado com sucesso e está <strong>em conferência</strong> pela{' '}
+              <strong>{lotteryDisplayName}</strong>. A lotérica verificará o crédito antes de confirmar seu pagamento.
+            </p>
+
+            {instructions.whatsappGroupLink && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                <p className="text-xs leading-relaxed text-emerald-950">
+                  Você já pode solicitar acesso ao grupo oficial do WhatsApp.{' '}
+                  <strong>Sua entrada será aprovada após a confirmação do pagamento da sua cota.</strong>
+                </p>
+                <a
+                  href={instructions.whatsappGroupLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Solicitar acesso ao grupo do WhatsApp
+                </a>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowReceiptSuccessModal(false)}
+              className="w-full rounded-xl border border-[#DDD2BE] bg-[#FAF7F2] px-4 py-2.5 text-xs font-semibold text-[#5B1422] hover:bg-[#F2E9D8]"
+            >
+              Fechar e ver detalhes da solicitação
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
