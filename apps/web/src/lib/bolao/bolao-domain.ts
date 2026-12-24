@@ -395,9 +395,10 @@ export function buildWhatsAppInviteUrl(
   const firstName = entry.full_name.trim().split(/\s+/)[0] || 'Irmão';
   const amountText = formatCentsBRL(entry.received_amount_cents ?? entry.expected_total_cents);
   const message =
-    `Olá, ${firstName}! Seu pagamento de ${amountText} referente a ${entry.quota_quantity} cota(s) ` +
-    `do Bolão Conexão entre Irmãos foi confirmado pela lotérica. Para acompanhar os próximos detalhes, ` +
-    `você pode entrar no grupo: ${groupLink.trim()}. Os recibos oficiais serão disponibilizados após o registro dos jogos.`;
+    `Olá, ${firstName}! Sua participação no Bolão Conexão entre Irmãos — Mega da Virada foi confirmada! ` +
+    `Recebemos e conferimos seu pagamento de ${amountText} referente a ${entry.quota_quantity} cota(s) junto à Trevo Loterias. ` +
+    `Para acompanhar os próximos detalhes e atualizações dos jogos, acesse o grupo oficial: ${groupLink.trim()}. ` +
+    `Os recibos oficiais serão disponibilizados após o registro das apostas. Boa sorte!`;
 
   return `https://wa.me/55${phone.digits}?text=${encodeURIComponent(message)}`;
 }

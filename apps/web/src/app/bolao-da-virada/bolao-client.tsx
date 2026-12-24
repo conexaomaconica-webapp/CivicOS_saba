@@ -14,7 +14,6 @@ import {
   HelpCircle,
   Info,
   Lock,
-  MessageCircle,
   Minus,
   Plus,
   Search,
@@ -967,34 +966,22 @@ export function BolaoPublicClient({ campaign }: Props) {
             </div>
 
             <p className="text-sm leading-relaxed text-[#3A2B2E]">
-              Seu comprovante foi enviado com sucesso e está <strong>em conferência</strong> pela{' '}
-              <strong>{lotteryDisplayName}</strong>. A lotérica verificará o crédito antes de confirmar seu pagamento.
+              Sua participação foi registrada e o comprovante foi enviado para <strong>conferência</strong> pela{' '}
+              <strong>{lotteryDisplayName}</strong>.
             </p>
 
-            {instructions.whatsappGroupLink && (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
-                <p className="text-xs leading-relaxed text-emerald-950">
-                  Você já pode solicitar acesso ao grupo oficial do WhatsApp.{' '}
-                  <strong>Sua entrada será aprovada após a confirmação do pagamento da sua cota.</strong>
-                </p>
-                <a
-                  href={instructions.whatsappGroupLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  Solicitar acesso ao grupo do WhatsApp
-                </a>
-              </div>
-            )}
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs leading-relaxed text-emerald-950">
+              Assim que a lotérica confirmar o pagamento da sua cota, enviaremos o{' '}
+              <strong>link de participação do grupo no WhatsApp</strong> para você acompanhar maiores informações e os
+              detalhes dos jogos.
+            </div>
 
             <button
               type="button"
               onClick={() => setShowReceiptSuccessModal(false)}
-              className="w-full rounded-xl border border-[#DDD2BE] bg-[#FAF7F2] px-4 py-2.5 text-xs font-semibold text-[#5B1422] hover:bg-[#F2E9D8]"
+              className="w-full rounded-xl bg-[#064E3B] px-4 py-3 text-xs font-bold text-white hover:bg-[#043927]"
             >
-              Fechar e ver detalhes da solicitação
+              Entendi — ver detalhes da solicitação
             </button>
           </div>
         </div>
