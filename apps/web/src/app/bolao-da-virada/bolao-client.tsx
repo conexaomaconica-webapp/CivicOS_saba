@@ -35,7 +35,7 @@ import {
 } from '@/lib/bolao/bolao-domain';
 import {
   createBolaoEntryAction,
-  lookupBolaoEntryAction,
+  lookupBolaoEntriesByCpfAction,
   uploadBolaoReceiptAction,
   type BolaoPaymentInstructionsDTO,
   type PublicBolaoCampaignDTO,
@@ -81,10 +81,11 @@ export function BolaoPublicClient({ campaign }: Props) {
       : `bolao-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
 
-  // Consulta de solicitação existente
-  const [showLookup, setShowLookup] = useState(false);
-  const [lookupRef, setLookupRef] = useState('');
-  const [lookupToken, setLookupToken] = useState('');
+  // Aba ativa: 'new' (nova participação) ou 'lookup' (já comprei / enviar comprovante por CPF)
+  const [activeTab, setActiveTab] = useState<'new' | 'lookup'>('new');
+  const [lookupCpf, setLookupCpf] = useState('');
+  const [lookupWhatsappLast4, setLookupWhatsappLast4] = useState('');
+  const [lookupResults, setLookupResults] = useState<BolaoPaymentInstructionsDTO[]>([]);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
 
@@ -151,21 +152,25 @@ export function BolaoPublicClient({ campaign }: Props) {
     }
   }
 
-  async function handleLookup(e: React.FormEvent) {
+  async function handleLookupByCpf(e: React.FormEvent) {
     e.preventDefault();
     setLookupError(null);
+    setLookupResults([]);
     setLookupLoading(true);
     try {
-      const res = await lookupBolaoEntryAction({
-        referenceCode: lookupRef,
-        accessToken: lookupToken,
+      const res = await lookupBolaoEntriesByCpfAction({
+        cpf: lookupCpf,
+        whatsappLast4: lookupWhatsappLast4,
       });
-      if (!res.success || !res.data) {
-        setLookupError(res.error || 'Solicitação não encontrada.');
+      if (!res.success || !res.data || res.data.length === 0) {
+        setLookupError(res.error || 'Nenhuma cota encontrada para este CPF e WhatsApp.');
         return;
       }
-      setInstructions(res.data);
-      setShowLookup(false);
+      if (res.data.length === 1) {
+        setInstructions(res.data[0]!);
+      } else {
+        setLookupResults(res.data);
+      }
     } finally {
       setLookupLoading(false);
     }
@@ -424,57 +429,125 @@ export function BolaoPublicClient({ campaign }: Props) {
         </div>
       )}
 
-      {/* BOTÃO PARA ACOMPANHAR SOLICITAÇÃO EXISTENTE */}
-      <div className="flex justify-end">
+      {/* ABAS PRINCIPAIS: NOVA COTA vs JÁ COMPREI / ENVIAR COMPROVANTE */}
+      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-[#E8DEC8] bg-white p-2 shadow-xs sm:grid-cols-2">
         <button
           type="button"
-          onClick={() => setShowLookup((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-xl border border-[#D9C7A3] bg-white px-4 py-2 text-xs font-semibold text-[#5B1422] transition hover:bg-[#FAF3E0]"
+          onClick={() => {
+            setActiveTab('new');
+            setInstructions(null);
+            setLookupResults([]);
+          }}
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${
+            activeTab === 'new' && !instructions
+              ? 'bg-[#064E3B] text-white shadow-sm'
+              : 'text-[#4A353A] hover:bg-[#FAF7F2]'
+          }`}
         >
-          <Search className="h-3.5 w-3.5" />
-          {showLookup ? 'Fechar consulta' : 'Já tenho uma solicitação'}
+          <Plus className="h-4 w-4" />
+          Solicitar nova cota
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('lookup');
+            setInstructions(null);
+          }}
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${
+            activeTab === 'lookup'
+              ? 'bg-[#5B1422] text-white shadow-sm'
+              : 'text-[#5B1422] hover:bg-[#FAF7F2]'
+          }`}
+        >
+          <Upload className="h-4 w-4" />
+          Já tenho cota — Enviar comprovante
         </button>
       </div>
 
-      {showLookup && (
-        <form
-          onSubmit={handleLookup}
-          className="rounded-2xl border border-[#E8DEC8] bg-white p-5 shadow-sm space-y-4"
-        >
-          <h2 className="text-base font-bold text-[#5B1422]">Consultar solicitação existente</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-[#5B454A]">Identificador da solicitação</label>
-              <input
-                type="text"
-                value={lookupRef}
-                onChange={(e) => setLookupRef(e.target.value)}
-                placeholder="Ex.: BOL-2026-A1B2C3"
-                className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3 py-2 text-sm focus:border-[#5B1422] focus:outline-none"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#5B454A]">Código de acesso privado</label>
-              <input
-                type="text"
-                value={lookupToken}
-                onChange={(e) => setLookupToken(e.target.value)}
-                placeholder="Código exibido após o cadastro"
-                className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3 py-2 text-sm focus:border-[#5B1422] focus:outline-none"
-                required
-              />
-            </div>
+      {activeTab === 'lookup' && !instructions && (
+        <section className="rounded-3xl border border-[#C69B3A]/50 bg-white p-6 shadow-sm sm:p-8 space-y-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#5B1422]">
+              <Search className="h-5 w-5 text-[#C69B3A]" />
+              Buscar minha cota pelo CPF e anexar comprovante
+            </h2>
+            <p className="mt-1 text-xs text-[#6B5459]">
+              Informe o CPF usado no cadastro e os 4 últimos dígitos do seu WhatsApp para localizar sua cota, ver os
+              dados do Pix ou anexar o comprovante de pagamento.
+            </p>
           </div>
-          {lookupError && <p className="text-xs font-medium text-red-700">{lookupError}</p>}
-          <button
-            type="submit"
-            disabled={lookupLoading}
-            className="rounded-xl bg-[#5B1422] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#470E1A] disabled:opacity-60"
-          >
-            {lookupLoading ? 'Consultando...' : 'Ver instruções e status'}
-          </button>
-        </form>
+
+          <form onSubmit={handleLookupByCpf} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-[#5B454A]">CPF cadastrado *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={lookupCpf}
+                  onChange={(e) => setLookupCpf(formatCpfInput(e.target.value))}
+                  placeholder="000.000.000-00"
+                  className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#5B454A]">
+                  4 últimos dígitos do WhatsApp *
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={lookupWhatsappLast4}
+                  onChange={(e) => setLookupWhatsappLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="Ex.: 9876"
+                  className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none"
+                  required
+                />
+              </div>
+            </div>
+            {lookupError && <p className="text-xs font-medium text-red-700">{lookupError}</p>}
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              className="rounded-xl bg-[#5B1422] px-6 py-3 text-sm font-bold text-white hover:bg-[#470E1A] disabled:opacity-60"
+            >
+              {lookupLoading ? 'Buscando suas cotas...' : 'Buscar minha cota'}
+            </button>
+          </form>
+
+          {lookupResults.length > 1 && (
+            <div className="space-y-3 border-t border-[#EFE6D5] pt-4">
+              <p className="text-xs font-semibold text-[#5B1422]">
+                Encontramos {lookupResults.length} solicitações para seu CPF. Selecione qual deseja abrir:
+              </p>
+              <div className="space-y-2">
+                {lookupResults.map((item) => (
+                  <div
+                    key={item.referenceCode}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8DEC8] bg-[#FAF7F2] p-4"
+                  >
+                    <div className="text-xs">
+                      <p className="font-mono font-bold text-[#5B1422]">{item.referenceCode}</p>
+                      <p className="text-[#4A353A]">
+                        {item.quotaQuantity} cota(s) • {formatCentsBRL(item.expectedTotalCents)} •{' '}
+                        <strong>{BOLAO_ENTRY_STATUS_LABELS[item.status]}</strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInstructions(item)}
+                      className="rounded-xl bg-[#064E3B] px-4 py-2 text-xs font-bold text-white hover:bg-[#043927]"
+                    >
+                      {item.hasReceipt ? 'Ver status' : 'Anexar comprovante'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       {/* INSTRUÇÕES DE PAGAMENTO VIA PIX E ENVIO DE COMPROVANTE */}
@@ -640,7 +713,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             </form>
           ) : null}
         </section>
-      ) : (
+      ) : activeTab === 'new' ? (
         /* FORMULÁRIO DE PARTICIPAÇÃO */
         <section
           id="formulario-bolao"
@@ -842,7 +915,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             </button>
           </form>
         </section>
-      )}
+      ) : null}
 
       {/* COMO FUNCIONA (5 ETAPAS CURTAS) */}
       <motion.section

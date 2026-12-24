@@ -55,6 +55,25 @@ function hashAccessToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+function getScopedProofSecret(): string {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || 'bolao-dev-scoped-secret';
+}
+
+function signScopedUploadProof(entryId: string, tenantId: string): string {
+  return crypto
+    .createHmac('sha256', getScopedProofSecret())
+    .update(`bolao-upload:${tenantId}:${entryId}`)
+    .digest('hex');
+}
+
+function verifyScopedUploadProof(entryId: string, tenantId: string, provided: string): boolean {
+  if (!provided.startsWith('hmac:')) return false;
+  const sig = provided.slice(5);
+  const expected = signScopedUploadProof(entryId, tenantId);
+  if (sig.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+}
+
 function generateReferenceCode(): string {
   const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `BOL-2026-${randomPart}`;
@@ -454,6 +473,89 @@ export async function lookupBolaoEntryAction(input: {
   }
 }
 
+export async function lookupBolaoEntriesByCpfAction(input: {
+  cpf: string;
+  whatsappLast4: string;
+}): Promise<{ success: boolean; data?: BolaoPaymentInstructionsDTO[]; error?: string }> {
+  try {
+    const reqHeaders = await headers();
+    const clientKey = reqHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anonymous';
+    if (!checkRateLimit(`bolao:cpf-lookup:${clientKey}`)) {
+      return { success: false, error: 'Muitas consultas em pouco tempo. Aguarde alguns minutos e tente novamente.' };
+    }
+
+    const cpfCheck = validateCpf(input.cpf || '');
+    if (!cpfCheck.valid) {
+      return { success: false, error: 'CPF inválido. Verifique os dígitos informados.' };
+    }
+
+    const last4 = (input.whatsappLast4 || '').replace(/\D/g, '');
+    if (last4.length !== 4) {
+      return { success: false, error: 'Informe os 4 últimos dígitos do WhatsApp cadastrado.' };
+    }
+
+    const tenantId = await resolvePublicTenantId();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Serviço indisponível.' };
+
+    const { data: entries, error } = await adminDb
+      .from('bolao_entries')
+      .select(
+        'id, campaign_id, reference_code, whatsapp_digits, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path',
+      )
+      .eq('tenant_id', tenantId)
+      .eq('cpf_digits', cpfCheck.digits)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    if (error || !entries || entries.length === 0) {
+      return { success: false, error: 'Nenhuma cota encontrada para este CPF e WhatsApp.' };
+    }
+
+    const matched = entries.filter((e) => String(e.whatsapp_digits || '').endsWith(last4));
+    if (matched.length === 0) {
+      return { success: false, error: 'Nenhuma cota encontrada para este CPF e WhatsApp.' };
+    }
+
+    const campaignIds = Array.from(new Set(matched.map((e) => String(e.campaign_id))));
+    const { data: campaigns } = await adminDb
+      .from('bolao_campaigns')
+      .select('*')
+      .in('id', campaignIds);
+
+    const campaignMap = new Map((campaigns || []).map((c) => [String(c.id), c as BolaoCampaign]));
+
+    const results: BolaoPaymentInstructionsDTO[] = [];
+    for (const entry of matched) {
+      const campaign = campaignMap.get(String(entry.campaign_id));
+      if (!campaign) continue;
+      const scopedToken = `hmac:${signScopedUploadProof(String(entry.id), tenantId)}`;
+      const dto = await buildPaymentInstructions(
+        campaign,
+        entry as {
+          reference_code: string;
+          status: BolaoEntryStatus;
+          quota_quantity: number;
+          unit_price_cents: number;
+          expected_total_cents: number;
+          payer_name: string | null;
+          receipt_storage_path: string | null;
+        },
+        scopedToken,
+      );
+      results.push(dto);
+    }
+
+    if (results.length === 0) {
+      return { success: false, error: 'Nenhuma cota encontrada para este CPF e WhatsApp.' };
+    }
+
+    return { success: true, data: results };
+  } catch {
+    return { success: false, error: 'Não foi possível buscar suas cotas. Tente novamente.' };
+  }
+}
+
 export async function uploadBolaoReceiptAction(formData: FormData): Promise<{
   success: boolean;
   status?: BolaoEntryStatus;
@@ -493,11 +595,12 @@ export async function uploadBolaoReceiptAction(formData: FormData): Promise<{
     }
 
     const expectedHash = hashAccessToken(accessToken);
-    const matches =
+    const hashMatches =
       expectedHash.length === String(entry.access_token_hash).length &&
       crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(String(entry.access_token_hash)));
+    const proofMatches = verifyScopedUploadProof(String(entry.id), tenantId, accessToken);
 
-    if (!matches) {
+    if (!hashMatches && !proofMatches) {
       return { success: false, error: 'Não autorizado para esta solicitação.' };
     }
 
@@ -814,11 +917,11 @@ export async function saveAdminBolaoCampaignAction(
       faq_items:
         input.faq_items !== undefined
           ? (input.faq_items || [])
-              .map((item) => ({
-                question: String(item.question || '').trim(),
-                answer: String(item.answer || '').trim(),
-              }))
-              .filter((item) => item.question.length > 0 && item.answer.length > 0)
+            .map((item) => ({
+              question: String(item.question || '').trim(),
+              answer: String(item.answer || '').trim(),
+            }))
+            .filter((item) => item.question.length > 0 && item.answer.length > 0)
           : (current.faq_items ?? []),
       data_retention_days:
         input.data_retention_days != null ? Math.max(1, Math.round(Number(input.data_retention_days))) : current.data_retention_days,
