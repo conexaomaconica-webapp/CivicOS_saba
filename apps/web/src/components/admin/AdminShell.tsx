@@ -10,11 +10,12 @@ interface AdminShellProps {
   children: React.ReactNode;
   isSandbox?: boolean;
   showCommercial?: boolean;
+  allowedModules?: string[] | null;
 }
 
 import { usePathname } from 'next/navigation';
 
-export function AdminShell({ children, isSandbox, showCommercial = false }: AdminShellProps) {
+export function AdminShell({ children, isSandbox, showCommercial = false, allowedModules = null }: AdminShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
@@ -45,7 +46,12 @@ export function AdminShell({ children, isSandbox, showCommercial = false }: Admi
 
       <div className="flex-1 flex w-full max-w-[1400px] mx-auto">
         {/* Sidebar Administrativa */}
-        <AdminSidebar isMobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} showCommercial={showCommercial} />
+        <AdminSidebar
+          isMobileOpen={mobileOpen}
+          onMobileClose={() => setMobileOpen(false)}
+          showCommercial={showCommercial}
+          allowedModules={allowedModules}
+        />
 
         {/* Conteúdo Principal da Rota Administrativa */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-x-hidden min-w-0">

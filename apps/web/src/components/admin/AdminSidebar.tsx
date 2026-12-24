@@ -305,6 +305,8 @@ type AdminSidebarProps = {
   userRole?: string;
   /** Módulo Comercial ativado na aplicação: exibe o atalho para /comercial (acesso por permissão comercial). */
   showCommercial?: boolean;
+  /** Lista explícita de módulos liberados para o usuário (quando restrito em /admin/settings). */
+  allowedModules?: string[] | null;
 };
 
 /** Atalho condicional: a área /comercial exige permissão comercial própria; ser admin NÃO basta (exceto master). */
@@ -320,9 +322,24 @@ const commercialNavSection: NavSection = {
   ],
 };
 
-export function AdminSidebar({ isMobileOpen = false, onMobileClose, userRole = 'master', showCommercial = false }: AdminSidebarProps) {
+export function AdminSidebar({
+  isMobileOpen = false,
+  onMobileClose,
+  userRole = 'master',
+  showCommercial = false,
+  allowedModules = null,
+}: AdminSidebarProps) {
   const pathname = usePathname();
-  const navSections = showCommercial ? [...adminNavSections, commercialNavSection] : adminNavSections;
+  const baseSections = showCommercial ? [...adminNavSections, commercialNavSection] : adminNavSections;
+  const navSections =
+    allowedModules && allowedModules.length > 0
+      ? baseSections
+          .map((section) => ({
+            ...section,
+            items: section.items.filter((item) => allowedModules.includes(item.id)),
+          }))
+          .filter((section) => section.items.length > 0)
+      : baseSections;
   const [pendingCount, setPendingCount] = useState<number | null>(null);
 
   useEffect(() => {
