@@ -46,27 +46,18 @@ interface Props {
   campaign: PublicBolaoCampaignDTO;
 }
 
-function formatClosingDate(closingAt: string | null, timezone: string): string {
+function formatClosingDate(closingAt: string | null): string {
   if (!closingAt) return '28/12/2026 (horário a confirmar)';
   const d = new Date(closingAt);
   if (Number.isNaN(d.getTime())) return '28/12/2026 (horário a confirmar)';
-  const tz = (timezone || 'America/Sao_Paulo').trim() || 'America/Sao_Paulo';
   try {
     return `${new Intl.DateTimeFormat('pt-BR', {
       dateStyle: 'short',
       timeStyle: 'short',
-      timeZone: tz,
-    }).format(d)} (${tz})`;
+      timeZone: 'America/Bahia',
+    }).format(d)} (horário de Brasília)`;
   } catch {
-    try {
-      return `${new Intl.DateTimeFormat('pt-BR', {
-        dateStyle: 'short',
-        timeStyle: 'short',
-        timeZone: 'America/Sao_Paulo',
-      }).format(d)} (America/Sao_Paulo)`;
-    } catch {
-      return '28/12/2026';
-    }
+    return '28/12/2026';
   }
 }
 
@@ -349,7 +340,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                 Prazo deste bolão
               </p>
               <p className="mt-1 text-xs font-bold text-[#2A1419]">
-                {formatClosingDate(campaign.closing_at, campaign.timezone)}
+                {formatClosingDate(campaign.closing_at)}
               </p>
             </div>
 
@@ -894,7 +885,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         </h2>
 
         <ul className="list-disc space-y-2 pl-5 text-xs leading-relaxed text-[#4A353A] sm:text-sm">
-          <li>A arrecadação encerra em {formatClosingDate(campaign.closing_at, campaign.timezone)}.</li>
+          <li>A arrecadação encerra em {formatClosingDate(campaign.closing_at)}.</li>
           <li>Os jogos serão definidos após o encerramento, conforme o total efetivamente recebido e confirmado.</li>
           <li>A participação corresponde exclusivamente à quantidade de cotas pagas e confirmadas pela lotérica.</li>
           <li>

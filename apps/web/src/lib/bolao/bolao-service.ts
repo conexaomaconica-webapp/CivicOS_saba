@@ -519,15 +519,31 @@ export async function uploadBolaoReceiptAction(formData: FormData): Promise<{
     const storagePath = `${tenantId}/${entry.campaign_id}/${referenceCode}-${Date.now()}.${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    const { error: uploadErr } = await adminDb.storage
+    let { error: uploadErr } = await adminDb.storage
       .from(RECEIPT_BUCKET)
       .upload(storagePath, buffer, {
         contentType: file.type,
-        upsert: false,
+        upsert: true,
       });
 
+    // Se o bucket privado ainda não existir no projeto, cria automaticamente e repete o upload
+    if (uploadErr && /bucket|not found/i.test(uploadErr.message || '')) {
+      await adminDb.storage.createBucket(RECEIPT_BUCKET, {
+        public: false,
+        fileSizeLimit: 5242880,
+        allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+      });
+      const retryUpload = await adminDb.storage
+        .from(RECEIPT_BUCKET)
+        .upload(storagePath, buffer, {
+          contentType: file.type,
+          upsert: true,
+        });
+      uploadErr = retryUpload.error;
+    }
+
     if (uploadErr) {
-      return { success: false, error: 'Falha ao enviar o comprovante. Tente novamente.' };
+      return { success: false, error: `Falha ao enviar o comprovante: ${uploadErr.message}` };
     }
 
     // Envio de comprovante NUNCA confirma pagamento automaticamente — altera apenas para "under_review"
@@ -546,7 +562,7 @@ export async function uploadBolaoReceiptAction(formData: FormData): Promise<{
       .eq('id', entry.id);
 
     if (updateErr) {
-      return { success: false, error: 'Comprovante enviado, mas houve falha ao atualizar o status.' };
+      return { success: false, error: `Falha ao salvar o comprovante na solicitação: ${updateErr.message}` };
     }
 
     revalidatePath('/admin/bolao');

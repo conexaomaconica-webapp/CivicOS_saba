@@ -42,6 +42,24 @@ interface Props {
   initialData: AdminBolaoOverviewDTO;
 }
 
+/** Converte ISO UTC do banco para YYYY-MM-DDTHH:mm no horário da Bahia/Brasília (UTC-3). */
+function isoToBahiaDatetimeLocal(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const bahiaMs = d.getTime() - 3 * 60 * 60 * 1000;
+  return new Date(bahiaMs).toISOString().slice(0, 16);
+}
+
+/** Converte YYYY-MM-DDTHH:mm (horário da Bahia/Brasília, UTC-3) para ISO com offset explícito. */
+function bahiaDatetimeLocalToIso(localValue: string): string | null {
+  const trimmed = localValue.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.length === 16 ? `${trimmed}:00-03:00` : `${trimmed}-03:00`;
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 export function BolaoAdminClient({ initialData }: Props) {
   const [data, setData] = useState<AdminBolaoOverviewDTO>(initialData);
   const [activeTab, setActiveTab] = useState<'entries' | 'config' | 'audit'>('entries');
@@ -74,6 +92,7 @@ export function BolaoAdminClient({ initialData }: Props) {
         : DEFAULT_BOLAO_FAQ_ITEMS,
   }));
   const [quotaPriceReais, setQuotaPriceReais] = useState((initialData.campaign.quota_price_cents / 100).toFixed(2));
+  const [closingAtLocal, setClosingAtLocal] = useState(() => isoToBahiaDatetimeLocal(initialData.campaign.closing_at));
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingShareImage, setUploadingShareImage] = useState(false);
 
@@ -132,6 +151,7 @@ export function BolaoAdminClient({ initialData }: Props) {
               : DEFAULT_BOLAO_FAQ_ITEMS,
         });
         setQuotaPriceReais((res.data.campaign.quota_price_cents / 100).toFixed(2));
+        setClosingAtLocal(isoToBahiaDatetimeLocal(res.data.campaign.closing_at));
       }
     });
   }
@@ -217,6 +237,8 @@ export function BolaoAdminClient({ initialData }: Props) {
     const res = await saveAdminBolaoCampaignAction({
       ...campaignForm,
       quota_price_cents: quotaPriceCents,
+      closing_at: bahiaDatetimeLocalToIso(closingAtLocal),
+      timezone: 'America/Bahia',
     });
 
     if (!res.success) {
@@ -571,30 +593,15 @@ export function BolaoAdminClient({ initialData }: Props) {
               </label>
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-stone-700">
-                Data e horário de encerramento (ex.: 2026-12-28T18:00)
+                Data e horário de encerramento (Horário de Brasília / Bahia — UTC-3)
               </label>
               <input
                 type="datetime-local"
-                value={campaignForm.closing_at ? campaignForm.closing_at.slice(0, 16) : ''}
-                onChange={(e) =>
-                  setCampaignForm({
-                    ...campaignForm,
-                    closing_at: e.target.value ? new Date(e.target.value).toISOString() : null,
-                  })
-                }
-                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700">Fuso horário</label>
-              <input
-                type="text"
-                value={campaignForm.timezone}
-                onChange={(e) => setCampaignForm({ ...campaignForm, timezone: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                value={closingAtLocal}
+                onChange={(e) => setClosingAtLocal(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs sm:max-w-xs"
               />
             </div>
 
