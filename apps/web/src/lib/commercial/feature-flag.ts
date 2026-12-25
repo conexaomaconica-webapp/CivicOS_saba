@@ -21,3 +21,23 @@ export function isCommercialStaffPath(pathname: string): boolean {
 export function isCommercialAreaPath(pathname: string): boolean {
   return isRepresentativePath(pathname) || isCommercialStaffPath(pathname);
 }
+
+/** COM-1: Fundação territorial comercial (OFF por padrão). */
+export function isComTerritorialFoundationEnvEnabled(): boolean {
+  return isCommercialModuleEnvEnabled() && process.env.FEATURE_COM_TERRITORIAL_FOUNDATION_ENABLED === 'true';
+}
+
+/** COM-2: Carteira compartilhada, importação e proteção 7/30d (OFF por padrão). */
+export function isComCrmPortfolioEnvEnabled(): boolean {
+  return isComTerritorialFoundationEnvEnabled() && process.env.FEATURE_COM_CRM_PORTFOLIO_ENABLED === 'true';
+}
+
+/** COM-6: Simulador de política comercial em sandbox isolado (OFF por padrão). */
+export function isComPolicySimulatorEnvEnabled(): boolean {
+  return isCommercialModuleEnvEnabled() && process.env.FEATURE_COM_POLICY_SIMULATOR_ENABLED === 'true';
+}
+
+/** COM-9: Ativação de mercados internacionais fora do Brasil (sempre OFF por padrão). */
+export function isComInternationalEnabled(): boolean {
+  return isComTerritorialFoundationEnvEnabled() && process.env.FEATURE_COM_INTERNATIONAL_ENABLED === 'true';
+}
