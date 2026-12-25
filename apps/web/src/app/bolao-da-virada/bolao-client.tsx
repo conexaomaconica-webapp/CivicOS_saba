@@ -462,11 +462,10 @@ export function BolaoPublicClient({ campaign }: Props) {
             setInstructions(null);
             setLookupResults([]);
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${
-            activeTab === 'new' && !instructions
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${activeTab === 'new' && !instructions
               ? 'bg-[#064E3B] text-white shadow-sm'
               : 'text-[#4A353A] hover:bg-[#FAF7F2]'
-          }`}
+            }`}
         >
           <Plus className="h-4 w-4" />
           Solicitar nova cota
@@ -477,11 +476,10 @@ export function BolaoPublicClient({ campaign }: Props) {
             setActiveTab('lookup');
             setInstructions(null);
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${
-            activeTab === 'lookup'
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${activeTab === 'lookup'
               ? 'bg-[#5B1422] text-white shadow-sm'
               : 'text-[#5B1422] hover:bg-[#FAF7F2]'
-          }`}
+            }`}
         >
           <Upload className="h-4 w-4" />
           Já tenho cota — Enviar comprovante
@@ -710,33 +708,33 @@ export function BolaoPublicClient({ campaign }: Props) {
 
           {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
             activeTab !== 'lookup' && (
-            <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#5B1422]/30 bg-[#FDF2F4] p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5B1422]" />
-                <div className="text-xs leading-relaxed text-[#4A0F1B] sm:text-sm">
-                  <p className="font-bold">Atenção: não esqueça de anexar o comprovante logo abaixo!</p>
-                  <p className="mt-0.5">
-                    Após fazer o Pix com os dados desta tela, <strong>envie o comprovante no campo logo abaixo</strong>{' '}
-                    para que a lotérica possa conferir e confirmar sua cota.
-                  </p>
+              <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#5B1422]/30 bg-[#FDF2F4] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5B1422]" />
+                  <div className="text-xs leading-relaxed text-[#4A0F1B] sm:text-sm">
+                    <p className="font-bold">Atenção: não esqueça de anexar o comprovante logo abaixo!</p>
+                    <p className="mt-0.5">
+                      Após fazer o Pix com os dados desta tela, <strong>envie o comprovante no campo logo abaixo</strong>{' '}
+                      para que a lotérica possa conferir e confirmar sua cota.
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    document.getElementById('anexar-comprovante')?.scrollIntoView({
+                      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                      block: 'center',
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#5B1422] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#470E1A]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Anexar comprovante
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  document.getElementById('anexar-comprovante')?.scrollIntoView({
-                    behavior: prefersReducedMotion ? 'auto' : 'smooth',
-                    block: 'center',
-                  })
-                }
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#5B1422] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#470E1A]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Anexar comprovante
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+            )}
 
           <div className="rounded-xl border border-[#E8DEC8] bg-[#FAF7F2] p-3 text-xs text-[#5B454A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -772,65 +770,65 @@ export function BolaoPublicClient({ campaign }: Props) {
 
           {instructions.status !== 'payment_confirmed' && instructions.status !== 'receipts_available' && (
             <div className="rounded-2xl border border-[#C69B3A]/40 bg-[#FFFDF7] p-5 space-y-4">
-            <h3 className="text-base font-bold text-[#5B1422]">Dados para pagamento via Pix</h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-2 text-sm">
-                <p>
-                  <span className="text-[#7A6267]">Favorecido:</span>{' '}
-                  <strong>{instructions.pixBeneficiaryName || 'Não informado'}</strong>
-                </p>
-                {instructions.pixBankName && (
+              <h3 className="text-base font-bold text-[#5B1422]">Dados para pagamento via Pix</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-2 text-sm">
                   <p>
-                    <span className="text-[#7A6267]">Banco:</span> <strong>{instructions.pixBankName}</strong>
+                    <span className="text-[#7A6267]">Favorecido:</span>{' '}
+                    <strong>{instructions.pixBeneficiaryName || 'Não informado'}</strong>
                   </p>
-                )}
-                <p>
-                  <span className="text-[#7A6267]">Chave Pix da lotérica:</span>{' '}
-                  <strong className="break-all font-mono">{instructions.pixKey || 'Não configurada'}</strong>
-                </p>
-                <div className="flex flex-wrap gap-2 pt-2">
-                  {instructions.pixKey && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(instructions.pixKey!, 'pixKey')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#5B1422] px-4 py-2 text-xs font-semibold text-white hover:bg-[#470E1A]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      {copiedField === 'pixKey' ? 'Chave copiada!' : 'Copiar chave Pix'}
-                    </button>
+                  {instructions.pixBankName && (
+                    <p>
+                      <span className="text-[#7A6267]">Banco:</span> <strong>{instructions.pixBankName}</strong>
+                    </p>
                   )}
-                  {instructions.pixPayload && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(instructions.pixPayload!, 'pixPayload')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#C69B3A] bg-[#FAF3E0] px-4 py-2 text-xs font-semibold text-[#6E4D10]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      {copiedField === 'pixPayload' ? 'Código copiado!' : 'Copiar Pix Copia e Cola'}
-                    </button>
-                  )}
+                  <p>
+                    <span className="text-[#7A6267]">Chave Pix da lotérica:</span>{' '}
+                    <strong className="break-all font-mono">{instructions.pixKey || 'Não configurada'}</strong>
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    {instructions.pixKey && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(instructions.pixKey!, 'pixKey')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#5B1422] px-4 py-2 text-xs font-semibold text-white hover:bg-[#470E1A]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {copiedField === 'pixKey' ? 'Chave copiada!' : 'Copiar chave Pix'}
+                      </button>
+                    )}
+                    {instructions.pixPayload && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(instructions.pixPayload!, 'pixPayload')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C69B3A] bg-[#FAF3E0] px-4 py-2 text-xs font-semibold text-[#6E4D10]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {copiedField === 'pixPayload' ? 'Código copiado!' : 'Copiar Pix Copia e Cola'}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {instructions.pixQrCodeDataUrl && (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E8DEC8] bg-white p-4">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={instructions.pixQrCodeDataUrl}
+                      alt="QR Code Pix estático para pagamento na lotérica"
+                      className="h-44 w-44"
+                    />
+                    <p className="mt-2 text-center text-[11px] text-[#7A6267]">
+                      QR Code estático (não confirma pagamento automaticamente)
+                    </p>
+                  </div>
+                )}
               </div>
 
-              {instructions.pixQrCodeDataUrl && (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E8DEC8] bg-white p-4">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={instructions.pixQrCodeDataUrl}
-                    alt="QR Code Pix estático para pagamento na lotérica"
-                    className="h-44 w-44"
-                  />
-                  <p className="mt-2 text-center text-[11px] text-[#7A6267]">
-                    QR Code estático (não confirma pagamento automaticamente)
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-950">
-              Confira o nome do favorecido antes de transferir. O pagamento será recebido diretamente pela lotérica e
-              ficará sujeito à conferência.
-            </div>
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-950">
+                Confira o nome do favorecido antes de transferir. O pagamento será recebido diretamente pela lotérica e
+                ficará sujeito à conferência.
+              </div>
             </div>
           )}
 
@@ -1160,7 +1158,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             <strong>Mais de uma cota:</strong> todos os participantes concorrem no mesmo conjunto de jogos montados
             com o total arrecadado (adquirir várias cotas <strong>não</strong> significa jogos separados exclusivos).
             Cada cota confirmada corresponde a uma fração igual do bolão: quem adquire 2 cotas recebe 2 frações de
-            eventuais prêmios, quem adquire 8 cotas recebe 8 frações (8× o valor de 1 cota), e assim sucessivamente,
+            eventuais prêmios, quem adquire 3 cotas recebe 3 frações (3× o valor de 1 cota), e assim sucessivamente,
             recebendo os recibos oficiais correspondentes à quantidade total de cotas confirmadas.
           </li>
           <li>
