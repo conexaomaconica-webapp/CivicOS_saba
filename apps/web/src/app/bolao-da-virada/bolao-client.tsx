@@ -1157,6 +1157,12 @@ export function BolaoPublicClient({ campaign }: Props) {
           <li>Os jogos serão definidos após o encerramento, conforme o total efetivamente recebido e confirmado.</li>
           <li>A participação corresponde exclusivamente à quantidade de cotas pagas e confirmadas pela lotérica.</li>
           <li>
+            <strong>Mais de uma cota:</strong> cada cota confirmada corresponde a uma fração igual de participação.
+            Quem adquirir mais de uma cota participa proporcionalmente em todos os jogos registrados (por exemplo, 2
+            cotas equivalem a 2 frações de eventuais prêmios, 3 cotas a 3 frações, e assim sucessivamente) e receberá
+            os recibos oficiais correspondentes à quantidade total de cotas confirmadas.
+          </li>
+          <li>
             O comprovante bancário e o grupo de WhatsApp <strong>não substituem</strong> o recibo oficial do Bolão
             CAIXA.
           </li>
