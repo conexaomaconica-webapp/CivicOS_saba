@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -68,12 +70,72 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [activeTab, setActiveTab] = useState<'entries' | 'config' | 'audit'>('entries');
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const prevCountsRef = useRef({
+    totalEntries: initialData.indicators.totalEntries,
+    awaitingReviewCount: initialData.indicators.awaitingReviewCount,
+  });
+
+  function playNotificationChime() {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      // Chime suave de 2 notas (Dó5 -> Sol5)
+      [523.25, 783.99].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.14);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.22, now + i * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.14 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.14);
+        osc.stop(now + i * 0.14 + 0.38);
+      });
+    } catch {
+      // Ignora silenciosamente se o navegador bloquear áudio
+    }
+  }
 
   // Filtros
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+
+  useEffect(() => {
+    if (!soundEnabled) return;
+    const interval = setInterval(async () => {
+      const res = await getAdminBolaoOverviewAction({
+        search,
+        status: statusFilter,
+        dateFrom,
+        dateTo,
+      });
+      if (res.success && res.data) {
+        const prev = prevCountsRef.current;
+        const nextTotal = res.data.indicators.totalEntries;
+        const nextReview = res.data.indicators.awaitingReviewCount;
+        if (nextTotal > prev.totalEntries || nextReview > prev.awaitingReviewCount) {
+          playNotificationChime();
+          setFeedback({
+            type: 'success',
+            text: 'Nova venda de cota ou comprovante recebido! Listagem atualizada.',
+          });
+        }
+        prevCountsRef.current = { totalEntries: nextTotal, awaitingReviewCount: nextReview };
+        setData(res.data);
+      }
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [soundEnabled, search, statusFilter, dateFrom, dateTo]);
 
   // Modal de conferência
   const [selectedEntry, setSelectedEntry] = useState<BolaoEntrySummary | null>(null);
@@ -338,6 +400,28 @@ export function BolaoAdminClient({ initialData }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) {
+                playNotificationChime();
+                setFeedback({
+                  type: 'success',
+                  text: 'Alerta sonoro ativado! O painel verificará novas vendas/comprovantes a cada 30 segundos.',
+                });
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+              soundEnabled
+                ? 'border-amber-400 bg-amber-50 text-amber-900'
+                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            {soundEnabled ? <Bell className="h-3.5 w-3.5 text-amber-600" /> : <BellOff className="h-3.5 w-3.5" />}
+            {soundEnabled ? 'Alerta sonoro: Ativo' : 'Ativar alerta sonoro'}
+          </button>
           <button
             type="button"
             onClick={handleExportExcel}
