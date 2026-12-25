@@ -2,9 +2,11 @@
 
 import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
+import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -274,6 +276,55 @@ export function BolaoAdminClient({ initialData }: Props) {
     refreshData();
   }
 
+  function handleExportExcel() {
+    const rows = data.entries.map((entry) => ({
+      Identificador: entry.reference_code,
+      'Data Cadastro': new Date(entry.created_at).toLocaleString('pt-BR'),
+      Nome: entry.full_name,
+      'CPF (Mascarado)': entry.cpf_masked,
+      'E-mail': entry.email,
+      WhatsApp: entry.whatsapp_digits,
+      Cotas: entry.quota_quantity,
+      'Valor Esperado (R$)': Number((entry.expected_total_cents / 100).toFixed(2)),
+      'Valor Recebido (R$)':
+        entry.received_amount_cents != null ? Number((entry.received_amount_cents / 100).toFixed(2)) : '',
+      Status: BOLAO_ENTRY_STATUS_LABELS[entry.status],
+      'Comprovante Anexado': entry.has_receipt ? 'Sim' : 'Não',
+      Pagador: entry.payer_name || '',
+      'ID Transação Bancária': entry.bank_transaction_id || '',
+      'Responsável Conferência': entry.reviewed_by_name || '',
+      'Data Confirmação': entry.confirmed_at ? new Date(entry.confirmed_at).toLocaleString('pt-BR') : '',
+      'Fora do Prazo': entry.is_late_payment ? 'Sim' : 'Não',
+      'Optou Grupo WhatsApp': entry.whatsapp_invite_opt_in ? 'Sim' : 'Não',
+      'Convite WhatsApp Enviado': entry.whatsapp_invite_sent_at
+        ? new Date(entry.whatsapp_invite_sent_at).toLocaleString('pt-BR')
+        : 'Não',
+      'Observações Internas': entry.internal_notes || '',
+    }));
+
+    const summaryRows = [
+      { Indicador: 'Campanha', Valor: data.campaign.name },
+      { Indicador: 'Cotas solicitadas', Valor: data.indicators.requestedQuotas },
+      { Indicador: 'Cotas confirmadas', Valor: data.indicators.confirmedQuotas },
+      { Indicador: 'Valor esperado (R$)', Valor: Number((data.indicators.expectedTotalCents / 100).toFixed(2)) },
+      {
+        Indicador: 'Valor efetivamente confirmado (R$)',
+        Valor: Number((data.indicators.confirmedTotalCents / 100).toFixed(2)),
+      },
+      { Indicador: 'Solicitações aguardando conferência', Valor: data.indicators.awaitingReviewCount },
+      { Indicador: 'Exportado em', Valor: new Date().toLocaleString('pt-BR') },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const wsEntries = XLSX.utils.json_to_sheet(rows);
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    XLSX.utils.book_append_sheet(wb, wsEntries, 'Participacoes');
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumo');
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `bolao-conferencia-${dateTag}.xlsx`);
+  }
+
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -286,7 +337,15 @@ export function BolaoAdminClient({ initialData }: Props) {
             </strong>
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700/30 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Exportar Excel (.xlsx)
+          </button>
           <Link
             href="/bolao-da-virada"
             target="_blank"

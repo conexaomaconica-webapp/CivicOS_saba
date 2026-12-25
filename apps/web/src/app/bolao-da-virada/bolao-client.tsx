@@ -36,6 +36,7 @@ import {
 import {
   createBolaoEntryAction,
   lookupBolaoEntriesByCpfAction,
+  optInBolaoWhatsAppInviteAction,
   uploadBolaoReceiptAction,
   type BolaoPaymentInstructionsDTO,
   type PublicBolaoCampaignDTO,
@@ -95,7 +96,24 @@ export function BolaoPublicClient({ campaign }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showReceiptSuccessModal, setShowReceiptSuccessModal] = useState(false);
+  const [optingInWhatsApp, setOptingInWhatsApp] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  async function handleOptInWhatsApp() {
+    if (!instructions) return;
+    setOptingInWhatsApp(true);
+    try {
+      const res = await optInBolaoWhatsAppInviteAction({
+        referenceCode: instructions.referenceCode,
+        accessToken: instructions.accessToken,
+      });
+      if (res.success) {
+        setInstructions({ ...instructions, whatsappInviteOptIn: true });
+      }
+    } finally {
+      setOptingInWhatsApp(false);
+    }
+  }
 
   const totalCents = useMemo(() => {
     try {
@@ -600,7 +618,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                     Ver meu comprovante enviado
                   </a>
                 )}
-                {instructions.whatsappGroupLink && (
+                {instructions.whatsappGroupLink && instructions.whatsappInviteOptIn && (
                   <a
                     href={instructions.whatsappGroupLink}
                     target="_blank"
@@ -612,6 +630,30 @@ export function BolaoPublicClient({ campaign }: Props) {
                   </a>
                 )}
               </div>
+            </div>
+          )}
+
+          {!instructions.whatsappInviteOptIn && (
+            <div className="rounded-2xl border border-emerald-900/15 bg-[#F3FAF6] p-4 space-y-2.5">
+              <p className="text-sm font-bold text-[#064E3B]">Acompanhe as informações do bolão pelo WhatsApp</p>
+              <p className="text-xs leading-relaxed text-[#254238]">
+                O grupo será exclusivo para comunicados da organização sobre os jogos, prazos, recibos e resultados.
+                Somente os administradores poderão enviar mensagens.
+              </p>
+              <button
+                type="button"
+                disabled={optingInWhatsApp}
+                onClick={handleOptInWhatsApp}
+                className="rounded-xl bg-[#064E3B] px-4 py-2 text-xs font-bold text-white hover:bg-[#043927] disabled:opacity-60"
+              >
+                {optingInWhatsApp
+                  ? 'Registrando...'
+                  : 'Quero receber o convite para o grupo de avisos do bolão'}
+              </button>
+              <p className="text-[11px] leading-relaxed text-[#5B6B64]">
+                Participação opcional. Ao entrar no grupo, seu número de telefone ficará visível aos demais
+                integrantes. Não participar do grupo não altera suas cotas nem seu direito a eventuais prêmios.
+              </p>
             </div>
           )}
 
@@ -1023,20 +1065,34 @@ export function BolaoPublicClient({ campaign }: Props) {
                 <span>Estou ciente do aviso de privacidade e do tratamento dos meus dados para este bolão. *</span>
               </label>
 
-              <div className="border-t border-[#E8DEC8] pt-3">
-                <label className="flex items-start gap-2.5">
+              <div className="mt-2 rounded-2xl border border-emerald-900/15 bg-[#F3FAF6] p-4 space-y-2.5">
+                <div>
+                  <p className="text-sm font-bold text-[#064E3B]">
+                    Acompanhe as informações do bolão pelo WhatsApp
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#254238]">
+                    O grupo será exclusivo para comunicados da organização sobre os jogos, prazos, recibos e
+                    resultados. Somente os administradores poderão enviar mensagens.
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-2.5 rounded-xl border border-emerald-800/20 bg-white p-3 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={whatsappInviteOptIn}
                     onChange={(e) => setWhatsappInviteOptIn(e.target.checked)}
                     disabled={!campaign.acceptingEntries}
-                    className="mt-0.5 h-4 w-4 accent-[#5B1422]"
+                    className="mt-0.5 h-4 w-4 accent-[#064E3B]"
                   />
-                  <span>
-                    <strong>Opcional:</strong> Desejo receber o convite para o grupo de WhatsApp e estou ciente de que
-                    meu número poderá ficar visível aos demais integrantes.
+                  <span className="text-xs font-semibold text-[#1D2D27]">
+                    Quero receber o convite para o grupo de avisos do bolão após a confirmação do meu pagamento.
                   </span>
                 </label>
+
+                <p className="text-[11px] leading-relaxed text-[#5B6B64]">
+                  Participação opcional. Ao entrar no grupo, seu número de telefone ficará visível aos demais
+                  integrantes. Não participar do grupo não altera suas cotas nem seu direito a eventuais prêmios.
+                </p>
               </div>
             </div>
 

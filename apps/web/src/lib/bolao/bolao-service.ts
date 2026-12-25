@@ -131,6 +131,7 @@ export interface BolaoPaymentInstructionsDTO {
   payerName: string | null;
   hasReceipt: boolean;
   receiptSignedUrl: string | null;
+  whatsappInviteOptIn: boolean;
   whatsappGroupLink: string | null;
 }
 
@@ -203,6 +204,7 @@ async function buildPaymentInstructions(
     expected_total_cents: number;
     payer_name: string | null;
     receipt_storage_path: string | null;
+    whatsapp_invite_opt_in?: boolean;
   },
   accessToken: string,
 ): Promise<BolaoPaymentInstructionsDTO> {
@@ -254,6 +256,7 @@ async function buildPaymentInstructions(
     payerName: entry.payer_name,
     hasReceipt: Boolean(entry.receipt_storage_path),
     receiptSignedUrl,
+    whatsappInviteOptIn: Boolean(entry.whatsapp_invite_opt_in),
     whatsappGroupLink: campaign.whatsapp_group_link ?? null,
   };
 }
@@ -380,7 +383,7 @@ export async function createBolaoEntryAction(input: {
     let { data: inserted, error: insertErr } = await adminDb
       .from('bolao_entries')
       .insert(idempotencyKey ? { ...baseInsertPayload, idempotency_key: idempotencyKey } : baseInsertPayload)
-      .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path')
+      .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
       .single();
 
     // Compatibilidade caso a coluna idempotency_key ainda não tenha sido aplicada no banco
@@ -388,7 +391,7 @@ export async function createBolaoEntryAction(input: {
       const retry = await adminDb
         .from('bolao_entries')
         .insert(baseInsertPayload)
-        .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path')
+        .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
         .single();
       inserted = retry.data;
       insertErr = retry.error;
@@ -438,7 +441,7 @@ export async function lookupBolaoEntryAction(input: {
 
     const { data: entry, error } = await adminDb
       .from('bolao_entries')
-      .select('campaign_id, reference_code, access_token_hash, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path')
+      .select('campaign_id, reference_code, access_token_hash, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
       .eq('tenant_id', tenantId)
       .eq('reference_code', referenceCode)
       .maybeSingle();
@@ -514,7 +517,7 @@ export async function lookupBolaoEntriesByCpfAction(input: {
     const { data: entries, error } = await adminDb
       .from('bolao_entries')
       .select(
-        'id, campaign_id, reference_code, whatsapp_digits, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path',
+        'id, campaign_id, reference_code, whatsapp_digits, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in',
       )
       .eq('tenant_id', tenantId)
       .eq('cpf_digits', cpfCheck.digits)
@@ -685,6 +688,57 @@ export async function uploadBolaoReceiptAction(formData: FormData): Promise<{
     return { success: true, status: nextStatus };
   } catch {
     return { success: false, error: 'Erro ao processar o envio do comprovante.' };
+  }
+}
+
+export async function optInBolaoWhatsAppInviteAction(input: {
+  referenceCode: string;
+  accessToken: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const referenceCode = (input.referenceCode || '').trim().toUpperCase();
+    const accessToken = (input.accessToken || '').trim();
+    if (!referenceCode || !accessToken) {
+      return { success: false, error: 'Solicitação não identificada.' };
+    }
+
+    const tenantId = await resolvePublicTenantId();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Serviço indisponível.' };
+
+    const { data: entry, error } = await adminDb
+      .from('bolao_entries')
+      .select('id, access_token_hash')
+      .eq('tenant_id', tenantId)
+      .eq('reference_code', referenceCode)
+      .maybeSingle();
+
+    if (error || !entry) return { success: false, error: 'Solicitação não encontrada.' };
+
+    const expectedHash = hashAccessToken(accessToken);
+    const hashMatches =
+      expectedHash.length === String(entry.access_token_hash).length &&
+      crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(String(entry.access_token_hash)));
+    const proofMatches = verifyScopedUploadProof(String(entry.id), tenantId, accessToken);
+
+    if (!hashMatches && !proofMatches) {
+      return { success: false, error: 'Não autorizado para esta solicitação.' };
+    }
+
+    const { error: updateErr } = await adminDb
+      .from('bolao_entries')
+      .update({
+        whatsapp_invite_opt_in: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', entry.id);
+
+    if (updateErr) return { success: false, error: 'Não foi possível registrar sua opção.' };
+
+    revalidatePath('/admin/bolao');
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Erro ao atualizar sua preferência de convite.' };
   }
 }
 
