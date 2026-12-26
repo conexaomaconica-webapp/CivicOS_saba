@@ -25,6 +25,21 @@ import {
   queryCommercialPortfolioAction,
   type PortfolioQueryResponse,
 } from '@/lib/commercial/portfolio-service';
+import {
+  executeBulkLeadAssignmentAction,
+  executeLeadAssignmentAction,
+  listActiveCommercialAssigneesAction,
+} from '@/lib/commercial/assignments-service';
+import {
+  ACTIVITY_OUTCOME_LABELS,
+  ACTIVITY_TYPE_LABELS,
+  type ComActivityOutcome,
+  type ComActivityType,
+} from '@/lib/commercial/activities-domain';
+import {
+  registerCommercialActivityAction,
+  reviewHistoricalImportVisitAction,
+} from '@/lib/commercial/activities-service';
 
 interface Props {
   initialData: PortfolioQueryResponse | null;
@@ -53,6 +68,23 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
   } | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
+  // COM-2C: Seleção e Atribuições
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const [assignees, setAssignees] = useState<Array<{ id: string; legal_name: string }>>([]);
+  const [targetAssigneeId, setTargetAssigneeId] = useState('');
+  const [assignmentReason, setAssignmentReason] = useState('');
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  // COM-2D: Registro de atividade comercial
+  const [activityType, setActivityType] = useState<ComActivityType>('in_person_visit');
+  const [activityOutcome, setActivityOutcome] = useState<ComActivityOutcome>('qualified_interest');
+  const [activityQualified, setActivityQualified] = useState(true);
+  const [activityNote, setActivityNote] = useState('');
+  const [activityNextAction, setActivityNextAction] = useState('');
+  const [activityFollowUp, setActivityFollowUp] = useState('');
+  const [activityFilterType, setActivityFilterType] = useState('all');
+  const [submittingActivity, setSubmittingActivity] = useState(false);
+
   const kanbanGroups = useMemo(() => groupPortfolioByKanban(data?.items || []), [data?.items]);
 
   function runQuery(nextPage = 1) {
@@ -79,8 +111,15 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
   async function openDetail(leadId: string) {
     setLoadingDetail(true);
     setError(null);
+    setActionFeedback(null);
     try {
-      const res = await getCommercialLeadDetailAction(leadId);
+      const [res, assigneesRes] = await Promise.all([
+        getCommercialLeadDetailAction(leadId),
+        assignees.length === 0 ? listActiveCommercialAssigneesAction() : Promise.resolve(null),
+      ]);
+      if (assigneesRes?.success && assigneesRes.data) {
+        setAssignees(assigneesRes.data);
+      }
       if (!res.success || !res.data) {
         setError(res.error || 'Não foi possível abrir a ficha da oportunidade.');
         return;
@@ -89,6 +128,100 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
     } finally {
       setLoadingDetail(false);
     }
+  }
+
+  async function handleSingleAssignment(
+    leadId: string,
+    operationType: 'assign' | 'claim' | 'transfer' | 'return_to_pool'
+  ) {
+    setActionFeedback(null);
+    const res = await executeLeadAssignmentAction({
+      leadId,
+      operationType,
+      targetRepresentativeId:
+        operationType === 'assign' || operationType === 'transfer' ? targetAssigneeId || null : null,
+      reason: assignmentReason || null,
+      idempotencyKey: `ui_${operationType}_${leadId}_${Date.now()}`,
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Não foi possível atualizar a atribuição.');
+      return;
+    }
+    setActionFeedback('Atribuição atualizada com sucesso.');
+    setAssignmentReason('');
+    await openDetail(leadId);
+    runQuery(page);
+  }
+
+  async function handleBulkAssign() {
+    if (selectedLeadIds.length === 0 || !targetAssigneeId) return;
+    setActionFeedback(null);
+    const res = await executeBulkLeadAssignmentAction({
+      leadIds: selectedLeadIds,
+      operationType: 'assign',
+      targetRepresentativeId: targetAssigneeId,
+      reason: assignmentReason || 'Distribuição em massa pela Central de Prospecção',
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Erro na atribuição em massa.');
+      return;
+    }
+    const okCount = (res.results || []).filter((r) => r.success).length;
+    setActionFeedback(`Atribuição em massa concluída: ${okCount}/${selectedLeadIds.length} atualizadas.`);
+    setSelectedLeadIds([]);
+    runQuery(page);
+  }
+
+  async function handleRegisterActivity(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDetail) return;
+    const leadId = String(selectedDetail.lead.id);
+    setSubmittingActivity(true);
+    setActionFeedback(null);
+    try {
+      const res = await registerCommercialActivityAction({
+        leadId,
+        activityType,
+        outcome: activityOutcome,
+        isQualifiedContact: activityQualified,
+        note: activityNote,
+        nextAction: activityNextAction || null,
+        nextFollowUpAt: activityFollowUp ? new Date(activityFollowUp).toISOString() : null,
+        idempotencyKey: `act_${leadId}_${Date.now()}`,
+      });
+      if (!res.success) {
+        setActionFeedback(res.error || 'Erro ao registrar atividade.');
+        return;
+      }
+      setActivityNote('');
+      setActivityNextAction('');
+      setActivityFollowUp('');
+      setActionFeedback('Atividade comercial registrada com sucesso.');
+      await openDetail(leadId);
+    } finally {
+      setSubmittingActivity(false);
+    }
+  }
+
+  async function handleReviewHistoricalVisit(importRowId: string, decision: 'validate' | 'reject') {
+    if (!selectedDetail) return;
+    setActionFeedback(null);
+    const res = await reviewHistoricalImportVisitAction({
+      importRowId,
+      decision,
+      reviewNote:
+        decision === 'validate'
+          ? 'Validado via Central de Prospecção (COM-2D)'
+          : 'Rejeitado via Central de Prospecção (COM-2D)',
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Erro ao revisar visita histórica.');
+      return;
+    }
+    setActionFeedback(
+      decision === 'validate' ? 'Visita histórica validada e registrada.' : 'Visita histórica rejeitada.'
+    );
+    await openDetail(String(selectedDetail.lead.id));
   }
 
   async function handleExportCsv() {
@@ -441,6 +574,144 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
               </div>
             </div>
 
+            {actionFeedback && (
+              <div className="rounded-xl border border-[#C69B3A]/40 bg-[#FAF3E0] px-3 py-2 text-xs font-medium text-[#5B1422]">
+                {actionFeedback}
+              </div>
+            )}
+
+            {/* COM-2C: AÇÕES DE ATRIBUIÇÃO */}
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+              <h4 className="text-xs font-bold text-[#5B1422]">Atribuição e distribuição (COM-2C)</h4>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={targetAssigneeId}
+                  onChange={(e) => setTargetAssigneeId(e.target.value)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Selecionar responsável ativo...</option>
+                  {assignees.map((rep) => (
+                    <option key={rep.id} value={rep.id}>
+                      {rep.legal_name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={assignmentReason}
+                  onChange={(e) => setAssignmentReason(e.target.value)}
+                  placeholder="Motivo (opcional)"
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={!targetAssigneeId}
+                  onClick={() => handleSingleAssignment(String(selectedDetail.lead.id), 'assign')}
+                  className="rounded-lg bg-[#5B1422] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  Atribuir / Transferir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSingleAssignment(String(selectedDetail.lead.id), 'return_to_pool')}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
+                >
+                  Devolver à carteira
+                </button>
+              </div>
+              {selectedLeadIds.length > 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={!targetAssigneeId}
+                    onClick={handleBulkAssign}
+                    className="rounded-lg bg-[#C69B3A] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    Atribuir {selectedLeadIds.length} selecionadas em massa
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* COM-2D: REGISTRO RÁPIDO DE ATIVIDADE */}
+            <form onSubmit={handleRegisterActivity} className="rounded-xl border border-stone-200 bg-white p-3 space-y-2.5">
+              <h4 className="text-xs font-bold text-[#5B1422]">Registrar visita / atividade comercial (COM-2D)</h4>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <select
+                  value={activityType}
+                  onChange={(e) => setActivityType(e.target.value as ComActivityType)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {(
+                    [
+                      'in_person_visit',
+                      'phone_call',
+                      'whatsapp',
+                      'online_meeting',
+                      'commercial_presentation',
+                      'proposal_sent',
+                      'commercial_return',
+                      'admin_note',
+                    ] as ComActivityType[]
+                  ).map((t) => (
+                    <option key={t} value={t}>
+                      {ACTIVITY_TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={activityOutcome}
+                  onChange={(e) => setActivityOutcome(e.target.value as ComActivityOutcome)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {(Object.keys(ACTIVITY_OUTCOME_LABELS) as ComActivityOutcome[]).map((o) => (
+                    <option key={o} value={o}>
+                      {ACTIVITY_OUTCOME_LABELS[o]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <textarea
+                rows={2}
+                value={activityNote}
+                onChange={(e) => setActivityNote(e.target.value)}
+                placeholder="Resumo da visita ou contato..."
+                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
+              />
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={activityNextAction}
+                  onChange={(e) => setActivityNextAction(e.target.value)}
+                  placeholder="Próxima ação comercial"
+                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="datetime-local"
+                  value={activityFollowUp}
+                  onChange={(e) => setActivityFollowUp(e.target.value)}
+                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-stone-700">
+                  <input
+                    type="checkbox"
+                    checked={activityQualified}
+                    onChange={(e) => setActivityQualified(e.target.checked)}
+                  />
+                  Contato qualificado
+                </label>
+                <button
+                  type="submit"
+                  disabled={submittingActivity}
+                  className="rounded-lg bg-[#5B1422] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {submittingActivity ? 'Registrando...' : 'Registrar atividade'}
+                </button>
+              </div>
+            </form>
+
             <div>
               <h4 className="text-xs font-bold text-[#5B1422]">Histórico de importação / visitas anteriores</h4>
               {selectedDetail.importHistory.length === 0 ? (
@@ -448,10 +719,30 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
               ) : (
                 <ul className="mt-2 space-y-2 text-xs">
                   {selectedDetail.importHistory.map((h) => (
-                    <li key={String(h.id)} className="rounded-xl border border-stone-200 p-2.5">
-                      <span className="font-semibold">Linha {String(h.row_number)}</span> • Decisão:{' '}
-                      <code>{String(h.decision)}</code> • Visita histórica:{' '}
-                      <code>{String(h.historical_visit_status)}</code>
+                    <li key={String(h.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1.5">
+                      <div>
+                        <span className="font-semibold">Linha {String(h.row_number)}</span> • Decisão:{' '}
+                        <code>{String(h.decision)}</code> • Visita histórica:{' '}
+                        <code>{String(h.historical_visit_status)}</code>
+                      </div>
+                      {String(h.historical_visit_status) === 'pending_validation' && (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleReviewHistoricalVisit(String(h.id), 'validate')}
+                            className="rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-semibold text-white"
+                          >
+                            Validar visita histórica
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewHistoricalVisit(String(h.id), 'reject')}
+                            className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700"
+                          >
+                            Rejeitar
+                          </button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -459,17 +750,45 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
             </div>
 
             <div>
-              <h4 className="text-xs font-bold text-[#5B1422]">Atividades comerciais registradas</h4>
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-[#5B1422]">Atividades comerciais registradas</h4>
+                <select
+                  value={activityFilterType}
+                  onChange={(e) => setActivityFilterType(e.target.value)}
+                  className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-[11px]"
+                >
+                  <option value="all">Todos os tipos</option>
+                  {Object.entries(ACTIVITY_TYPE_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {selectedDetail.activities.length === 0 ? (
                 <p className="mt-1 text-xs text-stone-500">Nenhuma atividade registrada ainda.</p>
               ) : (
                 <ul className="mt-2 space-y-2 text-xs">
-                  {selectedDetail.activities.map((a) => (
-                    <li key={String(a.id)} className="rounded-xl border border-stone-200 p-2.5">
-                      <p className="font-semibold">{String(a.activity_type || 'Atividade')}</p>
-                      {Boolean(a.notes) && <p className="text-stone-600">{String(a.notes)}</p>}
-                    </li>
-                  ))}
+                  {selectedDetail.activities
+                    .filter((a) => activityFilterType === 'all' || String(a.activity_type) === activityFilterType)
+                    .map((a) => (
+                      <li key={String(a.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-semibold text-[#5B1422]">
+                            {ACTIVITY_TYPE_LABELS[String(a.activity_type)] || String(a.activity_type || 'Atividade')}
+                          </span>
+                          <span className="text-[11px] text-stone-500">
+                            {a.source_origin ? `Origem: ${String(a.source_origin)}` : ''}
+                          </span>
+                        </div>
+                        {Boolean(a.note || a.notes) && (
+                          <p className="text-stone-700">{String(a.note || a.notes)}</p>
+                        )}
+                        {Boolean(a.next_action) && (
+                          <p className="text-[11px] text-stone-500">Próxima ação: {String(a.next_action)}</p>
+                        )}
+                      </li>
+                    ))}
                 </ul>
               )}
             </div>
