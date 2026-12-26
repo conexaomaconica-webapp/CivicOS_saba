@@ -211,6 +211,106 @@ export async function requestProtectionExtensionAction(input: {
   }
 }
 
+export async function listPendingProtectionExtensionsAction(): Promise<{
+  success: boolean;
+  items?: Array<{
+    id: string;
+    lead_id: string;
+    requested_by: string;
+    requested_days: number;
+    justification: string;
+    status: string;
+    created_at: string;
+  }>;
+  error?: string;
+}> {
+  try {
+    const actor = await resolveProtectionActor();
+    if (!actor.isCentralAdmin) {
+      return { success: true, items: [] };
+    }
+    const { data, error } = await actor.adminDb
+      .from('commercial_protection_extensions')
+      .select('id, lead_id, requested_by, requested_days, justification, status, created_at')
+      .eq('tenant_id', actor.tenantId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true })
+      .limit(50);
+    if (error) return { success: false, error: error.message };
+    return {
+      success: true,
+      items: (data || []) as Array<{
+        id: string;
+        lead_id: string;
+        requested_by: string;
+        requested_days: number;
+        justification: string;
+        status: string;
+        created_at: string;
+      }>,
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro ao listar prorrogações.' };
+  }
+}
+
+export async function reviewProtectionExtensionAction(input: {
+  extensionId: string;
+  decision: 'approved' | 'rejected';
+  decisionNote?: string | null;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const actor = await resolveProtectionActor();
+    if (!actor.isCentralAdmin) {
+      return { success: false, error: 'FORBIDDEN: Apenas administradores comerciais podem aprovar/rejeitar prorrogações.' };
+    }
+
+    const { data: ext, error: extErr } = await actor.adminDb
+      .from('commercial_protection_extensions')
+      .select('id, lead_id, requested_by, requested_days, status')
+      .eq('id', input.extensionId)
+      .eq('tenant_id', actor.tenantId)
+      .maybeSingle();
+
+    if (extErr || !ext) return { success: false, error: 'Solicitação de prorrogação não encontrada.' };
+    const row = ext as { id: string; lead_id: string; requested_by: string; requested_days: number; status: string };
+    if (row.status !== 'pending') return { success: false, error: 'Solicitação já foi revisada.' };
+    if (row.requested_by === actor.userId) {
+      return { success: false, error: 'SELF_APPROVAL_FORBIDDEN: Não é permitido aprovar/rejeitar a própria solicitação.' };
+    }
+
+    const { error: updErr } = await actor.adminDb
+      .from('commercial_protection_extensions')
+      .update({
+        status: input.decision,
+        reviewed_by: actor.userId,
+        reviewed_at: new Date().toISOString(),
+        decision_note: input.decisionNote?.trim() || null,
+      })
+      .eq('id', row.id)
+      .eq('tenant_id', actor.tenantId);
+
+    if (updErr) return { success: false, error: updErr.message };
+
+    if (input.decision === 'approved') {
+      const { error: rpcErr } = await actor.adminDb.rpc('execute_commercial_lead_protection', {
+        p_tenant_id: actor.tenantId,
+        p_lead_id: row.lead_id,
+        p_actor_user_id: actor.userId,
+        p_event_type: 'extension_approved',
+        p_duration_days: row.requested_days,
+        p_reason: input.decisionNote?.trim() || 'Prorrogação excepcional aprovada',
+        p_idempotency_key: `ext_approved:${row.id}`,
+      });
+      if (rpcErr) return { success: false, error: rpcErr.message };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro ao revisar prorrogação.' };
+  }
+}
+
 export async function releaseLeadProtectionManuallyAction(input: {
   leadId: string;
   reason: string;
