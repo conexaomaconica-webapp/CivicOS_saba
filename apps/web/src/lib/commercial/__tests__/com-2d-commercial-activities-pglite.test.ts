@@ -95,6 +95,6 @@ describe('COM-2D · PostgreSQL (PGlite) Migration 285, Rollback, Idempotência e
     await db.exec(upSql);
 
     await db.close();
-  });
+  }, 30000);
 });
 

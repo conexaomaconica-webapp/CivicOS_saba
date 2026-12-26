@@ -40,6 +40,16 @@ import {
   registerCommercialActivityAction,
   reviewHistoricalImportVisitAction,
 } from '@/lib/commercial/activities-service';
+import {
+  computeEffectiveProtectionStatus,
+  PROTECTION_STATE_LABELS,
+  type CommercialProtectionState,
+} from '@/lib/commercial/protection-domain';
+import {
+  releaseLeadProtectionManuallyAction,
+  requestProtectionExtensionAction,
+  reserveCommercialLeadAction,
+} from '@/lib/commercial/protection-service';
 
 interface Props {
   initialData: PortfolioQueryResponse | null;
@@ -222,6 +232,51 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
       decision === 'validate' ? 'Visita histórica validada e registrada.' : 'Visita histórica rejeitada.'
     );
     await openDetail(String(selectedDetail.lead.id));
+  }
+
+  async function handleReserveVisit(leadId: string) {
+    setActionFeedback(null);
+    const res = await reserveCommercialLeadAction({
+      leadId,
+      idempotencyKey: `ui_reserve_${leadId}_${Date.now()}`,
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Não foi possível reservar para visita.');
+      return;
+    }
+    setActionFeedback('Oportunidade reservada para visita (7 dias).');
+    await openDetail(leadId);
+    runQuery(page);
+  }
+
+  async function handleRequestExtension(leadId: string) {
+    setActionFeedback(null);
+    const res = await requestProtectionExtensionAction({
+      leadId,
+      requestedDays: 15,
+      justification: assignmentReason || 'Negociação em andamento com necessidade de prazo adicional.',
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Não foi possível solicitar prorrogação.');
+      return;
+    }
+    setActionFeedback('Solicitação de prorrogação enviada para análise administrativa.');
+    await openDetail(leadId);
+  }
+
+  async function handleManualRelease(leadId: string) {
+    setActionFeedback(null);
+    const res = await releaseLeadProtectionManuallyAction({
+      leadId,
+      reason: assignmentReason || 'Liberação manual pela gestão comercial',
+    });
+    if (!res.success) {
+      setActionFeedback(res.error || 'Não foi possível liberar manualmente.');
+      return;
+    }
+    setActionFeedback('Oportunidade liberada para prospecção.');
+    await openDetail(leadId);
+    runQuery(page);
   }
 
   async function handleExportCsv() {
@@ -579,6 +634,52 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                 {actionFeedback}
               </div>
             )}
+
+            {/* COM-2E: RESERVA, PROTEÇÃO E LIBERAÇÃO */}
+            {(() => {
+              const eff = computeEffectiveProtectionStatus({
+                state: (String(selectedDetail.lead.protection_state || 'available') as CommercialProtectionState),
+                expiresAt: selectedDetail.lead.protection_expires_at
+                  ? String(selectedDetail.lead.protection_expires_at)
+                  : null,
+              });
+              return (
+                <div className="rounded-xl border border-[#C69B3A]/40 bg-[#FAF3E0]/50 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-[#5B1422]">
+                      Disponibilidade e proteção comercial (COM-2E)
+                    </h4>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#5B1422] border border-[#C69B3A]/40">
+                      {PROTECTION_STATE_LABELS[eff.displayState]}
+                      {eff.remainingDays !== null ? ` • ${eff.remainingDays}d restantes` : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleReserveVisit(String(selectedDetail.lead.id))}
+                      className="rounded-lg bg-[#5B1422] px-2.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Reservar visita (7d)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRequestExtension(String(selectedDetail.lead.id))}
+                      className="rounded-lg border border-[#C69B3A] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5B1422]"
+                    >
+                      Solicitar prorrogação
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleManualRelease(String(selectedDetail.lead.id))}
+                      className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
+                    >
+                      Liberar manualmente
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* COM-2C: AÇÕES DE ATRIBUIÇÃO */}
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2">
