@@ -61,6 +61,7 @@ async function resolveActivePolicy(adminDb: ReturnType<typeof createServiceRoleC
     protection_days: number;
     renewal_days: number;
     historical_window_days: number;
+    max_backdate_days?: number | null;
     policy_approved_at: string | null;
   } | null;
 }
@@ -134,6 +135,8 @@ export async function applyQualifiedProtectionOrRenewalAction(input: {
       occurred_at: string;
     };
 
+    const policy = await resolveActivePolicy(actor.adminDb, actor.tenantId);
+
     const evaluation = evaluateActivityForProtection({
       activityType: a.activity_type,
       outcome: a.outcome,
@@ -141,12 +144,12 @@ export async function applyQualifiedProtectionOrRenewalAction(input: {
       isEffectiveProspecting: a.is_effective_prospecting,
       note: a.note,
       occurredAt: a.occurred_at,
+      maxBackdateDays: policy?.max_backdate_days ?? 14,
     });
     if (!evaluation.eligible) {
       return { success: false, error: evaluation.reason };
     }
 
-    const policy = await resolveActivePolicy(actor.adminDb, actor.tenantId);
     const durationDays =
       input.mode === 'renew_evolution' ? (policy?.renewal_days ?? 30) : (policy?.protection_days ?? 30);
 
