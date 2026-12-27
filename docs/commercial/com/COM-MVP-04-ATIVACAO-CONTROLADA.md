@@ -42,13 +42,14 @@ SELECT tenant_id, user_id, permission, revoked_at FROM public.commercial_access_
 ```
 
 ### Passo B — Configurar Território Sede (Feira de Santana) e Acesso Inicial de Eduardo
-*(Substitua `<TENANT_ID>` e `<EDUARDO_USER_ID>` pelos UUIDs obtidos no Passo A; **NÃO** conceder `master` global desnecessariamente a usuários comerciais.)*
+*(Substitua `<TENANT_ID>` e `<EDUARDO_USER_ID>` pelos UUIDs obtidos no Passo A. Preserva integralmente `commercial_settings` e `commercial_access_grants` existentes, sem alterar role global nem ativar D06.)*
 ```sql
 BEGIN;
 
--- 1. Criar território sede de Feira de Santana (idempotente por code)
+-- 1. Criar território sede de Feira de Santana (carteira compartilhada dos 3 sócios)
 INSERT INTO public.commercial_territories (
-  tenant_id, code, name, level_type, country_code, state_code, city_name, status, is_shared_pool
+  tenant_id, code, name, level, country_code, admin_division_code,
+  currency_code, timezone, locale, is_hq_shared, exclusivity_mode, status, created_by
 ) VALUES (
   '<TENANT_ID>'::uuid,
   'BR-BA-FSA',
@@ -56,39 +57,47 @@ INSERT INTO public.commercial_territories (
   'commercial_region',
   'BR',
   'BA',
-  'Feira de Santana',
+  'BRL',
+  'America/Bahia',
+  'pt-BR',
+  true,
+  'shared',
   'active',
-  true
+  '<EDUARDO_USER_ID>'::uuid
 )
 ON CONFLICT (tenant_id, code) DO NOTHING;
 
--- 2. Conceder permissão comercial administrativa a Eduardo (sem alterar role global)
-INSERT INTO public.commercial_access_grants (tenant_id, user_id, permission)
-VALUES ('<TENANT_ID>'::uuid, '<EDUARDO_USER_ID>'::uuid, 'commercial_admin')
-ON CONFLICT DO NOTHING;
-
--- 3. Vincular Eduardo ao território sede com permissão D05 (registrar em nome de outro sócio)
+-- 2. Vincular inicialmente APENAS Eduardo como sócio da região sede (hq_partner) com D05
 INSERT INTO public.commercial_territory_memberships (
-  tenant_id, territory_id, user_id, role, status, can_log_for_other_partner
+  tenant_id, territory_id, user_id, role, status, can_log_for_other_partner, granted_by
 )
 SELECT
   '<TENANT_ID>'::uuid,
   t.id,
   '<EDUARDO_USER_ID>'::uuid,
-  'regional_manager',
+  'hq_partner',
   'active',
-  true
+  true,
+  '<EDUARDO_USER_ID>'::uuid
 FROM public.commercial_territories t
-WHERE t.tenant_id = '<TENANT_ID>'::uuid AND t.code = 'BR-BA-FSA'
-ON CONFLICT DO NOTHING;
+WHERE t.tenant_id = '<TENANT_ID>'::uuid
+  AND t.code = 'BR-BA-FSA'
+  AND NOT EXISTS (
+    SELECT 1 FROM public.commercial_territory_memberships m
+    WHERE m.tenant_id = '<TENANT_ID>'::uuid
+      AND m.territory_id = t.id
+      AND m.user_id = '<EDUARDO_USER_ID>'::uuid
+      AND m.role = 'hq_partner'
+      AND m.status = 'active'
+  );
 
--- 4. Garantir política de proteção ativa (7d reserva / 30d proteção / D06 policy_approved_at = NULL)
+-- 3. Criar política inicial de proteção comercial (7d reserva / 30d proteção / 14d retrodatação / D06 OFF)
 INSERT INTO public.commercial_protection_policies (
   tenant_id, version, is_active, reservation_days, protection_days, renewal_days,
-  historical_window_days, max_backdate_days, timezone, policy_approved_at
+  historical_window_days, max_backdate_days, alert_before_days, timezone, policy_approved_at, created_by
 )
 SELECT
-  '<TENANT_ID>'::uuid, 1, true, 7, 30, 30, 30, 14, 'America/Bahia', NULL
+  '<TENANT_ID>'::uuid, 1, true, 7, 30, 30, 30, 14, ARRAY[5, 1], 'America/Bahia', NULL, '<EDUARDO_USER_ID>'::uuid
 WHERE NOT EXISTS (
   SELECT 1 FROM public.commercial_protection_policies
   WHERE tenant_id = '<TENANT_ID>'::uuid AND is_active = true
@@ -97,7 +106,7 @@ WHERE NOT EXISTS (
 COMMIT;
 ```
 
-*(Para habilitar Henrique e Douglas posteriormente, basta repetir os blocos 2 e 3 com `<HENRIQUE_USER_ID>` e `<DOUGLAS_USER_ID>`.)*
+*(Para habilitar Henrique e Douglas posteriormente, basta repetir o bloco 2 substituindo `<EDUARDO_USER_ID>` pelo UUID do sócio, mantendo `granted_by = '<EDUARDO_USER_ID>'::uuid`.)*
 
 ---
 
@@ -119,3 +128,4 @@ COMMIT;
 ## 5. Parecer Final para Ativação Inicial de Eduardo
 - **Ativação controlada inicial somente para Eduardo (após executar Passo B + habilitar as 3 flags na Vercel + redeploy):** **GO**.
 - **Ativação de Henrique/Douglas, D06, cron periódico e novas políticas financeiras:** permanecem **NO-GO** até sua autorização específica após a homologação operacional inicial.
+
