@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { getStaffContext, staffCan } from '@/lib/commercial/commercial-auth';
+import { isComCrmPortfolioEnvEnabled } from '@/lib/commercial/feature-flag';
 import { createServerSideClient, resolveTenantIdServer } from '@/lib/supabase/server';
 import { getProfileAuthorization } from '@/lib/member/profile-access-service';
 import { isPlatformAdminRole } from '@/lib/auth/admin-roles';
@@ -75,8 +76,13 @@ export default async function CommercialLayout({ children }: { children: React.R
     );
   }
 
+  const crmEnabled = isComCrmPortfolioEnvEnabled();
   const links = [
     { href: '/comercial', label: 'Resumo', show: true },
+    { href: '/comercial/painel', label: 'Painel CRM', show: crmEnabled && staffCan(ctx, 'leads.manage') },
+    { href: '/comercial/carteira', label: 'Carteira', show: crmEnabled && staffCan(ctx, 'leads.manage') },
+    { href: '/comercial/agenda', label: 'Agenda', show: crmEnabled && staffCan(ctx, 'leads.manage') },
+    { href: '/comercial/importacao', label: 'Importação', show: crmEnabled && staffCan(ctx, 'leads.manage') },
     { href: '/comercial/representantes', label: 'Representantes', show: staffCan(ctx, 'representatives.read') },
     { href: '/comercial/leads', label: 'Indicações (leads)', show: staffCan(ctx, 'leads.manage') },
     { href: '/comercial/atribuicoes', label: 'Atribuições', show: staffCan(ctx, 'attributions.manage') },
