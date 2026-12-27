@@ -2,6 +2,9 @@ name: COM — PostgreSQL Real Concurrency (TCP)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'feature/com-mvp-03-homologation'
   pull_request:
     paths:
       - 'supabase/migrations/28*.sql'
