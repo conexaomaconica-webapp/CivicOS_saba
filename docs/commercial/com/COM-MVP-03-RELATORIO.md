@@ -36,7 +36,26 @@
 6. **Rollback Seguro (Sem Perda de Dados):**
    - Desligar as feature flags (`false`) remove o acesso imediatamente preservando 100% das tabelas e históricos. Nunca rodar `*.rollback.sql` destrutivos em produção após início da operação.
 
-## 5. Parecer Final
-- **Checkpoint Local (`COM-MVP-03`) e Abertura de PR para rodar GitHub Actions (`com-pg-concurrency.yml`):** **GO** (aguardando sua autorização expressa de `git push`).
-- **Merge na `main` / Migrations Remotas / Ativação em Produção:** **NO-GO** até que o workflow `com-pg-concurrency.yml` passe verde no PR e você autorize expressamente a publicação.
+## 5. Evidências Reais do GitHub Actions e Vercel Preview (PR #8)
+- **PR de Homologação (Draft):** `https://github.com/conexaomaconica-webapp/CivicOS_saba/pull/8`
+- **SHA Validado no Workflow:** `df2b378` (`feature/com-mvp-03-homologation`)
+- **Workflow PostgreSQL 16 TCP Real:** `https://github.com/conexaomaconica-webapp/CivicOS_saba/actions/runs/52040245925` — **SUCCESS (10/10 cenários PASS)**
+- **Vercel Preview Build:** `https://vercel.com/saas-platform1/saas-platform/jxNvuCNubHo8SheXZ6NAbee6bzCa` — **PASS** (`Deployment has completed`, feature flags **OFF**)
+
+| # | Cenário TCP (2 Sessões Independentes PG 16) | Resultado |
+| :--- | :--- | :---: |
+| 1 | `1_concurrent_claim` (2 usuários assumindo mesma empresa) | **PASS** |
+| 2 | `2_concurrent_reserve` (reservas simultâneas 7d) | **PASS** |
+| 3 | `3_transfer_during_protection` (transferência durante proteção) | **PASS** |
+| 4 | `4_concurrent_renew_vs_expire` (expiração concorrente c/ renovação) | **PASS** |
+| 5 | `5_idempotency_replay` (idempotência de atribuição) | **PASS** |
+| 6 | `6_self_approval_blocked` (bloqueio de autoaprovação) | **PASS** |
+| 7 | `7_third_party_extension_approval` (aprovação por terceiro) | **PASS** |
+| 8 | `8_contract_state_preserved` (proteção de contratos ativos) | **PASS** |
+| 9 | `9_cross_tenant_isolation` (isolamento multi-tenant) | **PASS** |
+| 10 | `10_concurrent_expiration_jobs` (jobs simultâneos `SKIP LOCKED`) | **PASS** |
+
+## 6. Parecer Final
+- **Integração com a `main` (Dark Launch com feature flags OFF):** **GO** (aguardando sua autorização expressa para merge).
+- **Aplicação de Migrations Remotas (`282 → 288`) e Ativação em Produção:** **NO-GO** até sua autorização expressa após backup no Supabase oficial.
 
