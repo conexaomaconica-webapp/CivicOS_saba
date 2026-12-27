@@ -43,9 +43,11 @@ async function main() {
     CREATE TABLE IF NOT EXISTS public.commercial_leads (
       id UUID PRIMARY KEY,
       tenant_id UUID NOT NULL,
+      territory_id UUID,
       representative_id UUID,
       status TEXT NOT NULL DEFAULT 'new',
       converted_business_id UUID,
+      updated_at TIMESTAMPTZ DEFAULT now(),
       UNIQUE (tenant_id, id)
     );
     CREATE TABLE IF NOT EXISTS public.commercial_lead_activities (id UUID PRIMARY KEY);
