@@ -35,6 +35,7 @@ async function main() {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
     END $$;
+    CREATE TABLE IF NOT EXISTS public.tenants (id UUID PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS public.commercial_territories (id UUID PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS public.commercial_representatives (id UUID PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS public.commercial_leads (
@@ -70,6 +71,7 @@ async function main() {
   const act1 = '55555555-5555-5555-5555-555555555501';
   const act2 = '55555555-5555-5555-5555-555555555502';
 
+  await c1.query(`INSERT INTO public.tenants (id) VALUES ($1), ($2)`, [t1, t2]);
   await c1.query(`INSERT INTO auth.users (id) VALUES ($1), ($2)`, [u1, u2]);
   await c1.query(`INSERT INTO public.commercial_representatives (id) VALUES ($1), ($2)`, [r1, r2]);
   await c1.query(`INSERT INTO public.commercial_lead_activities (id) VALUES ($1), ($2)`, [act1, act2]);
