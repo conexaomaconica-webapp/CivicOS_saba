@@ -1,10 +1,8 @@
 'use server';
 
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
+import { crmRecord, crmRequiredText, crmText } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+
 import {
   canRegisterActivityOnBehalf,
   isEffectiveProspectingActivity,
@@ -14,60 +12,7 @@ import {
 } from './activities-domain';
 
 async function resolveActivityActor() {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Registro de atividades comerciais (COM-2D) desativado por feature flag.');
-  }
-
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let isCentralAdmin = isMaster;
-  if (!isCentralAdmin) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage'])
-      .maybeSingle();
-    isCentralAdmin = Boolean(grant);
-  }
-
-  const { data: memberships } = await adminDb
-    .from('commercial_territory_memberships')
-    .select('territory_id, can_log_for_other_partner')
-    .eq('tenant_id', tenantId)
-    .eq('user_id', authData.user.id)
-    .eq('status', 'active');
-
-  const activeMemberships = (memberships || []) as Array<{
-    territory_id: string;
-    can_log_for_other_partner: boolean;
-  }>;
-
-  const hasCanLogForOtherPartner = activeMemberships.some((m) => Boolean(m.can_log_for_other_partner));
-  const authorizedTerritoryIds = activeMemberships.map((m) => m.territory_id);
-
-  return {
-    userId: authData.user.id,
-    tenantId,
-    isCentralAdmin,
-    hasCanLogForOtherPartner,
-    authorizedTerritoryIds,
-    adminDb,
-  };
+  return requireCrmPilotActor();
 }
 
 export interface RegisterActivityInput {
@@ -139,6 +84,17 @@ export async function registerCommercialActivityAction(
       return { success: false, error: d05.reason };
     }
 
+    if (effectiveResponsibleUserId !== actor.userId) {
+      if (!actor.hasCanLogForOtherPartner) return { success: false, error: 'Registro por outro sócio não autorizado.' };
+      const { data: member, error: memberError } = await actor.adminDb.from('commercial_territory_memberships')
+        .select('ends_at').eq('tenant_id', actor.tenantId)
+        .eq('user_id', effectiveResponsibleUserId).eq('role', 'hq_partner').eq('status', 'active')
+        .is('revoked_at', null).in('territory_id', actor.authorizedTerritoryIds)
+        .lte('starts_at', new Date().toISOString());
+      if (memberError || !(member || []).some(m => !m.ends_at || String(m.ends_at) > new Date().toISOString())) {
+        return { success: false, error: 'Sócio responsável sem vínculo vigente.' };
+      }
+    }
     // 3. Idempotência por chave (previne duplicação em duplo clique / retry)
     const cleanIdempotencyKey = input.idempotencyKey?.trim() || null;
     if (cleanIdempotencyKey) {
@@ -151,7 +107,7 @@ export async function registerCommercialActivityAction(
       if (existing) {
         return {
           success: true,
-          activityId: (existing as { id: string }).id,
+          activityId: crmRequiredText(crmRecord(existing).id, 'activity_id'),
           idempotentReplay: true,
         };
       }
@@ -190,7 +146,7 @@ export async function registerCommercialActivityAction(
       return { success: false, error: insertErr?.message || 'Erro ao registrar atividade comercial.' };
     }
 
-    return { success: true, activityId: (inserted as { id: string }).id, idempotentReplay: false };
+    return { success: true, activityId: crmRequiredText(crmRecord(inserted).id, 'activity_id'), idempotentReplay: false };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro interno ao registrar atividade.' };
   }
@@ -260,7 +216,7 @@ export async function correctCommercialActivityAction(input: {
       return { success: false, error: insErr?.message || 'Erro ao registrar correção auditada.' };
     }
 
-    return { success: true, activityId: (inserted as { id: string }).id };
+    return { success: true, activityId: crmRequiredText(crmRecord(inserted).id, 'activity_id') };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro interno ao corrigir atividade.' };
   }
@@ -312,6 +268,26 @@ export async function reviewHistoricalImportVisitAction(input: {
       }
 
       const payload = r.normalized_payload || {};
+      const rawVisitDate = typeof payload.visitDate === 'string' ? payload.visitDate.trim() : '';
+      // Historical evidence must not be assigned today's date.
+      const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawVisitDate);
+      const isoDate = brDate ? `${brDate[3]}-${brDate[2]}-${brDate[1]}` : rawVisitDate;
+      const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? new Date(isoDate + 'T12:00:00.000Z') : null;
+      if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== isoDate || parsedDate.getTime() > Date.now()) {
+        return { success: false, error: 'Informe uma data histórica válida na planilha; não será criada uma data presumida.' };
+      }
+      if (!input.responsibleUserId && payload.visitorName) {
+        return { success: false, error: 'Identifique explicitamente o responsável histórico antes de validar.' };
+      }
+      if (input.responsibleUserId && input.responsibleUserId !== actor.userId) {
+        const { data: member, error: memberError } = await actor.adminDb.from('commercial_territory_memberships')
+          .select('ends_at').eq('tenant_id', actor.tenantId).eq('user_id', input.responsibleUserId)
+          .eq('role', 'hq_partner').eq('status', 'active').is('revoked_at', null)
+          .in('territory_id', actor.authorizedTerritoryIds).lte('starts_at', new Date().toISOString());
+        if (!actor.hasCanLogForOtherPartner || memberError || !(member || []).some(m => !m.ends_at || String(m.ends_at) > new Date().toISOString())) {
+          return { success: false, error: 'Responsável histórico sem vínculo autorizado.' };
+        }
+      }
       const idempotencyKey = `hist_visit:${r.id}`;
 
       // Criar atividade auditável preservando origem histórica (sem proteção retroativa - COM-2E)
@@ -321,10 +297,7 @@ export async function reviewHistoricalImportVisitAction(input: {
           tenant_id: actor.tenantId,
           lead_id: leadId,
           activity_type: 'in_person_visit',
-          occurred_at:
-            typeof payload.visit_date === 'string' && !Number.isNaN(new Date(payload.visit_date).getTime())
-              ? new Date(payload.visit_date).toISOString()
-              : new Date().toISOString(),
+          occurred_at: parsedDate.toISOString(),
           actor_user_id: actor.userId,
           responsible_user_id: input.responsibleUserId || actor.userId,
           outcome: 'info_only',
@@ -332,7 +305,7 @@ export async function reviewHistoricalImportVisitAction(input: {
           is_effective_prospecting: true,
           note:
             input.reviewNote?.trim() ||
-            `Visita histórica validada da planilha (responsável informado: ${String(payload.visit_responsible || 'não informado')}).`,
+            `Visita histórica validada da planilha (responsável informado: ${crmText(payload.visitorName, 'não informado')}).`,
           source_origin: 'import_validated',
           import_row_id: r.id,
           idempotency_key: idempotencyKey,
@@ -343,7 +316,7 @@ export async function reviewHistoricalImportVisitAction(input: {
       if (actErr || !act) {
         return { success: false, error: actErr?.message || 'Erro ao materializar atividade histórica validada.' };
       }
-      createdActivityId = (act as { id: string }).id;
+      createdActivityId = crmRequiredText(crmRecord(act).id, 'activity_id');
     }
 
     const { error: updErr } = await actor.adminDb

@@ -1,11 +1,9 @@
 'use server';
 
+import { crmRpcRow, crmInteger, crmBoolean } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+
 import crypto from 'node:crypto';
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
 
 export type AssignmentOperationType =
   | 'assign'
@@ -23,38 +21,7 @@ export interface BulkAssignmentItemResult {
 }
 
 async function resolveAssignmentActor() {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Atribuições comerciais (COM-2C) desativadas por feature flag.');
-  }
-
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let isCentralAdmin = isMaster;
-  if (!isCentralAdmin) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage'])
-      .maybeSingle();
-    isCentralAdmin = Boolean(grant);
-  }
-
-  return { userId: authData.user.id, tenantId, isCentralAdmin, adminDb };
+  return requireCrmPilotActor();
 }
 
 export async function listActiveCommercialAssigneesAction(): Promise<{
@@ -72,7 +39,7 @@ export async function listActiveCommercialAssigneesAction(): Promise<{
       .order('legal_name', { ascending: true })
       .limit(200);
     if (error) return { success: false, error: error.message };
-    return { success: true, data: (data || []) as Array<{ id: string; legal_name: string; status: string }> };
+    return { success: true, data: (data || []) };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao listar responsáveis ativos.' };
   }
@@ -103,7 +70,7 @@ export async function executeLeadAssignmentAction(input: {
       }
     }
 
-    const { data, error } = await actor.adminDb.rpc('execute_commercial_lead_assignment', {
+    const rpcResponse = await actor.adminDb.rpc('execute_commercial_lead_assignment', {
       p_tenant_id: actor.tenantId,
       p_lead_id: input.leadId,
       p_actor_user_id: actor.userId,
@@ -115,13 +82,15 @@ export async function executeLeadAssignmentAction(input: {
       p_batch_correlation_id: null,
       p_idempotency_key: input.idempotencyKey ?? null,
     });
+    const data: unknown = rpcResponse.data;
+    const error = rpcResponse.error;
 
     if (error) return { success: false, error: error.message };
-    const first = Array.isArray(data) ? data[0] : data;
+    const first = crmRpcRow(data);
     return {
       success: true,
-      newVersion: first?.new_version != null ? Number(first.new_version) : undefined,
-      idempotentReplay: Boolean(first?.idempotent_replay),
+      newVersion: crmInteger(first.new_version, 'new_version'),
+      idempotentReplay: crmBoolean(first.idempotent_replay, 'idempotent_replay'),
     };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao executar atribuição.' };
@@ -149,11 +118,17 @@ export async function executeBulkLeadAssignmentAction(input: {
       return { success: false, error: 'Selecione ao menos uma oportunidade.' };
     }
 
+    if (input.targetRepresentativeId) {
+      const { data: rep, error: repError } = await actor.adminDb.from('commercial_representatives')
+        .select('id').eq('id', input.targetRepresentativeId).eq('tenant_id', actor.tenantId)
+        .eq('status', 'active').maybeSingle();
+      if (repError || !rep) return { success: false, error: 'Responsável destino inválido neste tenant.' };
+    }
     const batchCorrelationId = crypto.randomUUID();
     const results: BulkAssignmentItemResult[] = [];
 
     for (const leadId of uniqueIds) {
-      const { data, error } = await actor.adminDb.rpc('execute_commercial_lead_assignment', {
+      const rpcResponse = await actor.adminDb.rpc('execute_commercial_lead_assignment', {
         p_tenant_id: actor.tenantId,
         p_lead_id: leadId,
         p_actor_user_id: actor.userId,
@@ -165,17 +140,23 @@ export async function executeBulkLeadAssignmentAction(input: {
         p_batch_correlation_id: batchCorrelationId,
         p_idempotency_key: `${batchCorrelationId}:${leadId}`,
       });
+      const data: unknown = rpcResponse.data;
+      const error = rpcResponse.error;
 
       if (error) {
         results.push({ leadId, success: false, error: error.message });
       } else {
-        const first = Array.isArray(data) ? data[0] : data;
-        results.push({
-          leadId,
-          success: true,
-          newVersion: first?.new_version != null ? Number(first.new_version) : undefined,
-          idempotentReplay: Boolean(first?.idempotent_replay),
-        });
+        try {
+          const first = crmRpcRow(data);
+          results.push({
+            leadId,
+            success: true,
+            newVersion: crmInteger(first.new_version, 'new_version'),
+            idempotentReplay: crmBoolean(first.idempotent_replay, 'idempotent_replay'),
+          });
+        } catch (err) {
+          results.push({ leadId, success: false, error: err instanceof Error ? err.message : 'Confira o estado da atribuição antes de repetir.' });
+        }
       }
     }
 

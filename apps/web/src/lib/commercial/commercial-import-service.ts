@@ -1,12 +1,13 @@
 'use server';
 
+import { crmRows, crmRecord, crmText, crmNullableText, crmRequiredText, crmInteger } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+import { buildImportedLeadPayload } from './commercial-import-persistence';
+import { dedupeKeyKey } from './commercial-secrets';
+
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
+import type { createServiceRoleClient } from '@/lib/supabase/service-role';
 import {
   classifyImportRowDuplication,
   cleanPreservingLeadingZeros,
@@ -48,53 +49,19 @@ export interface CommercialImportPreviewResult {
 }
 
 async function resolveImportActorContext(territoryId?: string | null) {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Importação comercial (COM-2A) desativada por feature flag.');
+  const actor = await requireCrmPilotActor();
+  const resolvedTerritoryId = territoryId || (actor.authorizedTerritoryIds.length === 1 ? actor.authorizedTerritoryIds[0] : null);
+  if (!resolvedTerritoryId || !actor.authorizedTerritoryIds.includes(resolvedTerritoryId)) {
+    throw new Error('FORBIDDEN: Selecione uma região sede autorizada para importar.');
   }
+  return { ...actor, territoryId: resolvedTerritoryId };
+}
 
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let authorized = isMaster;
-  if (!authorized) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage'])
-      .maybeSingle();
-    authorized = Boolean(grant);
-  }
-  if (!authorized && territoryId) {
-    const { data: member } = await adminDb
-      .from('commercial_territory_memberships')
-      .select('id')
-      .eq('tenant_id', tenantId)
-      .eq('territory_id', territoryId)
-      .eq('user_id', authData.user.id)
-      .eq('status', 'active')
-      .maybeSingle();
-    authorized = Boolean(member);
-  }
-
-  if (!authorized) {
-    throw new Error('FORBIDDEN: Usuário sem permissão para importação comercial neste escopo.');
-  }
-
-  return { userId: authData.user.id, tenantId, adminDb };
+function readFormText(formData: FormData, key: string, fallback = ''): string {
+  const value = formData.get(key);
+  if (value === null || value === '') return fallback;
+  if (typeof value !== 'string') throw new Error(`Campo inválido: ${key}.`);
+  return value;
 }
 
 function parseWorkbookSafe(buffer: Buffer, fileName: string, requestedSheet?: string | null) {
@@ -149,7 +116,8 @@ function buildNormalizedRow(
   };
 
   const companyName = get('company_name') || get('trade_name') || get('legal_name') || '';
-  const countryCode = (get('country_code') || defaults.countryCode || 'BR').toUpperCase().slice(0, 2);
+  const rawCountry = (get('country_code') || defaults.countryCode || 'BR').trim().toUpperCase();
+  const countryCode = ['BR', 'BRA', 'BRASIL', 'BRAZIL'].includes(rawCountry) ? 'BR' : rawCountry;
   const tax = normalizeTaxId(get('tax_id'), get('tax_id_type'), countryCode);
   const visitorName = get('visitor_name');
   const visitDate = get('visit_date');
@@ -186,6 +154,8 @@ function buildNormalizedRow(
     hasHistoricalVisit: Boolean(visitorName || visitDate || contactOutcome),
   };
 
+  if (countryCode !== 'BR') return { normalized, error: 'Importação internacional ainda não habilitada.' };
+  if (normalized.taxIdRaw && ![11, 14].includes(normalized.taxIdNormalized?.length || 0)) return { normalized, error: 'CPF/CNPJ com quantidade de dígitos inválida; revise a planilha.' };
   if (!companyName || companyName.length < 2) {
     return { normalized, error: 'Nome da empresa ausente ou inválido.' };
   }
@@ -196,45 +166,56 @@ async function loadExistingFingerprints(
   adminDb: NonNullable<ReturnType<typeof createServiceRoleClient>>,
   tenantId: string,
 ): Promise<ExistingEntityFingerprint[]> {
-  const [leadsRes, bizRes] = await Promise.all([
-    adminDb
-      .from('commercial_leads')
-      .select('id, company_name, country_code, tax_id_type, tax_id_normalized, city, contact_phone')
-      .eq('tenant_id', tenantId)
-      .limit(5000),
-    adminDb
-      .from('businesses')
-      .select('id, name, cnpj, city, phone, whatsapp')
-      .eq('tenant_id', tenantId)
-      .limit(5000),
-  ]);
+  const leadRows: Array<Record<string, unknown>> = [];
+  const businessRows: Array<Record<string, unknown>> = [];
+  // PostgREST frequently caps each response at 1000 rows. Page both tables.
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await adminDb.from('commercial_leads')
+      .select('id, company_name, country_code, tax_id_type, tax_id_normalized, city, contact_phone, contact_whatsapp')
+      .eq('tenant_id', tenantId).order('id').range(from, from + 499);
+    if (error) throw new Error(error.message);
+    const page = crmRows(data);
+    leadRows.push(...page);
+    if (page.length < 500) break;
+  }
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await adminDb.from('businesses')
+      .select('id, name, cnpj, cnpj_cpf, phone, whatsapp, business_locations!fk_bus_loc_business(city)')
+      .eq('tenant_id', tenantId).order('id').range(from, from + 499);
+    if (error) throw new Error(error.message);
+    const page = crmRows(data);
+    businessRows.push(...page);
+    if (page.length < 500) break;
+  }
 
   const fingerprints: ExistingEntityFingerprint[] = [];
 
-  for (const l of (leadsRes.data || []) as Array<Record<string, unknown>>) {
+  for (const l of leadRows) {
     fingerprints.push({
-      id: String(l.id),
+      id: crmRequiredText(l.id, 'lead_id'),
       kind: 'lead',
-      companyName: String(l.company_name || ''),
-      countryCode: String(l.country_code || 'BR'),
-      taxIdType: l.tax_id_type ? String(l.tax_id_type) : null,
-      taxIdNormalized: l.tax_id_normalized ? String(l.tax_id_normalized) : null,
-      city: l.city ? String(l.city) : null,
-      phoneDigits: String(l.contact_phone || '').replace(/\D/g, '') || null,
+      companyName: crmText(l.company_name),
+      countryCode: crmText(l.country_code, 'BR'),
+      taxIdType: crmNullableText(l.tax_id_type),
+      taxIdNormalized: crmNullableText(l.tax_id_normalized),
+      city: crmNullableText(l.city),
+      phoneDigits: (crmText(l.contact_whatsapp) || crmText(l.contact_phone)).replace(/\D/g, '') || null,
     });
   }
 
-  for (const b of (bizRes.data || []) as Array<Record<string, unknown>>) {
-    const cnpjDigits = String(b.cnpj || '').replace(/\D/g, '') || null;
+  for (const b of businessRows) {
+    const cnpjDigits = (crmText(b.cnpj_cpf) || crmText(b.cnpj)).replace(/\D/g, '') || null;
+    const locations = crmRows(b.business_locations);
+    const cities = Array.from(new Set(locations.map(l => crmText(l.city)).filter(Boolean)));
     fingerprints.push({
-      id: String(b.id),
+      id: crmRequiredText(b.id, 'business_id'),
       kind: 'business',
-      companyName: String(b.name || ''),
+      companyName: crmText(b.name),
       countryCode: 'BR',
       taxIdType: cnpjDigits ? (cnpjDigits.length === 14 ? 'cnpj' : 'cpf') : null,
       taxIdNormalized: cnpjDigits,
-      city: b.city ? String(b.city) : null,
-      phoneDigits: String(b.whatsapp || b.phone || '').replace(/\D/g, '') || null,
+      city: cities.length === 1 ? cities[0]! : null,
+      phoneDigits: (crmText(b.whatsapp) || crmText(b.phone)).replace(/\D/g, '') || null,
     });
   }
 
@@ -250,7 +231,7 @@ export async function previewCommercialImportAction(formData: FormData): Promise
   error?: string;
 }> {
   try {
-    const territoryId = String(formData.get('territoryId') || '').trim() || null;
+    const territoryId = readFormText(formData, 'territoryId').trim() || null;
     const ctx = await resolveImportActorContext(territoryId);
     const file = formData.get('file');
     if (!(file instanceof File)) {
@@ -259,8 +240,8 @@ export async function previewCommercialImportAction(formData: FormData): Promise
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const fileChecksumSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-    const requestedSheet = String(formData.get('sheetName') || '').trim() || null;
-    const customMappingRaw = String(formData.get('mappingJson') || '').trim();
+    const requestedSheet = readFormText(formData, 'sheetName').trim() || null;
+    const customMappingRaw = readFormText(formData, 'mappingJson').trim();
 
     const parsed = parseWorkbookSafe(buffer, file.name, requestedSheet);
     const mapping: Partial<Record<CommercialImportFieldKey, string>> = customMappingRaw
@@ -268,10 +249,10 @@ export async function previewCommercialImportAction(formData: FormData): Promise
       : detectColumnMapping(parsed.headers);
 
     const defaults = {
-      countryCode: String(formData.get('defaultCountry') || 'BR'),
-      adminDivision: String(formData.get('defaultState') || '').trim() || undefined,
-      city: String(formData.get('defaultCity') || '').trim() || undefined,
-      sourceOrigin: String(formData.get('sourceOrigin') || 'planilha_comercial').trim(),
+      countryCode: readFormText(formData, 'defaultCountry', 'BR'),
+      adminDivision: readFormText(formData, 'defaultState').trim() || undefined,
+      city: readFormText(formData, 'defaultCity').trim() || undefined,
+      sourceOrigin: readFormText(formData, 'sourceOrigin', 'planilha_comercial').trim(),
     };
 
     const existing = await loadExistingFingerprints(ctx.adminDb, ctx.tenantId);
@@ -353,31 +334,36 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
   error?: string;
 }> {
   try {
-    const territoryId = String(formData.get('territoryId') || '').trim() || null;
-    const idempotencyKey = String(formData.get('idempotencyKey') || '').trim();
+    const territoryId = readFormText(formData, 'territoryId').trim() || null;
+    const idempotencyKey = readFormText(formData, 'idempotencyKey').trim();
     if (!idempotencyKey) {
       return { success: false, error: 'Chave de idempotência obrigatória para confirmação.' };
     }
 
     const ctx = await resolveImportActorContext(territoryId);
-    const { data: existingBatch } = await ctx.adminDb
+    const hashKey = dedupeKeyKey();
+    const { data: existingBatchRaw, error: existingBatchErr }: { data: unknown; error: { message: string } | null } = await ctx.adminDb
       .from('commercial_import_batches')
-      .select('id, imported_count, associated_count, duplicate_count, pending_review_count, ignored_count, error_count')
+      .select('id, status, author_user_id, territory_id, imported_count, associated_count, duplicate_count, pending_review_count, ignored_count, error_count')
       .eq('tenant_id', ctx.tenantId)
       .eq('idempotency_key', idempotencyKey)
       .maybeSingle();
 
-    if (existingBatch) {
+    if (existingBatchErr) throw new Error(existingBatchErr.message);
+    if (existingBatchRaw != null) {
+      const existingBatch = crmRecord(existingBatchRaw);
+      if (existingBatch.author_user_id !== ctx.userId || existingBatch.territory_id !== ctx.territoryId) throw new Error('Chave de lote fora do escopo.');
+      if (!['completed', 'completed_with_errors'].includes(crmRequiredText(existingBatch.status, 'batch_status'))) throw new Error('Lote não concluído; confira o histórico antes de reenviar.');
       return {
         success: true,
-        batchId: String(existingBatch.id),
+        batchId: crmRequiredText(existingBatch.id, 'batch_id'),
         summary: {
-          imported: Number(existingBatch.imported_count),
-          associated: Number(existingBatch.associated_count),
-          duplicates: Number(existingBatch.duplicate_count),
-          pendingReview: Number(existingBatch.pending_review_count),
-          ignored: Number(existingBatch.ignored_count),
-          errors: Number(existingBatch.error_count),
+          imported: crmInteger(existingBatch.imported_count, 'imported_count'),
+          associated: crmInteger(existingBatch.associated_count, 'associated_count'),
+          duplicates: crmInteger(existingBatch.duplicate_count, 'duplicate_count'),
+          pendingReview: crmInteger(existingBatch.pending_review_count, 'pending_review_count'),
+          ignored: crmInteger(existingBatch.ignored_count, 'ignored_count'),
+          errors: crmInteger(existingBatch.error_count, 'error_count'),
         },
       };
     }
@@ -387,15 +373,15 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
       return { success: false, error: preview.error || 'Falha na revalidação do arquivo.' };
     }
 
-    const selectedRowsRaw = String(formData.get('selectedRowNumbersJson') || '').trim();
+    const selectedRowsRaw = readFormText(formData, 'selectedRowNumbersJson').trim();
     const selectedSet = selectedRowsRaw ? new Set<number>(JSON.parse(selectedRowsRaw) as number[]) : null;
-    const sourceOrigin = String(formData.get('sourceOrigin') || 'planilha_comercial').trim();
+    const sourceOrigin = readFormText(formData, 'sourceOrigin', 'planilha_comercial').trim();
 
     const { data: batch, error: batchErr } = await ctx.adminDb
       .from('commercial_import_batches')
       .insert({
         tenant_id: ctx.tenantId,
-        territory_id: territoryId,
+        territory_id: ctx.territoryId,
         author_user_id: ctx.userId,
         source_origin: sourceOrigin,
         file_name: preview.data.fileName,
@@ -412,6 +398,8 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
     if (batchErr || !batch) {
       return { success: false, error: batchErr?.message || 'Não foi possível criar o lote de importação.' };
     }
+
+    const batchId = crmRequiredText(crmRecord(batch).id, 'batch_id');
 
     let imported = 0;
     let associated = 0;
@@ -438,40 +426,41 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
         : null;
 
       let finalDecision: ImportRowDecision = row.decision;
-      let createdLeadId: string | null = null;
       let errMsg: string | null = row.decision === 'error' ? row.reason : null;
 
-      if (!isSelected && row.decision !== 'error') {
+      if (!isSelected && row.decision === 'new') {
         finalDecision = 'ignored';
         ignored += 1;
       } else if (row.decision === 'new') {
-        const { data: lead, error: leadErr } = await ctx.adminDb
-          .from('commercial_leads')
-          .insert({
-            tenant_id: ctx.tenantId,
-            territory_id: territoryId,
-            company_name: row.normalized.companyName,
-            contact_name: row.normalized.contactName,
-            contact_email: row.normalized.email,
-            contact_phone: row.normalized.whatsapp || row.normalized.phone,
-            city: row.normalized.city,
-            state: row.normalized.adminDivision,
-            country_code: row.normalized.countryCode,
-            tax_id_type: row.normalized.taxIdType,
-            tax_id_normalized: row.normalized.taxIdNormalized,
-            notes: row.normalized.notes,
-            status: 'new',
-          })
-          .select('id')
-          .single();
-
-        if (leadErr || !lead) {
-          finalDecision = 'error';
-          errMsg = leadErr?.message || 'Falha ao gravar lead.';
-          errors += 1;
+        const leadPayload = buildImportedLeadPayload(row.normalized, hashKey, preview.data.fileChecksumSha256, preview.data.activeSheet);
+        const rpcResponse = await ctx.adminDb.rpc('commercial_import_create_lead', {
+          p_tenant_id: ctx.tenantId,
+          p_batch_id: batchId,
+          p_actor_user_id: ctx.userId,
+          p_lead: leadPayload,
+          p_row: {
+            row_number: row.rowNumber,
+            row_checksum_sha256: rowChecksum,
+            normalized_payload: row.normalized,
+            historical_visit_payload: historicalVisitPayload,
+          },
+        });
+        const leadId: unknown = rpcResponse.data;
+        const leadErr = rpcResponse.error;
+        if (!leadErr && (typeof leadId !== 'string' || !leadId.trim())) {
+          throw new Error('Retorno de importação inesperado; confira o histórico do lote antes de repetir.');
+        }
+        if (leadErr) {
+          // A canonical key collision (e.g. shared email or concurrent import)
+          // is never an automatic merge. Persist a review/error row instead.
+          finalDecision = leadErr?.code === '23505' ? 'pending_review' : 'error';
+          errMsg = finalDecision === 'pending_review' ? 'Possível duplicidade; requer conferência.' : (leadErr?.message || 'Falha ao gravar lead.');
+          if (finalDecision === 'pending_review') pendingReview += 1;
+          else errors += 1;
         } else {
-          createdLeadId = String(lead.id);
           imported += 1;
+          // The RPC persists prospect and provenance atomically.
+          continue;
         }
       } else if (row.decision === 'associated_existing') {
         associated += 1;
@@ -483,23 +472,28 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
         errors += 1;
       }
 
-      await ctx.adminDb.from('commercial_import_rows').insert({
+      const canReviewVisit = finalDecision === 'duplicate_strong' && !!row.matchedLeadId && !!historicalVisitPayload;
+      const { error: rowWriteError } = await ctx.adminDb.from('commercial_import_rows').insert({
         tenant_id: ctx.tenantId,
-        batch_id: batch.id,
+        batch_id: batchId,
         row_number: row.rowNumber,
         row_checksum_sha256: rowChecksum,
         normalized_payload: row.normalized,
         decision: finalDecision,
         matched_lead_id: row.matchedLeadId,
         matched_business_id: row.matchedBusinessId,
-        created_lead_id: createdLeadId,
+        created_lead_id: null,
         historical_visit_payload: historicalVisitPayload,
-        historical_visit_status: historicalVisitPayload ? 'pending_validation' : 'none',
+        historical_visit_status: canReviewVisit ? 'pending_validation' : 'none',
         error_message: errMsg,
       });
+      if (rowWriteError) {
+        await ctx.adminDb.from('commercial_import_batches').update({ status: 'failed', completed_at: new Date().toISOString() }).eq('id', batchId).eq('tenant_id', ctx.tenantId);
+        throw new Error('Lote interrompido: ' + rowWriteError.message);
+      }
     }
 
-    await ctx.adminDb
+    const { error: finishError } = await ctx.adminDb
       .from('commercial_import_batches')
       .update({
         imported_count: imported,
@@ -511,11 +505,12 @@ export async function commitCommercialImportAction(formData: FormData): Promise<
         status: errors > 0 ? 'completed_with_errors' : 'completed',
         completed_at: new Date().toISOString(),
       })
-      .eq('id', batch.id);
+      .eq('id', batchId).eq('tenant_id', ctx.tenantId);
+    if (finishError) throw new Error(finishError.message);
 
     return {
       success: true,
-      batchId: String(batch.id),
+      batchId,
       summary: { imported, associated, duplicates, pendingReview, ignored, errors },
     };
   } catch (err) {

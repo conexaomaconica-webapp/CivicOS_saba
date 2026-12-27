@@ -113,7 +113,7 @@ export function computeCommercialDashboardMetrics(input: {
     uniqueCompanies.add(companyKey);
 
     if (lead.representative_id) assignedLeads++;
-    if (lead.status === 'negotiation' || lead.status === 'proposal_sent') negotiationsInProgress++;
+    if (lead.status === 'negotiation' || lead.status === 'proposal_sent' || lead.status === 'proposal') negotiationsInProgress++;
     if (lead.status === 'won') closedSalesWon++;
 
     const eff = computeEffectiveProtectionStatus({
