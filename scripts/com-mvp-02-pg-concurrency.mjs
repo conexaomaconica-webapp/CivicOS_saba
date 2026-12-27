@@ -36,6 +36,7 @@ async function main() {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
     END $$;
     CREATE TABLE IF NOT EXISTS public.tenants (id UUID PRIMARY KEY);
+    CREATE OR REPLACE FUNCTION public.is_commercial_territory_central_admin(UUID, UUID) RETURNS BOOLEAN LANGUAGE SQL AS $$ SELECT true $$;
     CREATE TABLE IF NOT EXISTS public.commercial_territories (id UUID PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS public.commercial_representatives (id UUID PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS public.commercial_leads (
