@@ -1,52 +1,16 @@
 'use server';
 
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
+import { crmRecord, crmRequiredText, crmInteger } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+
 import {
   computeCommercialDashboardMetrics,
   type AgendaItemType,
   type CommercialDashboardMetrics,
-  type DashboardActivitySnapshot,
-  type DashboardAgendaSnapshot,
-  type DashboardLeadSnapshot,
 } from './agenda-dashboard-domain';
 
 async function resolveCom2fActor() {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Agenda e Dashboard Comercial (COM-2F) desativados por feature flag.');
-  }
-
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let isCentralAdmin = isMaster;
-  if (!isCentralAdmin) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage'])
-      .maybeSingle();
-    isCentralAdmin = Boolean(grant);
-  }
-
-  return { userId: authData.user.id, tenantId, isCentralAdmin, adminDb };
+  return requireCrmPilotActor();
 }
 
 export async function getCommercialDashboardMetricsAction(filters?: {
@@ -105,9 +69,9 @@ export async function getCommercialDashboardMetricsAction(filters?: {
     if (agendaRes.error) return { success: false, error: agendaRes.error.message };
 
     const metrics = computeCommercialDashboardMetrics({
-      leads: (leadsRes.data || []) as DashboardLeadSnapshot[],
-      activities: (actsRes.data || []) as DashboardActivitySnapshot[],
-      agendaItems: (agendaRes.data || []) as DashboardAgendaSnapshot[],
+      leads: (leadsRes.data || []),
+      activities: (actsRes.data || []),
+      agendaItems: (agendaRes.data || []),
     });
 
     return { success: true, data: metrics };
@@ -150,7 +114,7 @@ export async function listCommercialAgendaAction(filters?: {
 
     const { data, error } = await query;
     if (error) return { success: false, error: error.message };
-    return { success: true, items: (data || []) as AgendaItemRecord[] };
+    return { success: true, items: (data || []) };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao consultar agenda comercial.' };
   }
@@ -188,7 +152,7 @@ export async function createAgendaItemAction(input: {
       .single();
 
     if (error || !data) return { success: false, error: error?.message || 'Erro ao agendar compromisso.' };
-    return { success: true, itemId: (data as { id: string }).id };
+    return { success: true, itemId: crmRequiredText(crmRecord(data).id, 'agenda_id') };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao criar agendamento.' };
   }
@@ -262,14 +226,7 @@ export async function listCommercialAlertsAction(): Promise<{
     if (error) return { success: false, error: error.message };
     return {
       success: true,
-      alerts: (data || []) as Array<{
-        id: string;
-        alert_type: string;
-        title: string;
-        message: string;
-        read_at: string | null;
-        created_at: string;
-      }>,
+      alerts: (data || []),
     };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao listar alertas comerciais.' };
@@ -298,9 +255,11 @@ export async function runCommercialExpirationJobAction(): Promise<{
       .single();
 
     const runId = (runRow as { id?: string } | null)?.id;
-    const { data, error } = await actor.adminDb.rpc('expire_commercial_lead_protections', {
+    const rpcResponse = await actor.adminDb.rpc('expire_commercial_lead_protections', {
       p_tenant_id: actor.tenantId,
     });
+    const data: unknown = rpcResponse.data;
+    const error = rpcResponse.error;
 
     if (error) {
       if (runId) {
@@ -312,7 +271,18 @@ export async function runCommercialExpirationJobAction(): Promise<{
       return { success: false, error: error.message };
     }
 
-    const processedCount = typeof data === 'number' ? data : 0;
+    let processedCount: number;
+    try {
+      processedCount = crmInteger(data, 'processed_count');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Retorno da expiração inválido.';
+      if (runId) {
+        await actor.adminDb.from('commercial_job_runs')
+          .update({ status: 'failed', error_message: message, finished_at: new Date().toISOString() })
+          .eq('id', runId);
+      }
+      return { success: false, error: message };
+    }
     if (runId) {
       await actor.adminDb
         .from('commercial_job_runs')

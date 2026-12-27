@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { crmText, crmRequiredText, crmNullableText, crmProtectionState } from '@/lib/commercial/crm-read-values';
 import {
   Building2,
   Download,
@@ -43,7 +44,6 @@ import {
 import {
   computeEffectiveProtectionStatus,
   PROTECTION_STATE_LABELS,
-  type CommercialProtectionState,
 } from '@/lib/commercial/protection-domain';
 import {
   releaseLeadProtectionManuallyAction,
@@ -96,6 +96,15 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
   const [submittingActivity, setSubmittingActivity] = useState(false);
 
   const kanbanGroups = useMemo(() => groupPortfolioByKanban(data?.items || []), [data?.items]);
+
+  // React event handlers return void; rejected server actions still surface to the operator.
+  function runAction(action: () => Promise<void>) {
+    Promise.resolve().then(action).catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : 'Não foi possível concluir a operação comercial.';
+      setError(message);
+      setActionFeedback(message);
+    });
+  }
 
   function runQuery(nextPage = 1) {
     setError(null);
@@ -182,10 +191,9 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
     runQuery(page);
   }
 
-  async function handleRegisterActivity(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleRegisterActivity() {
     if (!selectedDetail) return;
-    const leadId = String(selectedDetail.lead.id);
+    const leadId = crmRequiredText(selectedDetail.lead.id, 'lead_id');
     setSubmittingActivity(true);
     setActionFeedback(null);
     try {
@@ -231,7 +239,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
     setActionFeedback(
       decision === 'validate' ? 'Visita histórica validada e registrada.' : 'Visita histórica rejeitada.'
     );
-    await openDetail(String(selectedDetail.lead.id));
+    await openDetail(crmRequiredText(selectedDetail.lead.id, 'lead_id'));
   }
 
   async function handleReserveVisit(leadId: string) {
@@ -322,7 +330,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
           </Link>
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={() => runAction(handleExportCsv)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
           >
             <Download className="h-3.5 w-3.5" />
@@ -473,7 +481,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                       {item.contact_name && <div className="text-[11px] text-stone-500">{item.contact_name}</div>}
                     </td>
                     <td className="px-3 py-3">
-                      {[item.city, item.state].filter(Boolean).join('/') || '—'}
+                      {[item.city, item.state].map(value => crmText(value)).filter(Boolean).join('/') || '—'}
                     </td>
                     <td className="px-3 py-3">
                       <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold">
@@ -506,7 +514,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                     <td className="px-3 py-3">
                       <button
                         type="button"
-                        onClick={() => openDetail(item.id)}
+                        onClick={() => runAction(() => openDetail(item.id))}
                         className="inline-flex items-center gap-1 rounded-lg border border-stone-300 px-2.5 py-1 text-[11px] font-semibold text-[#5B1422] hover:bg-stone-50"
                       >
                         <Eye className="h-3 w-3" />
@@ -538,12 +546,12 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => openDetail(item.id)}
+                    onClick={() => runAction(() => openDetail(item.id))}
                     className="w-full rounded-xl border border-stone-200 bg-white p-3 text-left shadow-xs hover:border-[#C69B3A]"
                   >
                     <p className="text-xs font-bold text-stone-900">{item.company_name}</p>
                     <p className="mt-0.5 text-[11px] text-stone-500">
-                      {[item.city, item.state].filter(Boolean).join('/') || 'Sem cidade'} • {item.assigned_label}
+                      {[item.city, item.state].map(value => crmText(value)).filter(Boolean).join('/') || 'Sem cidade'} • {item.assigned_label}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1">
                       <span className="rounded bg-[#FAF3E0] px-1.5 py-0.5 text-[10px] font-semibold text-[#6E4D10]">
@@ -597,7 +605,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
             <div className="flex items-center justify-between border-b border-stone-200 pb-3">
               <h3 className="flex items-center gap-2 text-base font-bold text-[#5B1422]">
                 <Building2 className="h-4 w-4 text-[#C69B3A]" />
-                {String(selectedDetail.lead.company_name || 'Oportunidade')}
+                {crmText(selectedDetail.lead.company_name, 'Oportunidade')}
               </h3>
               <button
                 type="button"
@@ -611,22 +619,37 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-stone-50 p-3 text-xs">
               <div>
                 <span className="text-stone-500">Contato:</span>{' '}
-                <strong>{String(selectedDetail.lead.contact_name || '—')}</strong>
+                <strong>{crmText(selectedDetail.lead.contact_name, '—')}</strong>
               </div>
               <div>
                 <span className="text-stone-500">Telefone:</span>{' '}
-                <strong>{String(selectedDetail.lead.contact_phone || '—')}</strong>
+                <strong>{crmText(selectedDetail.lead.contact_phone, '—')}</strong>
               </div>
               <div>
                 <span className="text-stone-500">Cidade/UF:</span>{' '}
                 <strong>
-                  {[selectedDetail.lead.city, selectedDetail.lead.state].filter(Boolean).join('/') || '—'}
+                  {[selectedDetail.lead.city, selectedDetail.lead.state].map(value => crmText(value)).filter(Boolean).join('/') || '—'}
                 </strong>
               </div>
               <div>
                 <span className="text-stone-500">Doc. Fiscal:</span>{' '}
-                <strong className="font-mono">{String(selectedDetail.lead.tax_id_normalized || '—')}</strong>
+                <strong className="font-mono">{crmText(selectedDetail.lead.tax_id_normalized, '—')}</strong>
               </div>
+              {[
+                ['Segmento', selectedDetail.lead.segment],
+                ['Razão social', selectedDetail.lead.legal_name],
+                ['Nome fantasia', selectedDetail.lead.trade_name],
+                ['WhatsApp', selectedDetail.lead.contact_whatsapp],
+                ['E-mail', selectedDetail.lead.contact_email],
+                ['Endereço', [selectedDetail.lead.address, selectedDetail.lead.neighborhood, selectedDetail.lead.postal_code].map(value => crmText(value)).filter(Boolean).join(' · ')],
+                ['Website', selectedDetail.lead.website],
+                ['Redes sociais', selectedDetail.lead.social_links],
+              ].map(([label, value]) => (
+                <div key={crmText(label)}>
+                  <span className="text-stone-500">{crmText(label)}:</span>{' '}
+                  <strong className="break-words">{crmText(value, '—')}</strong>
+                </div>
+              ))}
             </div>
 
             {actionFeedback && (
@@ -638,10 +661,8 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
             {/* COM-2E: RESERVA, PROTEÇÃO E LIBERAÇÃO */}
             {(() => {
               const eff = computeEffectiveProtectionStatus({
-                state: (String(selectedDetail.lead.protection_state || 'available') as CommercialProtectionState),
-                expiresAt: selectedDetail.lead.protection_expires_at
-                  ? String(selectedDetail.lead.protection_expires_at)
-                  : null,
+                state: crmProtectionState(selectedDetail.lead.protection_state),
+                expiresAt: crmNullableText(selectedDetail.lead.protection_expires_at),
               });
               return (
                 <div className="rounded-xl border border-[#C69B3A]/40 bg-[#FAF3E0]/50 p-3 space-y-2">
@@ -657,21 +678,21 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => handleReserveVisit(String(selectedDetail.lead.id))}
+                      onClick={() => runAction(() => handleReserveVisit(crmRequiredText(selectedDetail.lead.id, 'lead_id')))}
                       className="rounded-lg bg-[#5B1422] px-2.5 py-1.5 text-xs font-semibold text-white"
                     >
                       Reservar visita (7d)
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRequestExtension(String(selectedDetail.lead.id))}
+                      onClick={() => runAction(() => handleRequestExtension(crmRequiredText(selectedDetail.lead.id, 'lead_id')))}
                       className="rounded-lg border border-[#C69B3A] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5B1422]"
                     >
                       Solicitar prorrogação
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleManualRelease(String(selectedDetail.lead.id))}
+                      onClick={() => runAction(() => handleManualRelease(crmRequiredText(selectedDetail.lead.id, 'lead_id')))}
                       className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
                     >
                       Liberar manualmente
@@ -707,14 +728,14 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                 <button
                   type="button"
                   disabled={!targetAssigneeId}
-                  onClick={() => handleSingleAssignment(String(selectedDetail.lead.id), 'assign')}
+                  onClick={() => runAction(() => handleSingleAssignment(crmRequiredText(selectedDetail.lead.id, 'lead_id'), 'assign'))}
                   className="rounded-lg bg-[#5B1422] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   Atribuir / Transferir
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSingleAssignment(String(selectedDetail.lead.id), 'return_to_pool')}
+                  onClick={() => runAction(() => handleSingleAssignment(crmRequiredText(selectedDetail.lead.id, 'lead_id'), 'return_to_pool'))}
                   className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
                 >
                   Devolver à carteira
@@ -725,7 +746,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
                   <button
                     type="button"
                     disabled={!targetAssigneeId}
-                    onClick={handleBulkAssign}
+                    onClick={() => runAction(handleBulkAssign)}
                     className="rounded-lg bg-[#C69B3A] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     Atribuir {selectedLeadIds.length} selecionadas em massa
@@ -735,7 +756,7 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
             </div>
 
             {/* COM-2D: REGISTRO RÁPIDO DE ATIVIDADE */}
-            <form onSubmit={handleRegisterActivity} className="rounded-xl border border-stone-200 bg-white p-3 space-y-2.5">
+            <form onSubmit={(event) => { event.preventDefault(); runAction(handleRegisterActivity); }} className="rounded-xl border border-stone-200 bg-white p-3 space-y-2.5">
               <h4 className="text-xs font-bold text-[#5B1422]">Registrar visita / atividade comercial (COM-2D)</h4>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select
@@ -820,24 +841,24 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
               ) : (
                 <ul className="mt-2 space-y-2 text-xs">
                   {selectedDetail.importHistory.map((h) => (
-                    <li key={String(h.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1.5">
+                    <li key={crmText(h.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1.5">
                       <div>
-                        <span className="font-semibold">Linha {String(h.row_number)}</span> • Decisão:{' '}
-                        <code>{String(h.decision)}</code> • Visita histórica:{' '}
-                        <code>{String(h.historical_visit_status)}</code>
+                        <span className="font-semibold">Linha {crmText(h.row_number)}</span> • Decisão:{' '}
+                        <code>{crmText(h.decision)}</code> • Visita histórica:{' '}
+                        <code>{crmText(h.historical_visit_status)}</code>
                       </div>
-                      {String(h.historical_visit_status) === 'pending_validation' && (
+                      {crmText(h.historical_visit_status) === 'pending_validation' && (
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={() => handleReviewHistoricalVisit(String(h.id), 'validate')}
+                            onClick={() => runAction(() => handleReviewHistoricalVisit(crmRequiredText(h.id, 'import_row_id'), 'validate'))}
                             className="rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-semibold text-white"
                           >
                             Validar visita histórica
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleReviewHistoricalVisit(String(h.id), 'reject')}
+                            onClick={() => runAction(() => handleReviewHistoricalVisit(crmRequiredText(h.id, 'import_row_id'), 'reject'))}
                             className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700"
                           >
                             Rejeitar
@@ -871,22 +892,22 @@ export function CommercialPortfolioClient({ initialData, initialError }: Props) 
               ) : (
                 <ul className="mt-2 space-y-2 text-xs">
                   {selectedDetail.activities
-                    .filter((a) => activityFilterType === 'all' || String(a.activity_type) === activityFilterType)
+                    .filter((a) => activityFilterType === 'all' || crmText(a.activity_type) === activityFilterType)
                     .map((a) => (
-                      <li key={String(a.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1">
+                      <li key={crmText(a.id)} className="rounded-xl border border-stone-200 p-2.5 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span className="font-semibold text-[#5B1422]">
-                            {ACTIVITY_TYPE_LABELS[String(a.activity_type)] || String(a.activity_type || 'Atividade')}
+                            {ACTIVITY_TYPE_LABELS[crmText(a.activity_type)] || crmText(a.activity_type, 'Atividade')}
                           </span>
                           <span className="text-[11px] text-stone-500">
-                            {a.source_origin ? `Origem: ${String(a.source_origin)}` : ''}
+                            {a.source_origin ? `Origem: ${crmText(a.source_origin)}` : ''}
                           </span>
                         </div>
                         {Boolean(a.note || a.notes) && (
-                          <p className="text-stone-700">{String(a.note || a.notes)}</p>
+                          <p className="text-stone-700">{(crmText(a.note) || crmText(a.notes))}</p>
                         )}
                         {Boolean(a.next_action) && (
-                          <p className="text-[11px] text-stone-500">Próxima ação: {String(a.next_action)}</p>
+                          <p className="text-[11px] text-stone-500">Próxima ação: {crmText(a.next_action)}</p>
                         )}
                       </li>
                     ))}

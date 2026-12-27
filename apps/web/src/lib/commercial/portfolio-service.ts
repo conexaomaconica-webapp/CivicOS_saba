@@ -1,15 +1,13 @@
 'use server';
 
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
+import { crmRows, crmRecord, crmText, crmNullableText, crmRequiredText, crmProtectionState } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+
 import {
   buildPortfolioExportCsv,
   clampPagination,
   deriveAvailabilityState,
-  type CommercialFunnelStage,
+  mapLegacyLeadStage,
   type PortfolioLeadItem,
   type PortfolioQueryFilters,
 } from './portfolio-domain';
@@ -31,64 +29,7 @@ export interface PortfolioQueryResponse {
 }
 
 async function resolvePortfolioScope() {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Central de Prospecção Comercial (COM-2B) desativada por feature flag.');
-  }
-
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let hasFullTenantCommercialAccess = isMaster;
-  if (!hasFullTenantCommercialAccess) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage', 'commercial_viewer'])
-      .maybeSingle();
-    hasFullTenantCommercialAccess = Boolean(grant);
-  }
-
-  let authorizedTerritoryIds: string[] = [];
-  if (!hasFullTenantCommercialAccess) {
-    const nowIso = new Date().toISOString();
-    const { data: memberships } = await adminDb
-      .from('commercial_territory_memberships')
-      .select('territory_id, ends_at')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .eq('status', 'active')
-      .lte('starts_at', nowIso);
-
-    authorizedTerritoryIds = (memberships || [])
-      .filter((m) => !m.ends_at || String(m.ends_at) > nowIso)
-      .map((m) => String(m.territory_id));
-
-    if (authorizedTerritoryIds.length === 0) {
-      throw new Error('FORBIDDEN: Usuário sem vínculo comercial ou territorial vigente.');
-    }
-  }
-
-  return {
-    userId: authData.user.id,
-    tenantId,
-    hasFullTenantCommercialAccess,
-    authorizedTerritoryIds,
-    adminDb,
-  };
+  return { ...(await requireCrmPilotActor()), hasFullTenantCommercialAccess: true };
 }
 
 export async function queryCommercialPortfolioAction(
@@ -101,17 +42,17 @@ export async function queryCommercialPortfolioAction(
     // Se filtrar por lote de importação, restringir aos leads criados/associados por aquele lote
     let batchLeadIds: string[] | null = null;
     if (filters.batchId) {
-      const { data: batchRows } = await scope.adminDb
+      const { data: batchRows, error: batchError } = await scope.adminDb
         .from('commercial_import_rows')
         .select('created_lead_id, matched_lead_id')
         .eq('tenant_id', scope.tenantId)
         .eq('batch_id', filters.batchId);
+      if (batchError) throw new Error(batchError.message);
       batchLeadIds = Array.from(
         new Set(
-          (batchRows || [])
-            .flatMap((r) => [r.created_lead_id, r.matched_lead_id])
-            .filter(Boolean)
-            .map(String),
+          crmRows(batchRows)
+            .flatMap((r) => [crmNullableText(r.created_lead_id), crmNullableText(r.matched_lead_id)])
+            .filter((id): id is string => id !== null),
         ),
       );
       if (batchLeadIds.length === 0) {
@@ -137,7 +78,7 @@ export async function queryCommercialPortfolioAction(
     let query = scope.adminDb
       .from('commercial_leads')
       .select(
-        'id, tenant_id, territory_id, company_name, contact_name, contact_email, contact_phone, country_code, state, city, tax_id_type, tax_id_normalized, status, representative_id, notes, created_at',
+        'id, tenant_id, territory_id, company_name, segment, contact_name, contact_email, contact_phone, country_code, state, city, tax_id_type, tax_id_normalized, status, representative_id, protection_state, protection_expires_at, notes, created_at',
         { count: 'exact' },
       )
       .eq('tenant_id', scope.tenantId);
@@ -154,7 +95,10 @@ export async function queryCommercialPortfolioAction(
     if (filters.countryCode) query = query.eq('country_code', filters.countryCode.toUpperCase());
     if (filters.state) query = query.ilike('state', filters.state.trim());
     if (filters.city) query = query.ilike('city', `%${filters.city.trim()}%`);
-    if (filters.funnelStage && filters.funnelStage !== 'all') query = query.eq('status', filters.funnelStage);
+    if (filters.funnelStage && filters.funnelStage !== 'all') {
+      const legacyStageMap: Record<string, string[]> = { new: ['new'], identified: ['new'], first_contact: ['contacted', 'qualified'], proposal_sent: ['proposal'], won: ['won'], lost: ['lost'], suspended: ['expired'] };
+      query = query.in('status', legacyStageMap[filters.funnelStage] || ['__no_stage__']);
+    }
     if (filters.assignedFilter === 'unassigned') query = query.is('representative_id', null);
     if (filters.assignedFilter === 'assigned') query = query.not('representative_id', 'is', null);
     if (batchLeadIds) query = query.in('id', batchLeadIds);
@@ -163,7 +107,7 @@ export async function queryCommercialPortfolioAction(
     if (search) {
       const safe = search.replace(/[%_,]/g, '');
       query = query.or(
-        `company_name.ilike.%${safe}%,contact_name.ilike.%${safe}%,tax_id_normalized.ilike.%${safe}%,contact_phone.ilike.%${safe}%`,
+        `company_name.ilike.%${safe}%,segment.ilike.%${safe}%,contact_name.ilike.%${safe}%,tax_id_normalized.ilike.%${safe}%,contact_phone.ilike.%${safe}%`,
       );
     }
 
@@ -174,9 +118,9 @@ export async function queryCommercialPortfolioAction(
     const { data: rows, count, error } = await query;
     if (error) return { success: false, error: error.message };
 
-    const leadRows = (rows || []) as Array<Record<string, unknown>>;
-    const leadIds = leadRows.map((r) => String(r.id));
-    const taxIds = leadRows.map((r) => (r.tax_id_normalized ? String(r.tax_id_normalized) : null)).filter(Boolean) as string[];
+    const leadRows = crmRows(rows);
+    const leadIds = leadRows.map((r) => crmRequiredText(r.id, 'lead_id'));
+    const taxIds = leadRows.map((r) => crmNullableText(r.tax_id_normalized)).filter((id): id is string => id !== null);
 
     const [importRowsRes, existingBizRes] = await Promise.all([
       leadIds.length > 0
@@ -184,63 +128,68 @@ export async function queryCommercialPortfolioAction(
             .from('commercial_import_rows')
             .select('created_lead_id, matched_lead_id, decision, historical_visit_status')
             .eq('tenant_id', scope.tenantId)
-            .in('created_lead_id', leadIds)
+            .or(`created_lead_id.in.(${leadIds.join(',')}),matched_lead_id.in.(${leadIds.join(',')})`)
         : Promise.resolve({ data: [] }),
       taxIds.length > 0
         ? scope.adminDb
             .from('businesses')
-            .select('id, cnpj')
+            .select('id, cnpj, cnpj_cpf')
             .eq('tenant_id', scope.tenantId)
             .eq('is_active', true)
         : Promise.resolve({ data: [] }),
     ]);
 
+    if ('error' in importRowsRes && importRowsRes.error) throw new Error(importRowsRes.error.message);
+    if ('error' in existingBizRes && existingBizRes.error) throw new Error(existingBizRes.error.message);
     const pendingVisitSet = new Set<string>();
     const pendingDedupSet = new Set<string>();
-    for (const ir of (importRowsRes.data || []) as Array<Record<string, unknown>>) {
-      const lid = String(ir.created_lead_id || ir.matched_lead_id || '');
+    for (const ir of crmRows(importRowsRes.data)) {
+      const lid = crmNullableText(ir.created_lead_id) || crmNullableText(ir.matched_lead_id);
       if (!lid) continue;
       if (ir.historical_visit_status === 'pending_validation') pendingVisitSet.add(lid);
       if (ir.decision === 'pending_review') pendingDedupSet.add(lid);
     }
 
     const activeBizTaxSet = new Set(
-      ((existingBizRes.data || []) as Array<Record<string, unknown>>)
-        .map((b) => String(b.cnpj || '').replace(/\D/g, ''))
+      crmRows(existingBizRes.data)
+        .map((b) => (crmText(b.cnpj_cpf) || crmText(b.cnpj)).replace(/\D/g, ''))
         .filter(Boolean),
     );
 
     const items: PortfolioLeadItem[] = leadRows.map((r) => {
-      const id = String(r.id);
-      const taxNorm = r.tax_id_normalized ? String(r.tax_id_normalized) : null;
+      const id = crmRequiredText(r.id, 'lead_id');
+      const taxNorm = crmNullableText(r.tax_id_normalized);
       const isExistingAdvertiser = Boolean(taxNorm && activeBizTaxSet.has(taxNorm));
-      const repId = r.representative_id ? String(r.representative_id) : null;
+      const repId = crmNullableText(r.representative_id);
 
       return {
         id,
-        tenant_id: String(r.tenant_id),
-        territory_id: r.territory_id ? String(r.territory_id) : null,
-        company_name: String(r.company_name || ''),
-        contact_name: r.contact_name ? String(r.contact_name) : null,
-        contact_email: r.contact_email ? String(r.contact_email) : null,
-        contact_phone: r.contact_phone ? String(r.contact_phone) : null,
-        country_code: String(r.country_code || 'BR'),
-        state: r.state ? String(r.state) : null,
-        city: r.city ? String(r.city) : null,
-        tax_id_type: r.tax_id_type ? String(r.tax_id_type) : null,
+        tenant_id: crmRequiredText(r.tenant_id, 'tenant_id'),
+        territory_id: crmNullableText(r.territory_id),
+        company_name: crmText(r.company_name),
+        segment: crmNullableText(r.segment),
+        contact_name: crmNullableText(r.contact_name),
+        contact_email: crmNullableText(r.contact_email),
+        contact_phone: crmNullableText(r.contact_phone),
+        country_code: crmText(r.country_code, 'BR'),
+        state: crmNullableText(r.state),
+        city: crmNullableText(r.city),
+        tax_id_type: crmNullableText(r.tax_id_type),
         tax_id_normalized: taxNorm,
-        funnel_stage: (r.status as CommercialFunnelStage) || 'new',
+        funnel_stage: mapLegacyLeadStage(r.status),
         availability_state: deriveAvailabilityState({
           isExistingAdvertiser,
           assignedRepresentativeId: repId,
+          protectionState: crmProtectionState(r.protection_state),
+          protectionExpiresAt: crmNullableText(r.protection_expires_at),
         }),
         assigned_representative_id: repId,
         assigned_label: repId ? `Vinculado (${repId.slice(0, 8)})` : 'Não atribuída',
         has_pending_historical_visit: pendingVisitSet.has(id),
         is_existing_advertiser: isExistingAdvertiser,
         has_pending_dedup_review: pendingDedupSet.has(id),
-        notes: r.notes ? String(r.notes) : null,
-        created_at: String(r.created_at),
+        notes: crmNullableText(r.notes),
+        created_at: crmRequiredText(r.created_at, 'created_at'),
       };
     });
 
@@ -283,20 +232,22 @@ export async function getCommercialLeadDetailAction(leadId: string): Promise<{
 }> {
   try {
     const scope = await resolvePortfolioScope();
-    const { data: lead, error } = await scope.adminDb
+    const { data: leadRaw, error }: { data: unknown; error: { message: string } | null } = await scope.adminDb
       .from('commercial_leads')
       .select('*')
       .eq('id', leadId)
       .eq('tenant_id', scope.tenantId)
       .maybeSingle();
 
-    if (error || !lead) {
+    if (error || !leadRaw) {
       return { success: false, error: 'Oportunidade não encontrada no escopo autorizado.' };
     }
 
+    const lead = crmRecord(leadRaw);
+    const detailLeadId = crmRequiredText(lead.id, 'lead_id');
     if (
       !scope.hasFullTenantCommercialAccess &&
-      (!lead.territory_id || !scope.authorizedTerritoryIds.includes(String(lead.territory_id)))
+      (!lead.territory_id || !scope.authorizedTerritoryIds.includes(crmRequiredText(lead.territory_id, 'territory_id')))
     ) {
       return { success: false, error: 'Oportunidade não encontrada no escopo autorizado.' };
     }
@@ -305,24 +256,27 @@ export async function getCommercialLeadDetailAction(leadId: string): Promise<{
       scope.adminDb
         .from('commercial_lead_activities')
         .select('*')
-        .eq('lead_id', lead.id)
+        .eq('lead_id', detailLeadId)
+        .eq('tenant_id', scope.tenantId)
         .order('created_at', { ascending: false })
         .limit(30),
       scope.adminDb
         .from('commercial_import_rows')
         .select('id, batch_id, row_number, decision, historical_visit_payload, historical_visit_status, processed_at')
         .eq('tenant_id', scope.tenantId)
-        .eq('created_lead_id', lead.id)
+        .or(`created_lead_id.eq.${detailLeadId},matched_lead_id.eq.${detailLeadId}`)
         .order('processed_at', { ascending: false })
         .limit(10),
     ]);
 
+    if (actRes.error) throw new Error(actRes.error.message);
+    if (impRes.error) throw new Error(impRes.error.message);
     return {
       success: true,
       data: {
-        lead: lead as Record<string, unknown>,
-        activities: (actRes.data || []) as Array<Record<string, unknown>>,
-        importHistory: (impRes.data || []) as Array<Record<string, unknown>>,
+        lead,
+        activities: crmRows(actRes.data),
+        importHistory: crmRows(impRes.data),
       },
     };
   } catch (err) {

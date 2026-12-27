@@ -66,9 +66,11 @@ describe('COM-2B — Carteira Compartilhada e Central de Prospecção', () => {
 
   it('garante autorização server-side por papéis/vínculos reais sem nomes hardcoded', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/commercial/portfolio-service.ts'), 'utf8');
-    expect(src).toContain('isComCrmPortfolioEnvEnabled()');
-    expect(src).toContain('resolveStrictDomainTenantId');
-    expect(src).toContain('commercial_territory_memberships');
+    expect(src).toContain('requireCrmPilotActor()');
+    const guard = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/commercial/crm-pilot-access.ts'), 'utf8');
+    expect(guard).toContain('isComCrmPortfolioEnvEnabled()');
+    expect(guard).toContain('resolveStrictDomainTenantId');
+    expect(guard).toContain('commercial_territory_memberships');
     expect(src).not.toMatch(/Eduardo|Henrique|Douglas/i);
   });
 });

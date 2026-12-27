@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { sanitizeCsvCell } from './commercial-import-domain';
+import { computeEffectiveProtectionStatus, type CommercialProtectionState } from './protection-domain';
 
 export type CommercialFunnelStage =
   | 'new'
@@ -68,6 +69,7 @@ export interface PortfolioLeadItem {
   tenant_id: string;
   territory_id: string | null;
   company_name: string;
+  segment?: string | null;
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
@@ -103,6 +105,19 @@ export interface PortfolioQueryFilters {
   pageSize?: number;
 }
 
+/** Legacy 229 statuses are preserved; never write invented CRM stages to status. */
+export function mapLegacyLeadStage(status: unknown): CommercialFunnelStage {
+  switch (status) {
+    case 'contacted': return 'first_contact';
+    case 'qualified': return 'first_contact';
+    case 'proposal': return 'proposal_sent';
+    case 'won': return 'won';
+    case 'lost': return 'lost';
+    case 'expired': return 'suspended';
+    default: return 'new';
+  }
+}
+
 export function clampPagination(page?: number, pageSize?: number): { page: number; pageSize: number; from: number; to: number } {
   const safePage = Number.isInteger(page) && (page as number) >= 1 ? (page as number) : 1;
   const safeSize = Number.isInteger(pageSize) && (pageSize as number) >= 1 ? Math.min(100, pageSize as number) : 25;
@@ -119,8 +134,17 @@ export function clampPagination(page?: number, pageSize?: number): { page: numbe
 export function deriveAvailabilityState(params: {
   isExistingAdvertiser: boolean;
   assignedRepresentativeId: string | null;
+  protectionState?: CommercialProtectionState;
+  protectionExpiresAt?: string | null;
 }): CommercialAvailabilityState {
   if (params.isExistingAdvertiser) return 'active_advertiser';
+  if (params.protectionState) {
+    const effective = computeEffectiveProtectionStatus({ state: params.protectionState, expiresAt: params.protectionExpiresAt || null });
+    if (['blocked_contract_in_progress', 'unavailable_active_contract', 'blocked_under_review'].includes(params.protectionState)) return 'contract_locked';
+    if (!effective.isExpired && params.protectionState === 'reserved_visit') return 'reserved_7d';
+    if (!effective.isExpired && ['protected_qualified', 'extension_pending'].includes(params.protectionState)) return 'protected_30d';
+    if (effective.isExpired || ['expired', 'released'].includes(params.protectionState)) return 'free';
+  }
   if (params.assignedRepresentativeId) return 'assigned';
   return 'free';
 }
@@ -146,6 +170,7 @@ export function buildPortfolioExportCsv(items: PortfolioLeadItem[]): string {
   const headers = [
     'ID',
     'Empresa',
+    'Segmento',
     'Contato',
     'Documento Fiscal',
     'Telefone',
@@ -167,6 +192,7 @@ export function buildPortfolioExportCsv(items: PortfolioLeadItem[]): string {
     [
       i.id,
       i.company_name,
+      i.segment || '',
       i.contact_name || '',
       i.tax_id_normalized || '',
       i.contact_phone || '',

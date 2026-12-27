@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { requireCrmPilotActor } from '@/lib/commercial/crm-pilot-access';
 import type { Metadata } from 'next';
 import {
   getCommercialDashboardMetricsAction,
@@ -12,6 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CommercialDashboardPage() {
+  try { await requireCrmPilotActor(); } catch { notFound(); }
   const [metricsRes, alertsRes, extRes] = await Promise.all([
     getCommercialDashboardMetricsAction({ scope: 'consolidated' }),
     listCommercialAlertsAction(),

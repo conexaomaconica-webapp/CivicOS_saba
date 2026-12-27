@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { requireCrmPilotActor } from '@/lib/commercial/crm-pilot-access';
 import React from 'react';
 import type { Metadata } from 'next';
 import { isComCrmPortfolioEnvEnabled } from '@/lib/commercial/feature-flag';
@@ -12,6 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CommercialImportPage() {
+  try { await requireCrmPilotActor(); } catch { notFound(); }
   if (!isComCrmPortfolioEnvEnabled()) {
     return (
       <div className="mx-auto max-w-3xl p-6">

@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { requireCrmPilotActor } from '@/lib/commercial/crm-pilot-access';
 import type { Metadata } from 'next';
 import { listCommercialAgendaAction } from '@/lib/commercial/agenda-dashboard-service';
 import { CommercialAgendaClient } from './agenda-client';
@@ -8,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CommercialAgendaPage() {
+  try { await requireCrmPilotActor(); } catch { notFound(); }
   const res = await listCommercialAgendaAction({ scope: 'mine', status: 'all' });
 
   return (

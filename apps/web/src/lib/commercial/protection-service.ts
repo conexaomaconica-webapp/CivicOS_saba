@@ -1,69 +1,41 @@
 'use server';
 
-import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { createServerSideClient } from '@/lib/supabase/server';
-import { getRequestHost, resolveStrictDomainTenantId } from '@/lib/tenant/tenant-policy';
-import { getProfileAuthorization } from '@/lib/member/profile-access-service';
-import { isComCrmPortfolioEnvEnabled } from './feature-flag';
+import { crmRecord, crmRows, crmRequiredText, crmNullableText, crmInteger, crmRpcRow } from './crm-read-values';
+import { requireCrmPilotActor } from './crm-pilot-access';
+
+import type { createServiceRoleClient } from '@/lib/supabase/service-role';
 import {
   canExecuteHistoricalTransition,
   evaluateActivityForProtection,
 } from './protection-domain';
 
 async function resolveProtectionActor() {
-  if (!isComCrmPortfolioEnvEnabled()) {
-    throw new Error('FEATURE_DISABLED: Máquina de proteção comercial (COM-2E) desativada por feature flag.');
-  }
-
-  const supabase = await createServerSideClient();
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData?.user) {
-    throw new Error('UNAUTHORIZED: Sessão expirada ou usuário não autenticado.');
-  }
-
-  const host = await getRequestHost();
-  const tenantId = await resolveStrictDomainTenantId(supabase, host);
-  const profile = await getProfileAuthorization(supabase, authData.user.id);
-  const isMaster = String(profile?.role || '').trim().toLowerCase() === 'master';
-
-  const adminDb = createServiceRoleClient();
-  if (!adminDb) throw new Error('SERVICE_UNAVAILABLE: Cliente administrativo indisponível.');
-
-  let isCentralAdmin = isMaster;
-  if (!isCentralAdmin) {
-    const { data: grant } = await adminDb
-      .from('commercial_access_grants')
-      .select('permission')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', authData.user.id)
-      .is('revoked_at', null)
-      .in('permission', ['commercial_admin', 'commercial_manage'])
-      .maybeSingle();
-    isCentralAdmin = Boolean(grant);
-  }
-
-  return { userId: authData.user.id, tenantId, isCentralAdmin, adminDb };
+  return requireCrmPilotActor();
 }
 
 async function resolveActivePolicy(adminDb: ReturnType<typeof createServiceRoleClient>, tenantId: string) {
   if (!adminDb) return null;
-  const { data } = await adminDb
+  const { data, error }: { data: unknown; error: { message: string } | null } = await adminDb
     .from('commercial_protection_policies')
     .select('*')
     .eq('tenant_id', tenantId)
     .eq('is_active', true)
+    .is('territory_id', null)
     .order('version', { ascending: false })
     .limit(1)
     .maybeSingle();
-  return data as {
-    id: string;
-    reservation_days: number;
-    protection_days: number;
-    renewal_days: number;
-    historical_window_days: number;
-    max_backdate_days?: number | null;
-    policy_approved_at: string | null;
-  } | null;
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error('Política de proteção ativa não configurada.');
+  const row = crmRecord(data);
+  return {
+    id: crmRequiredText(row.id, 'policy_id'),
+    reservation_days: crmInteger(row.reservation_days, 'reservation_days'),
+    protection_days: crmInteger(row.protection_days, 'protection_days'),
+    renewal_days: crmInteger(row.renewal_days, 'renewal_days'),
+    historical_window_days: crmInteger(row.historical_window_days, 'historical_window_days'),
+    max_backdate_days: row.max_backdate_days == null ? null : crmInteger(row.max_backdate_days, 'max_backdate_days'),
+    policy_approved_at: row.policy_approved_at == null ? null : crmRequiredText(row.policy_approved_at, 'policy_approved_at'),
+  };
 }
 
 export async function reserveCommercialLeadAction(input: {
@@ -76,8 +48,14 @@ export async function reserveCommercialLeadAction(input: {
   try {
     const actor = await resolveProtectionActor();
     const policy = await resolveActivePolicy(actor.adminDb, actor.tenantId);
+    if (input.responsibleRepresentativeId) {
+      const { data: rep, error: repError } = await actor.adminDb.from('commercial_representatives')
+        .select('id').eq('tenant_id', actor.tenantId).eq('id', input.responsibleRepresentativeId)
+        .eq('status', 'active').maybeSingle();
+      if (repError || !rep) return { success: false, error: 'Responsável não pertence ao tenant ou está inativo.' };
+    }
 
-    const { data, error } = await actor.adminDb.rpc('execute_commercial_lead_protection', {
+    const rpcResponse = await actor.adminDb.rpc('execute_commercial_lead_protection', {
       p_tenant_id: actor.tenantId,
       p_lead_id: input.leadId,
       p_actor_user_id: actor.userId,
@@ -90,13 +68,15 @@ export async function reserveCommercialLeadAction(input: {
       p_reason: input.reason ?? 'Reserva temporária para visita comercial',
       p_idempotency_key: input.idempotencyKey ?? null,
     });
+    const data: unknown = rpcResponse.data;
+    const error = rpcResponse.error;
 
     if (error) return { success: false, error: error.message };
-    const first = Array.isArray(data) ? data[0] : data;
+    const first = crmRpcRow(data);
     return {
       success: true,
-      expiresAt: first?.expires_at ?? null,
-      newVersion: first?.new_version,
+      expiresAt: first.expires_at == null ? null : crmRequiredText(first.expires_at, 'expires_at'),
+      newVersion: crmInteger(first.new_version, 'new_version'),
     };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao reservar oportunidade.' };
@@ -153,7 +133,7 @@ export async function applyQualifiedProtectionOrRenewalAction(input: {
     const durationDays =
       input.mode === 'renew_evolution' ? (policy?.renewal_days ?? 30) : (policy?.protection_days ?? 30);
 
-    const { data, error } = await actor.adminDb.rpc('execute_commercial_lead_protection', {
+    const rpcResponse = await actor.adminDb.rpc('execute_commercial_lead_protection', {
       p_tenant_id: actor.tenantId,
       p_lead_id: input.leadId,
       p_actor_user_id: actor.userId,
@@ -169,10 +149,12 @@ export async function applyQualifiedProtectionOrRenewalAction(input: {
           : 'Proteção iniciada por contato qualificado (COM-2D)',
       p_idempotency_key: input.idempotencyKey ?? `${input.mode}:${input.activityId}`,
     });
+    const data: unknown = rpcResponse.data;
+    const error = rpcResponse.error;
 
     if (error) return { success: false, error: error.message };
-    const first = Array.isArray(data) ? data[0] : data;
-    return { success: true, expiresAt: first?.expires_at ?? null };
+    const first = crmRpcRow(data);
+    return { success: true, expiresAt: first.expires_at == null ? null : crmRequiredText(first.expires_at, 'expires_at') };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao aplicar proteção comercial.' };
   }
@@ -205,7 +187,7 @@ export async function requestProtectionExtensionAction(input: {
       .single();
 
     if (error || !data) return { success: false, error: error?.message || 'Erro ao solicitar prorrogação.' };
-    return { success: true, extensionId: (data as { id: string }).id };
+    return { success: true, extensionId: crmRequiredText(crmRecord(data).id, 'extension_id') };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao solicitar prorrogação.' };
   }
@@ -239,15 +221,7 @@ export async function listPendingProtectionExtensionsAction(): Promise<{
     if (error) return { success: false, error: error.message };
     return {
       success: true,
-      items: (data || []) as Array<{
-        id: string;
-        lead_id: string;
-        requested_by: string;
-        requested_days: number;
-        justification: string;
-        status: string;
-        created_at: string;
-      }>,
+      items: (data || []),
     };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao listar prorrogações.' };
@@ -273,12 +247,15 @@ export async function reviewProtectionExtensionAction(input: {
       .maybeSingle();
 
     if (extErr || !ext) return { success: false, error: 'Solicitação de prorrogação não encontrada.' };
-    const row = ext as { id: string; lead_id: string; requested_by: string; requested_days: number; status: string };
+    const row = crmRecord(ext);
     if (row.status !== 'pending') return { success: false, error: 'Solicitação já foi revisada.' };
-    if (row.requested_by === actor.userId) {
+    if (crmRequiredText(row.requested_by, 'requested_by') === actor.userId) {
       return { success: false, error: 'SELF_APPROVAL_FORBIDDEN: Não é permitido aprovar/rejeitar a própria solicitação.' };
     }
 
+    const extensionId = crmRequiredText(row.id, 'extension_id');
+    const approvedLeadId = input.decision === 'approved' ? crmRequiredText(row.lead_id, 'lead_id') : null;
+    const approvedDays = input.decision === 'approved' ? crmInteger(row.requested_days, 'requested_days') : null;
     const { error: updErr } = await actor.adminDb
       .from('commercial_protection_extensions')
       .update({
@@ -287,20 +264,20 @@ export async function reviewProtectionExtensionAction(input: {
         reviewed_at: new Date().toISOString(),
         decision_note: input.decisionNote?.trim() || null,
       })
-      .eq('id', row.id)
+      .eq('id', extensionId)
       .eq('tenant_id', actor.tenantId);
 
     if (updErr) return { success: false, error: updErr.message };
 
-    if (input.decision === 'approved') {
+    if (input.decision === 'approved' && approvedLeadId !== null && approvedDays !== null) {
       const { error: rpcErr } = await actor.adminDb.rpc('execute_commercial_lead_protection', {
         p_tenant_id: actor.tenantId,
-        p_lead_id: row.lead_id,
+        p_lead_id: approvedLeadId,
         p_actor_user_id: actor.userId,
         p_event_type: 'extension_approved',
-        p_duration_days: row.requested_days,
+        p_duration_days: approvedDays,
         p_reason: input.decisionNote?.trim() || 'Prorrogação excepcional aprovada',
-        p_idempotency_key: `ext_approved:${row.id}`,
+        p_idempotency_key: `ext_approved:${extensionId}`,
       });
       if (rpcErr) return { success: false, error: rpcErr.message };
     }
@@ -359,8 +336,8 @@ export async function runHistoricalTransitionAction(input: {
       .limit(500);
 
     if (rowsErr) return { success: false, error: rowsErr.message };
-    const eligible = (rows || []).filter(
-      (r) => Boolean((r as { created_lead_id?: string | null; matched_lead_id?: string | null }).created_lead_id || (r as { matched_lead_id?: string | null }).matched_lead_id)
+    const eligible = crmRows(rows).filter(
+      (r) => Boolean(crmNullableText(r.created_lead_id) || crmNullableText(r.matched_lead_id))
     );
 
     if (input.dryRun) {
@@ -369,8 +346,8 @@ export async function runHistoricalTransitionAction(input: {
 
     let applied = 0;
     for (const row of eligible) {
-      const r = row as { id: string; created_lead_id: string | null; matched_lead_id: string | null };
-      const leadId = r.created_lead_id || r.matched_lead_id;
+      const r = row;
+      const leadId = crmNullableText(r.created_lead_id) || crmNullableText(r.matched_lead_id);
       if (!leadId) continue;
       const { error } = await actor.adminDb.rpc('execute_commercial_lead_protection', {
         p_tenant_id: actor.tenantId,
@@ -380,7 +357,7 @@ export async function runHistoricalTransitionAction(input: {
         p_policy_id: policy?.id ?? null,
         p_duration_days: policy?.historical_window_days ?? 30,
         p_reason: 'Transição D06 de contato histórico validado após aprovação formal da política',
-        p_idempotency_key: `d06_hist_transition:${r.id}`,
+        p_idempotency_key: `d06_hist_transition:${crmRequiredText(r.id, 'import_row_id')}`,
       });
       if (!error) applied++;
     }
