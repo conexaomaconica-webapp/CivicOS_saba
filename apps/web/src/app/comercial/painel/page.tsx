@@ -3,6 +3,7 @@ import {
   getCommercialDashboardMetricsAction,
   listCommercialAlertsAction,
 } from '@/lib/commercial/agenda-dashboard-service';
+import { listPendingProtectionExtensionsAction } from '@/lib/commercial/protection-service';
 import { CommercialDashboardClient } from './painel-client';
 
 export const metadata: Metadata = {
@@ -11,15 +12,17 @@ export const metadata: Metadata = {
 };
 
 export default async function CommercialDashboardPage() {
-  const [metricsRes, alertsRes] = await Promise.all([
+  const [metricsRes, alertsRes, extRes] = await Promise.all([
     getCommercialDashboardMetricsAction({ scope: 'consolidated' }),
     listCommercialAlertsAction(),
+    listPendingProtectionExtensionsAction(),
   ]);
 
   return (
     <CommercialDashboardClient
       initialMetrics={metricsRes.success ? metricsRes.data || null : null}
       initialAlerts={alertsRes.success ? alertsRes.alerts || [] : []}
+      initialExtensions={extRes.success ? extRes.items || [] : []}
       initialError={!metricsRes.success ? metricsRes.error || 'Erro ao carregar painel comercial.' : null}
     />
   );

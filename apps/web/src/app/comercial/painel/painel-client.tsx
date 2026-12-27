@@ -8,6 +8,17 @@ import {
   getCommercialDashboardMetricsAction,
   runCommercialExpirationJobAction,
 } from '@/lib/commercial/agenda-dashboard-service';
+import { reviewProtectionExtensionAction } from '@/lib/commercial/protection-service';
+
+interface PendingExtensionItem {
+  id: string;
+  lead_id: string;
+  requested_by: string;
+  requested_days: number;
+  justification: string;
+  status: string;
+  created_at: string;
+}
 
 interface Props {
   initialMetrics: CommercialDashboardMetrics | null;
@@ -19,11 +30,18 @@ interface Props {
     read_at: string | null;
     created_at: string;
   }>;
+  initialExtensions: PendingExtensionItem[];
   initialError: string | null;
 }
 
-export function CommercialDashboardClient({ initialMetrics, initialAlerts, initialError }: Props) {
+export function CommercialDashboardClient({
+  initialMetrics,
+  initialAlerts,
+  initialExtensions,
+  initialError,
+}: Props) {
   const [metrics, setMetrics] = useState<CommercialDashboardMetrics | null>(initialMetrics);
+  const [extensions, setExtensions] = useState<PendingExtensionItem[]>(initialExtensions);
   const [error, setError] = useState<string | null>(initialError);
   const [scope, setScope] = useState<'consolidated' | 'mine'>('consolidated');
   const [city, setCity] = useState('');
@@ -50,6 +68,29 @@ export function CommercialDashboardClient({ initialMetrics, initialAlerts, initi
       return;
     }
     setJobMessage(`Rotina executada: ${res.processedCount ?? 0} oportunidade(s) expirada(s) e liberada(s).`);
+    refresh(scope);
+  }
+
+  async function handleReviewExtension(extensionId: string, decision: 'approved' | 'rejected') {
+    setJobMessage(null);
+    const res = await reviewProtectionExtensionAction({
+      extensionId,
+      decision,
+      decisionNote:
+        decision === 'approved'
+          ? 'Aprovado pelo gestor comercial no Painel'
+          : 'Rejeitado pelo gestor comercial no Painel',
+    });
+    if (!res.success) {
+      setJobMessage(res.error || 'Não foi possível revisar a prorrogação.');
+      return;
+    }
+    setExtensions((prev) => prev.filter((item) => item.id !== extensionId));
+    setJobMessage(
+      decision === 'approved'
+        ? 'Prorrogação excepcional aprovada e prazo atualizado.'
+        : 'Prorrogação excepcional rejeitada.'
+    );
     refresh(scope);
   }
 
@@ -169,6 +210,48 @@ export function CommercialDashboardClient({ initialMetrics, initialAlerts, initi
                 </ul>
               )}
             </div>
+          </div>
+
+          {/* Aprovação / Rejeição de Prorrogações Excepcionais (COM-2E / COM-MVP-03) */}
+          <div className="rounded-2xl border border-stone-200 bg-white p-4 space-y-3">
+            <h2 className="text-sm font-bold text-[#5B1422]">
+              Prorrogações Excepcionais Pendentes ({extensions.length})
+            </h2>
+            {extensions.length === 0 ? (
+              <p className="text-xs text-stone-500">Nenhuma solicitação de prorrogação aguardando análise.</p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {extensions.map((ext) => (
+                  <li
+                    key={ext.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 p-3"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-[#5B1422]">
+                        +{ext.requested_days} dias • Oportunidade <code>{ext.lead_id.slice(0, 8)}</code>
+                      </p>
+                      <p className="text-stone-600">{ext.justification}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleReviewExtension(ext.id, 'approved')}
+                        className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white"
+                      >
+                        Aprovar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReviewExtension(ext.id, 'rejected')}
+                        className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700"
+                      >
+                        Rejeitar
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </>
       )}

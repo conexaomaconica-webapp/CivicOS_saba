@@ -1,0 +1,39 @@
+name: COM — PostgreSQL Real Concurrency (TCP)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'supabase/migrations/28*.sql'
+      - 'scripts/com-mvp-02-pg-concurrency.mjs'
+      - 'apps/web/src/lib/commercial/**'
+
+jobs:
+  pg-concurrency:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: com_homolog
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar driver pg (temporário)
+        run: npm install --no-save pg
+      - name: Executar testes de concorrência real com 2 sessões TCP independentes
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/com_homolog
+        run: node scripts/com-mvp-02-pg-concurrency.mjs
+
