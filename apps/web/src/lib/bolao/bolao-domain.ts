@@ -126,6 +126,7 @@ export interface BolaoPool {
   name: string;
   capacity: number | null;
   sales_open: boolean;
+  show_available_quotas?: boolean;
   whatsapp_group_link: string | null;
   receipts_issued_at: string | null;
 }

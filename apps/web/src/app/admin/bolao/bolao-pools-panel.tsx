@@ -66,6 +66,7 @@ function PoolConfigForm({
 }) {
   const [capacity, setCapacity] = useState(pool.capacity?.toString() ?? '');
   const [salesOpen, setSalesOpen] = useState(pool.sales_open);
+  const [showAvailableQuotas, setShowAvailableQuotas] = useState(pool.show_available_quotas ?? true);
   const [link, setLink] = useState(pool.whatsapp_group_link ?? fallbackLink ?? '');
   const [receiptsIssued, setReceiptsIssued] = useState(Boolean(pool.receipts_issued_at));
   const [saving, setSaving] = useState(false);
@@ -78,6 +79,7 @@ function PoolConfigForm({
         poolId: pool.id,
         capacity: capacity ? Number(capacity) : null,
         salesOpen,
+        showAvailableQuotas,
         whatsappGroupLink: link,
         receiptsIssued,
       });
@@ -110,6 +112,14 @@ function PoolConfigForm({
       <label className="flex items-center gap-2 text-xs text-stone-700">
         <input type="checkbox" checked={salesOpen} onChange={(e) => setSalesOpen(e.target.checked)} />
         Receber novas cotas neste bolão
+      </label>
+      <label className="flex items-center gap-2 text-xs text-stone-700">
+        <input
+          type="checkbox"
+          checked={showAvailableQuotas}
+          onChange={(e) => setShowAvailableQuotas(e.target.checked)}
+        />
+        Mostrar quantidade de cotas disponíveis na página principal
       </label>
       <label className="flex items-center gap-2 text-xs text-stone-700">
         <input type="checkbox" checked={receiptsIssued} onChange={(e) => setReceiptsIssued(e.target.checked)} />

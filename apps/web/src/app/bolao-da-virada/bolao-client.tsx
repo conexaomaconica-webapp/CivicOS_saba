@@ -104,7 +104,7 @@ export function BolaoPublicClient({ campaign }: Props) {
 
   // Bolão que recebe as novas cotas e os anteriores, já fechados para compra
   const targetPool =
-    campaign.pools.find((p) => p.salesOpen && (p.freeQuotas ?? 0) > 0) ?? campaign.pools.find((p) => p.salesOpen) ?? null;
+    campaign.pools.find((p) => p.salesOpen && p.hasAvailableQuotas) ?? campaign.pools.find((p) => p.salesOpen) ?? null;
   const finishedPools = targetPool ? campaign.pools.filter((p) => p.number < targetPool.number && !p.salesOpen) : [];
   const targetSuffix = targetPool ? ` — ${targetPool.name}` : '';
   const maxQuotas = Math.max(1, Math.min(1000, targetPool?.freeQuotas ?? 1000));
@@ -450,7 +450,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             Uma nova compra corresponde ao {targetPool.name}. Ela não altera suas cotas já confirmadas no{' '}
             {finishedPools.map((p) => p.name).join(' e no ')}.
           </p>
-          {acceptingEntries && targetPool.freeQuotas != null && (
+          {acceptingEntries && targetPool.showAvailableQuotas && targetPool.freeQuotas != null && (
             <p className="mt-2 text-xs font-bold text-[#064E3B]">
               {targetPool.freeQuotas} cota(s) disponíveis no {targetPool.name}.
             </p>

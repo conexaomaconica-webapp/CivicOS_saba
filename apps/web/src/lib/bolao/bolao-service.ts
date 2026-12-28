@@ -144,6 +144,8 @@ export interface PublicBolaoPoolDTO {
   name: string;
   capacity: number | null;
   salesOpen: boolean;
+  showAvailableQuotas: boolean;
+  hasAvailableQuotas: boolean;
   freeQuotas: number | null;
 }
 
@@ -197,16 +199,20 @@ export async function getPublicBolaoCampaign(
         const { data: occupied, error: rpcError } = await adminDb.rpc('bolao_pool_occupied', { p_pool: pool.id });
         freeQuotas = rpcError ? 0 : Math.max(0, pool.capacity - Number(occupied ?? 0));
       }
+      const showAvailableQuotas = pool.show_available_quotas ?? true;
+      const hasAvailableQuotas = (freeQuotas ?? 0) > 0;
       pools.push({
         id: pool.id,
         number: pool.number,
         name: pool.name,
         capacity: pool.capacity,
         salesOpen: pool.sales_open,
-        freeQuotas,
+        showAvailableQuotas,
+        hasAvailableQuotas,
+        freeQuotas: showAvailableQuotas ? freeQuotas : null,
       });
     }
-    const hasRoom = pools.length === 0 || pools.some((p) => p.salesOpen && (p.freeQuotas ?? 0) > 0);
+    const hasRoom = pools.length === 0 || pools.some((p) => p.salesOpen && p.hasAvailableQuotas);
     const acceptingEntries = isCampaignOpenAt(row, now) && hasRoom;
     const state = getBolaoSalesState(row, now);
 
@@ -1739,6 +1745,7 @@ export async function saveAdminBolaoPoolAction(input: {
   poolId: string;
   capacity: number | null;
   salesOpen: boolean;
+  showAvailableQuotas: boolean;
   whatsappGroupLink: string | null;
   receiptsIssued: boolean;
 }): Promise<{ success: boolean; error?: string }> {
@@ -1775,6 +1782,7 @@ export async function saveAdminBolaoPoolAction(input: {
     const update = {
       capacity,
       sales_open: Boolean(input.salesOpen),
+      show_available_quotas: Boolean(input.showAvailableQuotas),
       whatsapp_group_link: link,
       receipts_issued_at: input.receiptsIssued ? (current.receipts_issued_at ?? new Date().toISOString()) : null,
     };
@@ -1793,11 +1801,13 @@ export async function saveAdminBolaoPoolAction(input: {
       before_value: {
         capacity: current.capacity,
         sales_open: current.sales_open,
+        show_available_quotas: current.show_available_quotas ?? true,
         receipts_issued_at: current.receipts_issued_at,
       },
       after_value: {
         capacity: update.capacity,
         sales_open: update.sales_open,
+        show_available_quotas: update.show_available_quotas,
         receipts_issued_at: update.receipts_issued_at,
       },
       reason: `${current.name} atualizado.`,
