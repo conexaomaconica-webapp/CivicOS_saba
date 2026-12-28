@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getBolaoSalesState,
   buildWhatsAppInviteUrl,
   calculateBolaoTotalCents,
   canConfirmPaymentAmount,
@@ -163,3 +164,29 @@ describe('Bolão Conexão entre Irmãos — Regras de Domínio', () => {
   });
 });
 
+
+describe('situação efetiva das vendas', () => {
+  const base = {
+    status: 'open',
+    closing_at: '2026-12-28T19:00:00.000Z',
+    quota_price_cents: 5000,
+    price_confirmed: true,
+    lottery_name: 'Lotérica',
+    pix_key: 'chave',
+    pix_beneficiary_name: 'Favorecido',
+  } as BolaoCampaign;
+  const before = new Date('2026-12-28T18:59:59.999Z');
+  const deadline = new Date('2026-12-28T19:00:00.000Z');
+
+  it('encerra exatamente no instante final, mesmo com a campanha em rascunho', () => {
+    expect(getBolaoSalesState(base, before)).toBe('open');
+    expect(getBolaoSalesState(base, deadline)).toBe('ended');
+    expect(getBolaoSalesState({ ...base, status: 'draft' }, deadline)).toBe('ended');
+  });
+
+  it('não confunde pausa, configuração incompleta ou cancelamento com encerramento', () => {
+    expect(getBolaoSalesState({ ...base, status: 'draft' }, before)).toBe('paused');
+    expect(getBolaoSalesState({ ...base, pix_key: null }, before)).toBe('paused');
+    expect(getBolaoSalesState({ ...base, status: 'cancelled' }, deadline)).toBe('paused');
+  });
+});

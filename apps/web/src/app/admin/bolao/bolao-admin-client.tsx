@@ -26,6 +26,8 @@ import {
   buildWhatsAppInviteUrl,
   DEFAULT_BOLAO_FAQ_ITEMS,
   formatCentsBRL,
+  getBolaoSalesState,
+  isEntryExpired,
   type BolaoCampaign,
   type BolaoCampaignStatus,
   type BolaoEntryStatus,
@@ -42,6 +44,8 @@ import {
   uploadAdminBolaoShareImageAction,
   type AdminBolaoOverviewDTO,
 } from '@/lib/bolao/bolao-service';
+import { BolaoEndedDialog } from '@/app/bolao-da-virada/bolao-ended-dialog';
+import { BolaoPoolsPanel, BolaoTransferDialog } from './bolao-pools-panel';
 
 interface Props {
   initialData: AdminBolaoOverviewDTO;
@@ -71,6 +75,16 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [previewEnded, setPreviewEnded] = useState(false);
+
+  // Mantém a preferência de som entre visitas
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('bolao-admin:som') === '1') setSoundEnabled(true);
+    } catch {
+      // Sem armazenamento, o alerta começa desativado
+    }
+  }, []);
   const prevCountsRef = useRef({
     totalEntries: initialData.indicators.totalEntries,
     awaitingReviewCount: initialData.indicators.awaitingReviewCount,
@@ -109,6 +123,11 @@ export function BolaoAdminClient({ initialData }: Props) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [poolFilter, setPoolFilter] = useState('all');
+  const [transferEntry, setTransferEntry] = useState<BolaoEntrySummary | null>(null);
+  const poolName = (id: string) => data.pools.find((p) => p.id === id)?.name ?? '—';
+  const allocationText = (entry: BolaoEntrySummary) =>
+    entry.allocations.map((a) => `${a.quotas} no ${poolName(a.pool_id)}`).join(' + ');
 
   useEffect(() => {
     if (!soundEnabled) return;
@@ -118,6 +137,7 @@ export function BolaoAdminClient({ initialData }: Props) {
         status: statusFilter,
         dateFrom,
         dateTo,
+        poolId: poolFilter,
       });
       if (res.success && res.data) {
         const prev = prevCountsRef.current;
@@ -135,7 +155,7 @@ export function BolaoAdminClient({ initialData }: Props) {
       }
     }, 30_000);
     return () => clearInterval(interval);
-  }, [soundEnabled, search, statusFilter, dateFrom, dateTo]);
+  }, [soundEnabled, search, statusFilter, dateFrom, dateTo, poolFilter]);
 
   // Modal de conferência
   const [selectedEntry, setSelectedEntry] = useState<BolaoEntrySummary | null>(null);
@@ -224,10 +244,16 @@ export function BolaoAdminClient({ initialData }: Props) {
     }
   }
 
-  function refreshData(nextFilters?: { search?: string; status?: string; dateFrom?: string; dateTo?: string }) {
+  function refreshData(nextFilters?: {
+    search?: string;
+    status?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    poolId?: string;
+  }) {
     startTransition(async () => {
       const res = await getAdminBolaoOverviewAction(
-        nextFilters ?? { search, status: statusFilter, dateFrom, dateTo },
+        nextFilters ?? { search, status: statusFilter, dateFrom, dateTo, poolId: poolFilter },
       );
       if (res.success && res.data) {
         setData(res.data);
@@ -347,6 +373,7 @@ export function BolaoAdminClient({ initialData }: Props) {
       'E-mail': entry.email,
       WhatsApp: entry.whatsapp_digits,
       Cotas: entry.quota_quantity,
+      'Bolão': allocationText(entry),
       'Valor Esperado (R$)': Number((entry.expected_total_cents / 100).toFixed(2)),
       'Valor Recebido (R$)':
         entry.received_amount_cents != null ? Number((entry.received_amount_cents / 100).toFixed(2)) : '',
@@ -382,6 +409,20 @@ export function BolaoAdminClient({ initialData }: Props) {
     const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
     XLSX.utils.book_append_sheet(wb, wsEntries, 'Participacoes');
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumo');
+    if (data.pools.length > 0) {
+      // Uma linha por bolão de cada compra, sem repetir o valor total da compra
+      const allocationRows = data.entries.flatMap((entry) =>
+        entry.allocations.map((a) => ({
+          'Bolão': poolName(a.pool_id),
+          Identificador: entry.reference_code,
+          Nome: entry.full_name,
+          Cotas: a.quotas,
+          'Valor das cotas (R$)': Number(((a.quotas * entry.unit_price_cents) / 100).toFixed(2)),
+          Status: BOLAO_ENTRY_STATUS_LABELS[entry.status],
+        })),
+      );
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allocationRows), 'Por bolao');
+    }
 
     const dateTag = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, `bolao-conferencia-${dateTag}.xlsx`);
@@ -397,6 +438,12 @@ export function BolaoAdminClient({ initialData }: Props) {
             <strong className="uppercase text-[#5B1422]">
               {BOLAO_CAMPAIGN_STATUS_LABELS[data.campaign.status]}
             </strong>
+            {' • '}Vendas:{' '}
+            <strong className="text-[#5B1422]">
+              {{ open: 'abertas', paused: 'pausadas', ended: 'encerradas' }[getBolaoSalesState(data.campaign)]}
+            </strong>
+            {data.campaign.closing_at &&
+              ` • Prazo: ${new Date(data.campaign.closing_at).toLocaleString('pt-BR', { timeZone: 'America/Bahia' })} (Bahia)`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -405,6 +452,11 @@ export function BolaoAdminClient({ initialData }: Props) {
             onClick={() => {
               const next = !soundEnabled;
               setSoundEnabled(next);
+              try {
+                localStorage.setItem('bolao-admin:som', next ? '1' : '0');
+              } catch {
+                // Preferência vale apenas nesta visita
+              }
               if (next) {
                 playNotificationChime();
                 setFeedback({
@@ -422,6 +474,19 @@ export function BolaoAdminClient({ initialData }: Props) {
             {soundEnabled ? <Bell className="h-3.5 w-3.5 text-amber-600" /> : <BellOff className="h-3.5 w-3.5" />}
             {soundEnabled ? 'Alerta sonoro: Ativo' : 'Ativar alerta sonoro'}
           </button>
+          <button
+            type="button"
+            onClick={() => setPreviewEnded(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Prévia do encerramento
+          </button>
+          <BolaoEndedDialog
+            open={previewEnded}
+            onClose={() => setPreviewEnded(false)}
+            onConsult={() => setPreviewEnded(false)}
+          />
           <button
             type="button"
             onClick={handleExportExcel}
@@ -490,6 +555,28 @@ export function BolaoAdminClient({ initialData }: Props) {
         </div>
       </div>
 
+      <BolaoPoolsPanel
+        pools={data.pools}
+        onSaved={(text) => {
+          setFeedback({ type: 'success', text });
+          refreshData();
+        }}
+        onError={(text) => setFeedback({ type: 'error', text })}
+      />
+
+      {transferEntry && (
+        <BolaoTransferDialog
+          entry={transferEntry}
+          pools={data.pools}
+          onClose={() => setTransferEntry(null)}
+          onDone={() => {
+            setTransferEntry(null);
+            setFeedback({ type: 'success', text: 'Cotas transferidas. Ajuste os grupos de WhatsApp, se necessário.' });
+            refreshData();
+          }}
+        />
+      )}
+
       {/* ABAS */}
       <div className="flex gap-2 border-b border-stone-200">
         {[
@@ -516,7 +603,7 @@ export function BolaoAdminClient({ initialData }: Props) {
       {/* ABA 1: PARTICIPAÇÕES */}
       {activeTab === 'entries' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-6">
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-3 lg:grid-cols-7">
             <input
               type="text"
               value={search}
@@ -536,6 +623,19 @@ export function BolaoAdminClient({ initialData }: Props) {
                 </option>
               ))}
             </select>
+            <select
+              aria-label="Bolão"
+              value={poolFilter}
+              onChange={(e) => setPoolFilter(e.target.value)}
+              className="rounded-xl border border-stone-300 px-3 py-2 text-xs"
+            >
+              <option value="all">Todos os bolões</option>
+              {data.pools.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
             <input
               type="date"
               aria-label="Data inicial"
@@ -552,7 +652,7 @@ export function BolaoAdminClient({ initialData }: Props) {
             />
             <button
               type="button"
-              onClick={() => refreshData({ search, status: statusFilter, dateFrom, dateTo })}
+              onClick={() => refreshData({ search, status: statusFilter, dateFrom, dateTo, poolId: poolFilter })}
               className="rounded-xl bg-[#5B1422] px-4 py-2 text-xs font-semibold text-white hover:bg-[#470E1A]"
             >
               Filtrar
@@ -583,7 +683,20 @@ export function BolaoAdminClient({ initialData }: Props) {
                   </tr>
                 ) : (
                   data.entries.map((entry) => {
-                    const waUrl = buildWhatsAppInviteUrl(entry, data.campaign.whatsapp_group_link);
+                    const waUrl = buildWhatsAppInviteUrl(
+                      entry,
+                      data.campaign.whatsapp_group_link,
+                      entry.allocations.map((a) => {
+                        const pool = data.pools.find((p) => p.id === a.pool_id);
+                        return {
+                          name: pool?.name ?? '',
+                          quotas: a.quotas,
+                          link:
+                            pool?.whatsapp_group_link ||
+                            (pool?.number === 1 ? data.campaign.whatsapp_group_link : null),
+                        };
+                      }),
+                    );
                     return (
                       <tr key={entry.id} className="hover:bg-stone-50/70">
                         <td className="px-3 py-3 font-mono font-semibold text-[#5B1422]">
@@ -601,6 +714,12 @@ export function BolaoAdminClient({ initialData }: Props) {
                         <td className="px-3 py-3">
                           <div className="font-semibold">{entry.quota_quantity} cota(s)</div>
                           <div className="text-stone-600">{formatCentsBRL(entry.expected_total_cents)}</div>
+                          {entry.allocations.length > 0 && (
+                            <div className="text-[11px] font-semibold text-emerald-800">{allocationText(entry)}</div>
+                          )}
+                          {isEntryExpired(entry) && (
+                            <div className="text-[10px] font-semibold text-amber-700">Pix expirado</div>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           {entry.received_amount_cents != null
@@ -674,6 +793,15 @@ export function BolaoAdminClient({ initialData }: Props) {
                             <FileCheck2 className="h-3.5 w-3.5" />
                             Conferir
                           </button>
+                          {entry.allocations.length > 0 && data.pools.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setTransferEntry(entry)}
+                              className="mt-1 block rounded-lg border border-[#5B1422] px-3 py-1 text-[11px] font-semibold text-[#5B1422]"
+                            >
+                              Transferir
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -768,6 +896,24 @@ export function BolaoAdminClient({ initialData }: Props) {
                 type="datetime-local"
                 value={closingAtLocal}
                 onChange={(e) => setClosingAtLocal(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs sm:max-w-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-stone-700">
+                Prazo individual para pagar o Pix (minutos — em branco, vale só o encerramento geral)
+              </label>
+              <input
+                type="number"
+                min={5}
+                value={campaignForm.pix_expiration_minutes ?? ''}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    pix_expiration_minutes: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs sm:max-w-xs"
               />
             </div>
@@ -907,7 +1053,9 @@ export function BolaoAdminClient({ initialData }: Props) {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-stone-700">Link do grupo de WhatsApp</label>
+              <label className="block text-xs font-semibold text-stone-700">
+                Link do grupo de WhatsApp (Bolão 1 — os demais são definidos no cartão de cada bolão)
+              </label>
               <input
                 type="url"
                 value={campaignForm.whatsapp_group_link || ''}

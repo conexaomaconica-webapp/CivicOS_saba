@@ -12,8 +12,14 @@ import {
   calculateBolaoTotalCents,
   canConfirmPaymentAmount,
   computeBolaoIndicators,
+  computePoolIndicators,
+  isEntryExpired,
+  type BolaoAllocation,
+  type BolaoPool,
+  type BolaoPoolIndicators,
   CONFIRMED_ENTRY_STATUSES,
   generateStaticPixPayload,
+  getBolaoSalesState,
   getMissingRequiredFieldsForOpen,
   isCampaignExpiredAt,
   isCampaignOpenAt,
@@ -27,6 +33,7 @@ import {
   type BolaoEntrySummary,
   type BolaoFaqItem,
   type BolaoIndicators,
+  type BolaoSalesState,
 } from './bolao-domain';
 
 const DEFAULT_SLUG = 'bolao-da-virada';
@@ -79,6 +86,18 @@ function generateReferenceCode(): string {
   return `BOL-2026-${randomPart}`;
 }
 
+type AdminDb = NonNullable<ReturnType<typeof createServiceRoleClient>>;
+
+/** Sem a migration 292 a consulta falha e a campanha segue como bolão único. */
+async function loadPools(adminDb: AdminDb, campaignId: string): Promise<BolaoPool[]> {
+  const { data, error } = await adminDb
+    .from('bolao_pools')
+    .select('id, number, name, capacity, sales_open, whatsapp_group_link, receipts_issued_at')
+    .eq('campaign_id', campaignId)
+    .order('number', { ascending: true });
+  return error || !data ? [] : (data as BolaoPool[]);
+}
+
 async function resolvePublicTenantId(): Promise<string> {
   const supabase = await createServerSideClient();
   const host = await getRequestHost();
@@ -114,6 +133,18 @@ export interface PublicBolaoCampaignDTO {
   status: BolaoCampaignStatus;
   acceptingEntries: boolean;
   isExpired: boolean;
+  salesState: BolaoSalesState;
+  serverNow: string;
+  pools: PublicBolaoPoolDTO[];
+}
+
+export interface PublicBolaoPoolDTO {
+  id: string;
+  number: number;
+  name: string;
+  capacity: number | null;
+  salesOpen: boolean;
+  freeQuotas: number | null;
 }
 
 export interface BolaoPaymentInstructionsDTO {
@@ -133,6 +164,9 @@ export interface BolaoPaymentInstructionsDTO {
   receiptSignedUrl: string | null;
   whatsappInviteOptIn: boolean;
   whatsappGroupLink: string | null;
+  allocations: Array<{ name: string; quotas: number; whatsappGroupLink: string | null }>;
+  expiresAt: string | null;
+  expired: boolean;
 }
 
 export async function getPublicBolaoCampaign(
@@ -154,8 +188,27 @@ export async function getPublicBolaoCampaign(
 
     const row = data as BolaoCampaign;
     const now = new Date();
-    const acceptingEntries = isCampaignOpenAt(row, now);
     const isExpired = isCampaignExpiredAt(row, now);
+
+    const pools: PublicBolaoPoolDTO[] = [];
+    for (const pool of await loadPools(adminDb, row.id)) {
+      let freeQuotas: number | null = null;
+      if (pool.capacity != null) {
+        const { data: occupied, error: rpcError } = await adminDb.rpc('bolao_pool_occupied', { p_pool: pool.id });
+        freeQuotas = rpcError ? 0 : Math.max(0, pool.capacity - Number(occupied ?? 0));
+      }
+      pools.push({
+        id: pool.id,
+        number: pool.number,
+        name: pool.name,
+        capacity: pool.capacity,
+        salesOpen: pool.sales_open,
+        freeQuotas,
+      });
+    }
+    const hasRoom = pools.length === 0 || pools.some((p) => p.salesOpen && (p.freeQuotas ?? 0) > 0);
+    const acceptingEntries = isCampaignOpenAt(row, now) && hasRoom;
+    const state = getBolaoSalesState(row, now);
 
     return {
       campaign: {
@@ -187,6 +240,9 @@ export async function getPublicBolaoCampaign(
         status: row.status,
         acceptingEntries,
         isExpired,
+        salesState: state === 'open' && !hasRoom ? 'paused' : state,
+        serverNow: now.toISOString(),
+        pools,
       },
     };
   } catch {
@@ -197,6 +253,8 @@ export async function getPublicBolaoCampaign(
 async function buildPaymentInstructions(
   campaign: BolaoCampaign,
   entry: {
+    id: string;
+    expires_at?: string | null;
     reference_code: string;
     status: BolaoEntryStatus;
     quota_quantity: number;
@@ -211,7 +269,32 @@ async function buildPaymentInstructions(
   let pixPayload: string | null = null;
   let pixQrCodeDataUrl: string | null = null;
 
-  if (campaign.pix_key && campaign.pix_beneficiary_name) {
+  // Encerradas as vendas, o Pix deixa de ser oferecido; o envio de comprovante continua.
+  const salesEnded = getBolaoSalesState(campaign) === 'ended';
+  const expired = isEntryExpired({
+    status: entry.status,
+    has_receipt: Boolean(entry.receipt_storage_path),
+    expires_at: entry.expires_at,
+  });
+  // Grupo só aparece para quem pediu convite e já teve o pagamento confirmado
+  const maySeeGroup = Boolean(entry.whatsapp_invite_opt_in) && CONFIRMED_ENTRY_STATUSES.has(entry.status);
+
+  const allocations: BolaoPaymentInstructionsDTO['allocations'] = [];
+  const poolDb = createServiceRoleClient();
+  if (poolDb) {
+    const pools = await loadPools(poolDb, campaign.id);
+    if (pools.length > 0) {
+      const { data: rows } = await poolDb.from('bolao_allocations').select('pool_id, quotas').eq('entry_id', entry.id);
+      for (const pool of pools) {
+        const row = ((rows || []) as BolaoAllocation[]).find((r) => r.pool_id === pool.id);
+        if (!row) continue;
+        const link = pool.whatsapp_group_link || (pool.number === 1 ? campaign.whatsapp_group_link : null);
+        allocations.push({ name: pool.name, quotas: row.quotas, whatsappGroupLink: maySeeGroup ? link : null });
+      }
+    }
+  }
+
+  if (!salesEnded && !expired && campaign.pix_key && campaign.pix_beneficiary_name) {
     pixPayload = generateStaticPixPayload({
       pixKey: campaign.pix_key,
       beneficiaryName: campaign.pix_beneficiary_name,
@@ -248,7 +331,7 @@ async function buildPaymentInstructions(
     quotaQuantity: entry.quota_quantity,
     unitPriceCents: entry.unit_price_cents,
     expectedTotalCents: entry.expected_total_cents,
-    pixKey: campaign.pix_key,
+    pixKey: salesEnded || expired ? null : campaign.pix_key,
     pixBeneficiaryName: campaign.pix_beneficiary_name,
     pixBankName: campaign.pix_bank_name,
     pixPayload,
@@ -257,7 +340,10 @@ async function buildPaymentInstructions(
     hasReceipt: Boolean(entry.receipt_storage_path),
     receiptSignedUrl,
     whatsappInviteOptIn: Boolean(entry.whatsapp_invite_opt_in),
-    whatsappGroupLink: campaign.whatsapp_group_link ?? null,
+    whatsappGroupLink: maySeeGroup && allocations.length === 0 ? (campaign.whatsapp_group_link ?? null) : null,
+    allocations,
+    expiresAt: entry.expires_at ?? null,
+    expired,
   };
 }
 
@@ -273,6 +359,8 @@ export async function createBolaoEntryAction(input: {
   whatsappInviteOptIn: boolean;
   idempotencyKey?: string;
   slug?: string;
+  /** Bolão informado ao participante; o banco valida se ainda recebe cotas. */
+  poolId?: string;
 }): Promise<{ success: boolean; data?: BolaoPaymentInstructionsDTO; error?: string }> {
   try {
     const reqHeaders = await headers();
@@ -331,8 +419,8 @@ export async function createBolaoEntryAction(input: {
     const campaign = campaignRow as BolaoCampaign;
     const now = new Date();
     if (!isCampaignOpenAt(campaign, now)) {
-      if (isCampaignExpiredAt(campaign, now) || campaign.status === 'closed') {
-        return { success: false, error: 'O prazo de inscrições para este bolão foi encerrado.' };
+      if (getBolaoSalesState(campaign, now) === 'ended') {
+        return { success: false, error: 'As vendas deste bolão foram encerradas.' };
       }
       return { success: false, error: 'As inscrições ainda não estão abertas.' };
     }
@@ -378,12 +466,13 @@ export async function createBolaoEntryAction(input: {
       rules_accepted: true,
       privacy_acknowledged: true,
       whatsapp_invite_opt_in: Boolean(input.whatsappInviteOptIn),
+      ...(input.poolId ? { pool_id: input.poolId } : {}),
     };
 
     let { data: inserted, error: insertErr } = await adminDb
       .from('bolao_entries')
       .insert(idempotencyKey ? { ...baseInsertPayload, idempotency_key: idempotencyKey } : baseInsertPayload)
-      .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
+      .select('*')
       .single();
 
     // Compatibilidade caso a coluna idempotency_key ainda não tenha sido aplicada no banco
@@ -391,10 +480,27 @@ export async function createBolaoEntryAction(input: {
       const retry = await adminDb
         .from('bolao_entries')
         .insert(baseInsertPayload)
-        .select('reference_code, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
+        .select('*')
         .single();
       inserted = retry.data;
       insertErr = retry.error;
+    }
+
+    if (insertErr?.message?.includes('BOLAO_POOL_FULL')) {
+      const free = Number(/BOLAO_POOL_FULL:(\d+)/.exec(insertErr.message)?.[1] ?? 0);
+      return {
+        success: false,
+        error:
+          free > 0
+            ? `Restam apenas ${free} cota(s) neste bolão. Ajuste a quantidade.`
+            : 'Este bolão acabou de ser completado.',
+      };
+    }
+    if (insertErr?.message?.includes('BOLAO_POOL_UNAVAILABLE')) {
+      return { success: false, error: 'Este bolão não está recebendo novas cotas. Atualize a página.' };
+    }
+    if (insertErr?.message?.includes('BOLAO_SALES_ENDED')) {
+      return { success: false, error: 'As vendas deste bolão foram encerradas.' };
     }
 
     if (insertErr || !inserted) {
@@ -404,6 +510,9 @@ export async function createBolaoEntryAction(input: {
     const instructions = await buildPaymentInstructions(
       campaign,
       inserted as {
+        id: string;
+        expires_at?: string | null;
+        whatsapp_invite_opt_in?: boolean;
         reference_code: string;
         status: BolaoEntryStatus;
         quota_quantity: number;
@@ -441,7 +550,7 @@ export async function lookupBolaoEntryAction(input: {
 
     const { data: entry, error } = await adminDb
       .from('bolao_entries')
-      .select('campaign_id, reference_code, access_token_hash, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in')
+      .select('*')
       .eq('tenant_id', tenantId)
       .eq('reference_code', referenceCode)
       .maybeSingle();
@@ -455,7 +564,7 @@ export async function lookupBolaoEntryAction(input: {
       expectedHash.length === String(entry.access_token_hash).length &&
       crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(String(entry.access_token_hash)));
 
-    if (!matches) {
+    if (!matches && !verifyScopedUploadProof(String(entry.id), tenantId, accessToken)) {
       return { success: false, error: 'Código de acesso inválido para esta solicitação.' };
     }
 
@@ -472,6 +581,9 @@ export async function lookupBolaoEntryAction(input: {
     const instructions = await buildPaymentInstructions(
       campaignRow as BolaoCampaign,
       entry as {
+        id: string;
+        expires_at?: string | null;
+        whatsapp_invite_opt_in?: boolean;
         reference_code: string;
         status: BolaoEntryStatus;
         quota_quantity: number;
@@ -516,9 +628,7 @@ export async function lookupBolaoEntriesByCpfAction(input: {
 
     const { data: entries, error } = await adminDb
       .from('bolao_entries')
-      .select(
-        'id, campaign_id, reference_code, whatsapp_digits, status, quota_quantity, unit_price_cents, expected_total_cents, payer_name, receipt_storage_path, whatsapp_invite_opt_in',
-      )
+      .select('*')
       .eq('tenant_id', tenantId)
       .eq('cpf_digits', cpfCheck.digits)
       .order('created_at', { ascending: false })
@@ -549,6 +659,9 @@ export async function lookupBolaoEntriesByCpfAction(input: {
       const dto = await buildPaymentInstructions(
         campaign,
         entry as {
+          id: string;
+          expires_at?: string | null;
+          whatsapp_invite_opt_in?: boolean;
           reference_code: string;
           status: BolaoEntryStatus;
           quota_quantity: number;
@@ -752,6 +865,7 @@ export interface AdminBolaoOverviewDTO {
   missingToOpen: string[];
   indicators: BolaoIndicators;
   entries: BolaoEntrySummary[];
+  pools: BolaoPoolIndicators[];
   auditLogs: Array<{
     id: string;
     action: string;
@@ -766,6 +880,7 @@ export async function getAdminBolaoOverviewAction(filters?: {
   status?: string;
   dateFrom?: string;
   dateTo?: string;
+  poolId?: string;
 }): Promise<{ success: boolean; data?: AdminBolaoOverviewDTO; error?: string }> {
   try {
     const { tenantId } = await resolveCanonicalAdminTenant();
@@ -814,7 +929,33 @@ export async function getAdminBolaoOverviewAction(filters?: {
       })),
     );
 
+    const pools = await loadPools(adminDb, campaign.id);
+    const allocationsByEntry = new Map<string, BolaoAllocation[]>();
+    if (pools.length > 0) {
+      const { data: rows } = await adminDb
+        .from('bolao_allocations')
+        .select('entry_id, pool_id, quotas')
+        .in('pool_id', pools.map((p) => p.id))
+        .limit(10000);
+      for (const row of (rows || []) as Array<BolaoAllocation & { entry_id: string }>) {
+        const list = allocationsByEntry.get(row.entry_id) ?? [];
+        list.push({ pool_id: row.pool_id, quotas: row.quotas });
+        allocationsByEntry.set(row.entry_id, list);
+      }
+    }
+    const poolIndicators = computePoolIndicators(
+      pools,
+      allEntries.map((e) => ({
+        status: e.status as BolaoEntryStatus,
+        has_receipt: Boolean(e.receipt_storage_path),
+        expires_at: e.expires_at ? String(e.expires_at) : null,
+        unit_price_cents: Number(e.unit_price_cents),
+        allocations: allocationsByEntry.get(String(e.id)) ?? [],
+      })),
+    );
+
     const search = (filters?.search || '').trim().toLowerCase();
+    const poolFilter = filters?.poolId && filters.poolId !== 'all' ? filters.poolId : null;
     const statusFilter = (filters?.status || '').trim();
     const dateFrom = filters?.dateFrom ? new Date(filters.dateFrom).getTime() : null;
     const dateTo = filters?.dateTo ? new Date(`${filters.dateTo}T23:59:59.999Z`).getTime() : null;
@@ -822,6 +963,7 @@ export async function getAdminBolaoOverviewAction(filters?: {
     const filtered = allEntries
       .filter((e) => {
         if (statusFilter && statusFilter !== 'all' && e.status !== statusFilter) return false;
+        if (poolFilter && !allocationsByEntry.get(String(e.id))?.some((a) => a.pool_id === poolFilter)) return false;
         if (search) {
           const hay = `${e.full_name} ${e.reference_code} ${e.email}`.toLowerCase();
           if (!hay.includes(search)) return false;
@@ -834,6 +976,8 @@ export async function getAdminBolaoOverviewAction(filters?: {
       .map(
         (e): BolaoEntrySummary => ({
           id: String(e.id),
+          allocations: allocationsByEntry.get(String(e.id)) ?? [],
+          expires_at: e.expires_at ? String(e.expires_at) : null,
           reference_code: String(e.reference_code),
           full_name: String(e.full_name),
           cpf_masked: maskCpf(String(e.cpf_digits || '')),
@@ -874,6 +1018,7 @@ export async function getAdminBolaoOverviewAction(filters?: {
         missingToOpen: getMissingRequiredFieldsForOpen(campaign),
         indicators,
         entries: filtered,
+        pools: poolIndicators,
         auditLogs: (auditRows || []) as AdminBolaoOverviewDTO['auditLogs'],
       },
     };
@@ -993,6 +1138,12 @@ export async function saveAdminBolaoCampaignAction(
       data_retention_days:
         input.data_retention_days != null ? Math.max(1, Math.round(Number(input.data_retention_days))) : current.data_retention_days,
       status: (input.status ?? current.status) as BolaoCampaignStatus,
+      pix_expiration_minutes:
+        input.pix_expiration_minutes !== undefined
+          ? input.pix_expiration_minutes
+            ? Math.max(5, Math.round(Number(input.pix_expiration_minutes)))
+            : null
+          : (current.pix_expiration_minutes ?? null),
     };
 
     if (merged.status === 'open') {
@@ -1037,6 +1188,8 @@ export async function saveAdminBolaoCampaignAction(
         faq_items: merged.faq_items ?? [],
         data_retention_days: merged.data_retention_days,
         status: merged.status,
+        // A coluna só existe depois da migration 292
+        ...('pix_expiration_minutes' in current ? { pix_expiration_minutes: merged.pix_expiration_minutes } : {}),
       })
       .eq('id', current.id);
 
@@ -1048,8 +1201,16 @@ export async function saveAdminBolaoCampaignAction(
       actor_id: user.id,
       actor_email: user.email || null,
       action: 'BOLAO_CAMPAIGN_UPDATED',
-      before_value: { status: current.status, quota_price_cents: current.quota_price_cents },
-      after_value: { status: merged.status, quota_price_cents: merged.quota_price_cents },
+      before_value: {
+        status: current.status,
+        quota_price_cents: current.quota_price_cents,
+        closing_at: current.closing_at,
+      },
+      after_value: {
+        status: merged.status,
+        quota_price_cents: merged.quota_price_cents,
+        closing_at: merged.closing_at,
+      },
       reason: `Campanha atualizada (${merged.status}).`,
     });
 
@@ -1160,6 +1321,12 @@ export async function reviewAdminBolaoEntryAction(input: {
       })
       .eq('id', entry.id);
 
+    if (updateErr?.message?.includes('BOLAO_CONFIRM_FULL')) {
+      return {
+        success: false,
+        error: 'O bolão desta solicitação já está completo. Transfira as cotas (com o aceite da pessoa) antes de confirmar.',
+      };
+    }
     if (updateErr) return { success: false, error: updateErr.message };
 
     await adminDb.from('bolao_audit_logs').insert({
@@ -1519,3 +1686,127 @@ export async function uploadAdminBolaoShareImageAction(
   }
 }
 
+
+const TRANSFER_ERRORS: Record<string, string> = {
+  BOLAO_TRANSFER_CAPACITY: 'O bolão de destino não tem vagas suficientes ou está sem capacidade definida.',
+  BOLAO_TRANSFER_BALANCE: 'A solicitação não tem essa quantidade de cotas no bolão de origem.',
+  BOLAO_TRANSFER_RECEIPTS_ISSUED: 'Há recibos já emitidos nesses bolões. Confira com a lotérica antes de qualquer mudança.',
+  BOLAO_TRANSFER_CONSENT_REQUIRED: 'Registre o aceite do participante e o motivo.',
+  BOLAO_TRANSFER_STATUS: 'Solicitações canceladas ou em devolução não podem ser transferidas.',
+  BOLAO_TRANSFER_INVALID: 'Transferência inválida.',
+};
+
+export async function transferAdminBolaoQuotasAction(input: {
+  entryId: string;
+  fromPoolId: string;
+  toPoolId: string;
+  quotas: number;
+  consentNote: string;
+  reason: string;
+  requestKey: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const { error } = await adminDb.rpc('bolao_transfer_quotas', {
+      p_tenant: tenantId,
+      p_entry: input.entryId,
+      p_from: input.fromPoolId,
+      p_to: input.toPoolId,
+      p_quotas: Math.trunc(Number(input.quotas)),
+      p_consent_note: input.consentNote,
+      p_reason: input.reason,
+      p_actor: user.id,
+      p_actor_email: user.email || null,
+      p_request_key: input.requestKey,
+    });
+    if (error) {
+      const code = Object.keys(TRANSFER_ERRORS).find((key) => error.message.includes(key));
+      return { success: false, error: code ? TRANSFER_ERRORS[code] : 'Não foi possível transferir as cotas.' };
+    }
+
+    revalidatePath('/admin/bolao');
+    revalidatePath('/bolao-da-virada');
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro ao transferir cotas.' };
+  }
+}
+
+export async function saveAdminBolaoPoolAction(input: {
+  poolId: string;
+  capacity: number | null;
+  salesOpen: boolean;
+  whatsappGroupLink: string | null;
+  receiptsIssued: boolean;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const { data: current } = await adminDb
+      .from('bolao_pools')
+      .select('*')
+      .eq('id', input.poolId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle();
+    if (!current) return { success: false, error: 'Bolão não encontrado.' };
+
+    const capacity = input.capacity == null ? null : Math.trunc(Number(input.capacity));
+    if (capacity != null && !(capacity >= 1)) return { success: false, error: 'Capacidade inválida.' };
+    if (capacity != null) {
+      const { data: rows } = await adminDb
+        .from('bolao_allocations')
+        .select('quotas, bolao_entries!inner(status)')
+        .eq('pool_id', current.id)
+        .in('bolao_entries.status', ['payment_confirmed', 'receipts_available']);
+      const confirmed = (rows || []).reduce((sum, row) => sum + Number(row.quotas), 0);
+      if (capacity < confirmed) {
+        return { success: false, error: `Capacidade menor que as ${confirmed} cotas já confirmadas.` };
+      }
+    }
+
+    const link = input.whatsappGroupLink?.trim() || null;
+    if (link && !/^https:\/\//i.test(link)) return { success: false, error: 'O link do grupo deve começar com https://.' };
+
+    const update = {
+      capacity,
+      sales_open: Boolean(input.salesOpen),
+      whatsapp_group_link: link,
+      receipts_issued_at: input.receiptsIssued ? (current.receipts_issued_at ?? new Date().toISOString()) : null,
+    };
+    const { error } = await adminDb
+      .from('bolao_pools')
+      .update({ ...update, updated_at: new Date().toISOString() })
+      .eq('id', current.id);
+    if (error) return { success: false, error: error.message };
+
+    await adminDb.from('bolao_audit_logs').insert({
+      tenant_id: tenantId,
+      campaign_id: current.campaign_id,
+      actor_id: user.id,
+      actor_email: user.email || null,
+      action: 'BOLAO_POOL_UPDATED',
+      before_value: {
+        capacity: current.capacity,
+        sales_open: current.sales_open,
+        receipts_issued_at: current.receipts_issued_at,
+      },
+      after_value: {
+        capacity: update.capacity,
+        sales_open: update.sales_open,
+        receipts_issued_at: update.receipts_issued_at,
+      },
+      reason: `${current.name} atualizado.`,
+    });
+
+    revalidatePath('/admin/bolao');
+    revalidatePath('/bolao-da-virada');
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro ao salvar o bolão.' };
+  }
+}

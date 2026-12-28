@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
@@ -22,6 +22,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { BolaoHeroVisual } from './bolao-hero-visual';
+import { BolaoEndedDialog } from './bolao-ended-dialog';
 import {
   BOLAO_ENTRY_STATUS_LABELS,
   calculateBolaoTotalCents,
@@ -36,11 +37,22 @@ import {
 import {
   createBolaoEntryAction,
   lookupBolaoEntriesByCpfAction,
+  lookupBolaoEntryAction,
   optInBolaoWhatsAppInviteAction,
   uploadBolaoReceiptAction,
   type BolaoPaymentInstructionsDTO,
   type PublicBolaoCampaignDTO,
 } from '@/lib/bolao/bolao-service';
+
+const ACCESS_STORAGE_KEY = 'bolao-da-virada:acesso';
+
+type SavedAccess = { referenceCode: string; accessToken: string };
+
+function newIdempotencyKey(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `bolao-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 interface Props {
   campaign: PublicBolaoCampaignDTO;
@@ -76,11 +88,40 @@ export function BolaoPublicClient({ campaign }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [instructions, setInstructions] = useState<BolaoPaymentInstructionsDTO | null>(null);
-  const [idempotencyKey] = useState(() =>
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `bolao-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // Acesso privado salvo neste navegador e encerramento das vendas
+  const [savedAccess, setSavedAccess] = useState<SavedAccess | null>(null);
+  const [buyingMore, setBuyingMore] = useState(false);
+  const [accessReference, setAccessReference] = useState('');
+  const [accessCode, setAccessCode] = useState('');
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [salesEnded, setSalesEnded] = useState(campaign.salesState === 'ended');
+  const [showEndedDialog, setShowEndedDialog] = useState(false);
+  const endedDismissKey = `bolao-encerrado:${campaign.id}:${campaign.closing_at}`;
+  const acceptingEntries = campaign.acceptingEntries && !salesEnded;
+
+  // Bolão que recebe as novas cotas e os anteriores, já fechados para compra
+  const targetPool =
+    campaign.pools.find((p) => p.salesOpen && (p.freeQuotas ?? 0) > 0) ?? campaign.pools.find((p) => p.salesOpen) ?? null;
+  const finishedPools = targetPool ? campaign.pools.filter((p) => p.number < targetPool.number && !p.salesOpen) : [];
+  const targetSuffix = targetPool ? ` — ${targetPool.name}` : '';
+  const maxQuotas = Math.max(1, Math.min(1000, targetPool?.freeQuotas ?? 1000));
+  const [nowMs, setNowMs] = useState(() => new Date(campaign.serverNow).getTime());
+
+  // Relógio do servidor para a contagem do prazo do Pix
+  useEffect(() => {
+    const offset = new Date(campaign.serverNow).getTime() - Date.now();
+    const tick = () => setNowMs(Date.now() + offset);
+    tick();
+    const interval = setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [campaign.serverNow]);
 
   // Aba ativa: 'new' (nova participação) ou 'lookup' (já comprei / enviar comprovante por CPF)
   const [activeTab, setActiveTab] = useState<'new' | 'lookup'>('new');
@@ -98,6 +139,124 @@ export function BolaoPublicClient({ campaign }: Props) {
   const [showReceiptSuccessModal, setShowReceiptSuccessModal] = useState(false);
   const [optingInWhatsApp, setOptingInWhatsApp] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  function rememberAccess(data: SavedAccess) {
+    const access = { referenceCode: data.referenceCode, accessToken: data.accessToken };
+    setSavedAccess(access);
+    try {
+      localStorage.setItem(ACCESS_STORAGE_KEY, JSON.stringify(access));
+    } catch {
+      // Navegador sem armazenamento: o link privado continua disponível
+    }
+  }
+
+  function forgetAccess() {
+    setSavedAccess(null);
+    try {
+      localStorage.removeItem(ACCESS_STORAGE_KEY);
+    } catch {
+      // Sem armazenamento, não há o que remover
+    }
+  }
+
+  /** Reabre uma solicitação existente. Nunca cria compra. */
+  async function openAccess(access: SavedAccess) {
+    setAccessError(null);
+    setAccessLoading(true);
+    try {
+      const res = await lookupBolaoEntryAction(access);
+      if (!res.success || !res.data) {
+        setActiveTab('lookup');
+        setAccessError(
+          `${res.error || 'Não foi possível abrir a solicitação.'} Localize sua cota pelo CPF abaixo; não é preciso comprar novamente.`,
+        );
+        return;
+      }
+      rememberAccess(res.data);
+      setActiveTab('lookup');
+      setInstructions(res.data);
+      setTimeout(() => {
+        document.getElementById('instrucoes-pagamento')?.scrollIntoView({ block: 'start' });
+      }, 80);
+    } catch {
+      setAccessError('Não foi possível abrir a solicitação. Tente novamente.');
+    } finally {
+      setAccessLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    // O link privado usa o fragmento (#), que não é enviado ao servidor nem a logs
+    const match = window.location.hash.match(/^#acesso=([^.]+)\.(.+)$/);
+    if (match) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      void openAccess({
+        referenceCode: decodeURIComponent(match[1]!),
+        accessToken: decodeURIComponent(match[2]!),
+      });
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(ACCESS_STORAGE_KEY) || 'null') as SavedAccess | null;
+      if (saved?.referenceCode && saved.accessToken) setSavedAccess(saved);
+    } catch {
+      // Ignora dado local inválido
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Cruza o prazo com a página aberta, usando o relógio do servidor como referência
+  useEffect(() => {
+    if (salesEnded || !campaign.closing_at || campaign.status === 'cancelled') return;
+    const closing = new Date(campaign.closing_at).getTime();
+    if (Number.isNaN(closing)) return;
+    const offset = new Date(campaign.serverNow).getTime() - Date.now();
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      clearTimeout(timer);
+      const remaining = closing - (Date.now() + offset);
+      if (remaining <= 0) setSalesEnded(true);
+      else timer = setTimeout(check, Math.min(remaining, 60_000));
+    };
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [salesEnded, campaign.closing_at, campaign.serverNow, campaign.status]);
+
+  // Popup único por sessão; não abre sobre consulta ou envio de comprovante em andamento
+  useEffect(() => {
+    if (!salesEnded) return;
+    if (instructions || lookupCpf || receiptFile || window.location.hash.startsWith('#acesso=')) return;
+    try {
+      if (sessionStorage.getItem(endedDismissKey)) return;
+    } catch {
+      // Sem armazenamento, apenas exibe o aviso
+    }
+    setShowEndedDialog(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salesEnded]);
+
+  function dismissEndedDialog() {
+    setShowEndedDialog(false);
+    try {
+      sessionStorage.setItem(endedDismissKey, '1');
+    } catch {
+      // Sem armazenamento, o aviso permanente continua visível
+    }
+  }
+
+  function consultFromEndedDialog() {
+    dismissEndedDialog();
+    if (savedAccess) {
+      void openAccess(savedAccess);
+      return;
+    }
+    setActiveTab('lookup');
+    setInstructions(null);
+    setTimeout(() => document.getElementById('consulta-bolao')?.scrollIntoView({ block: 'start' }), 80);
+  }
 
   async function handleOptInWhatsApp() {
     if (!instructions) return;
@@ -157,6 +316,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         whatsappInviteOptIn,
         idempotencyKey,
         slug: campaign.slug,
+        poolId: targetPool?.id,
       });
 
       if (!res.success || !res.data) {
@@ -164,6 +324,8 @@ export function BolaoPublicClient({ campaign }: Props) {
         return;
       }
 
+      rememberAccess(res.data);
+      setBuyingMore(false);
       setInstructions(res.data);
       setTimeout(() => {
         document.getElementById('instrucoes-pagamento')?.scrollIntoView({
@@ -191,6 +353,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         return;
       }
       if (res.data.length === 1) {
+        rememberAccess(res.data[0]!);
         setInstructions(res.data[0]!);
       } else {
         setLookupResults(res.data);
@@ -247,6 +410,14 @@ export function BolaoPublicClient({ campaign }: Props) {
   }
 
   const lotteryDisplayName = campaign.lottery_name?.trim() || 'Trevo Loterias';
+  const pixDeadlineMs = instructions?.expiresAt ? new Date(instructions.expiresAt).getTime() : null;
+  const pixExpired = Boolean(
+    instructions &&
+      instructions.status === 'awaiting_payment' &&
+      !instructions.hasReceipt &&
+      (instructions.expired || (pixDeadlineMs != null && pixDeadlineMs <= nowMs)),
+  );
+  const canPayNow = !salesEnded && !pixExpired;
 
   function scrollToForm() {
     const el = document.getElementById('formulario-bolao');
@@ -257,6 +428,35 @@ export function BolaoPublicClient({ campaign }: Props) {
 
   return (
     <div className="space-y-8 overflow-x-clip">
+      {targetPool && finishedPools.length > 0 && !salesEnded && campaign.status !== 'cancelled' && (
+        <section
+          aria-labelledby="bolao-aviso-novo"
+          className="rounded-3xl border-2 border-[#C69B3A] bg-[#FFF9EB] p-5 text-[#4A353A] shadow-sm sm:p-6"
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-[#8C6416]">
+            {finishedPools
+              .map((p) => `${p.name}${p.capacity ? ` (${p.capacity} cotas)` : ''} finalizado`)
+              .join(' • ')}
+          </p>
+          <h2 id="bolao-aviso-novo" className="mt-1 text-xl font-extrabold text-[#5B1422] sm:text-2xl">
+            {acceptingEntries ? 'Inscrições abertas para o' : 'As novas cotas serão do'} {targetPool.name} —{' '}
+            {formatCentsBRL(campaign.quota_price_cents)} por cota
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed">
+            Cada bolão possui seus próprios jogos. Eventuais prêmios serão divididos exclusivamente entre os
+            participantes daquele bolão, proporcionalmente às cotas.
+          </p>
+          <p className="mt-1 text-sm font-semibold leading-relaxed">
+            Uma nova compra corresponde ao {targetPool.name}. Ela não altera suas cotas já confirmadas no{' '}
+            {finishedPools.map((p) => p.name).join(' e no ')}.
+          </p>
+          {acceptingEntries && targetPool.freeQuotas != null && (
+            <p className="mt-2 text-xs font-bold text-[#064E3B]">
+              {targetPool.freeQuotas} cota(s) disponíveis no {targetPool.name}.
+            </p>
+          )}
+        </section>
+      )}
       {/* HERO EM VERDE ESMERALDA / PROFUNDO COM COMPOSIÇÃO VISUAL E IDENTIDADE CONEXÃO */}
       <section className="relative overflow-hidden rounded-3xl border border-emerald-800/40 bg-gradient-to-br from-[#022C22] via-[#064E3B] to-[#043927] p-6 text-white shadow-xl sm:p-10">
         {/* Barra superior do quadro verde (Trevo Loterias + selo Mega da Virada 2026) */}
@@ -292,20 +492,26 @@ export function BolaoPublicClient({ campaign }: Props) {
             </h1>
             <p className="mt-1.5 text-base font-semibold text-[#E4C578] sm:text-lg">Mega da Virada 2026</p>
 
+            {salesEnded ? (
+              <p className="mt-4 max-w-xl text-base font-semibold text-white">
+                Vendas encerradas. Boa sorte aos participantes!
+              </p>
+            ) : (
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-emerald-50/95 sm:text-base">
               Escolha uma ou mais cotas de {formatCentsBRL(campaign.quota_price_cents)} e participe com a{' '}
               <strong>{lotteryDisplayName}</strong>, parceira da Conexão Maçônica. Pagamento via Pix diretamente à
               lotérica.
             </p>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              {campaign.acceptingEntries ? (
+              {acceptingEntries ? (
                 <button
                   type="button"
                   onClick={scrollToForm}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[#C69B3A] px-6 py-3.5 text-sm font-bold text-[#1F1206] shadow-md transition hover:bg-[#D4AB4C]"
                 >
-                  Escolher minhas cotas
+                  Escolher minhas cotas{targetPool ? ` no ${targetPool.name}` : ''}
                   <ArrowDown className="h-4 w-4" />
                 </button>
               ) : (
@@ -315,11 +521,11 @@ export function BolaoPublicClient({ campaign }: Props) {
                   className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/15"
                 >
                   <Lock className="h-4 w-4 text-[#E4C578]" />
-                  {campaign.status === 'draft'
-                    ? 'Inscrições em preparação (Rascunho)'
-                    : campaign.status === 'cancelled'
-                      ? 'Campanha cancelada'
-                      : 'Inscrições encerradas'}
+                  {campaign.status === 'cancelled'
+                    ? 'Campanha cancelada'
+                    : salesEnded
+                      ? 'Vendas encerradas'
+                      : 'Inscrições temporariamente pausadas'}
                 </button>
               )}
             </div>
@@ -414,27 +620,27 @@ export function BolaoPublicClient({ campaign }: Props) {
       </motion.section>
 
       {/* BANNER DE ESTADO (RASCUNHO / ENCERRADA / CANCELADA) */}
-      {campaign.status === 'draft' && (
+      {!salesEnded && campaign.status === 'draft' && (
         <div className="flex items-start gap-3 rounded-2xl border border-[#C69B3A]/50 bg-[#FFF9EB] p-4 text-sm text-[#6E4D10]">
           <Info className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <p className="font-semibold">Campanha em preparação (Rascunho)</p>
+            <p className="font-semibold">Inscrições temporariamente pausadas</p>
             <p className="mt-0.5">
-              As inscrições serão liberadas assim que os dados oficiais da lotérica parceira, chave Pix, prazo e regras
-              forem confirmados pela administração.
+              Novas solicitações estão indisponíveis no momento. Quem já possui uma solicitação pode consultá-la e enviar
+              o comprovante.
             </p>
           </div>
         </div>
       )}
 
-      {(campaign.status === 'closed' || (campaign.status === 'open' && campaign.isExpired)) && (
+      {salesEnded && campaign.status !== 'cancelled' && (
         <div className="flex items-start gap-3 rounded-2xl border border-[#5B1422]/30 bg-[#FDF2F4] p-4 text-sm text-[#5B1422]">
           <Clock className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <p className="font-semibold">Inscrições encerradas</p>
+            <p className="font-semibold">Vendas encerradas. Boa sorte aos participantes!</p>
             <p className="mt-0.5">
-              O prazo de participação encerrou. Caso você já tenha uma solicitação cadastrada, utilize o botão abaixo
-              para consultar suas instruções e acompanhar o status.
+              Quem já possui uma solicitação pode continuar consultando sua participação. Se você já fez o pagamento,
+              envie o comprovante na mesma solicitação; ele fica sujeito à conferência da lotérica.
             </p>
           </div>
         </div>
@@ -453,8 +659,35 @@ export function BolaoPublicClient({ campaign }: Props) {
         </div>
       )}
 
+      {savedAccess && !instructions && (
+        <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#064E3B]/40 bg-[#F3FAF6] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-[#254238]">
+            Você já tem a solicitação <strong className="font-mono">{savedAccess.referenceCode}</strong> neste navegador.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={accessLoading}
+              onClick={() => void openAccess(savedAccess)}
+              className="rounded-xl bg-[#064E3B] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#043927] disabled:opacity-60"
+            >
+              {accessLoading ? 'Abrindo...' : 'Continuar minha participação'}
+            </button>
+            <button type="button" onClick={forgetAccess} className="text-[11px] text-[#5B6B64] underline">
+              Remover deste aparelho
+            </button>
+          </div>
+        </div>
+      )}
+
+      {accessError && <p className="text-xs font-medium text-red-700">{accessError}</p>}
+
       {/* ABAS PRINCIPAIS: NOVA COTA vs JÁ COMPREI / ENVIAR COMPROVANTE */}
-      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-[#E8DEC8] bg-white p-2 shadow-xs sm:grid-cols-2">
+      <div
+        id="consulta-bolao"
+        className={`grid scroll-mt-6 grid-cols-1 gap-2 rounded-2xl border border-[#E8DEC8] bg-white p-2 shadow-xs ${salesEnded ? '' : 'sm:grid-cols-2'}`}
+      >
+        {!salesEnded && (
         <button
           type="button"
           onClick={() => {
@@ -468,25 +701,26 @@ export function BolaoPublicClient({ campaign }: Props) {
             }`}
         >
           <Plus className="h-4 w-4" />
-          Solicitar nova cota
+          Solicitar nova cota{targetSuffix}
         </button>
+        )}
         <button
           type="button"
           onClick={() => {
             setActiveTab('lookup');
             setInstructions(null);
           }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${activeTab === 'lookup'
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold transition sm:text-sm ${salesEnded || activeTab === 'lookup'
               ? 'bg-[#5B1422] text-white shadow-sm'
               : 'text-[#5B1422] hover:bg-[#FAF7F2]'
             }`}
         >
           <Upload className="h-4 w-4" />
-          Já tenho cota — Enviar comprovante
+          Já tenho uma solicitação
         </button>
       </div>
 
-      {activeTab === 'lookup' && !instructions && (
+      {(salesEnded || activeTab === 'lookup') && !instructions && (
         <section className="rounded-3xl border border-[#C69B3A]/50 bg-white p-6 shadow-sm sm:p-8 space-y-5">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-bold text-[#5B1422]">
@@ -539,6 +773,44 @@ export function BolaoPublicClient({ campaign }: Props) {
             </button>
           </form>
 
+          <details className="border-t border-[#EFE6D5] pt-4 text-xs text-[#5B454A]">
+            <summary className="cursor-pointer font-semibold text-[#5B1422]">Tenho meu código de acesso</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void openAccess({ referenceCode: accessReference, accessToken: accessCode });
+              }}
+              className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              <input
+                type="text"
+                value={accessReference}
+                onChange={(e) => setAccessReference(e.target.value)}
+                aria-label="Identificador da solicitação"
+                placeholder="Identificador (BOL-2026-...)"
+                className="rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none"
+                required
+              />
+              <input
+                type="text"
+                value={accessCode}
+                onChange={(e) => setAccessCode(e.target.value)}
+                aria-label="Código de acesso"
+                placeholder="Código de acesso"
+                autoComplete="off"
+                className="rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none"
+                required
+              />
+              <button
+                type="submit"
+                disabled={accessLoading}
+                className="rounded-xl bg-[#5B1422] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 sm:justify-self-start"
+              >
+                {accessLoading ? 'Abrindo...' : 'Abrir solicitação'}
+              </button>
+            </form>
+          </details>
+
           {lookupResults.length > 1 && (
             <div className="space-y-3 border-t border-[#EFE6D5] pt-4">
               <p className="text-xs font-semibold text-[#5B1422]">
@@ -553,13 +825,19 @@ export function BolaoPublicClient({ campaign }: Props) {
                     <div className="text-xs">
                       <p className="font-mono font-bold text-[#5B1422]">{item.referenceCode}</p>
                       <p className="text-[#4A353A]">
-                        {item.quotaQuantity} cota(s) • {formatCentsBRL(item.expectedTotalCents)} •{' '}
+                        {item.allocations.length > 0
+                          ? item.allocations.map((a) => `${a.quotas} no ${a.name}`).join(' + ')
+                          : `${item.quotaQuantity} cota(s)`}{' '}
+                        • {formatCentsBRL(item.expectedTotalCents)} •{' '}
                         <strong>{BOLAO_ENTRY_STATUS_LABELS[item.status]}</strong>
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setInstructions(item)}
+                      onClick={() => {
+                        rememberAccess(item);
+                        setInstructions(item);
+                      }}
                       className="rounded-xl bg-[#064E3B] px-4 py-2 text-xs font-bold text-white hover:bg-[#043927]"
                     >
                       {item.hasReceipt ? 'Ver status' : 'Anexar comprovante'}
@@ -584,11 +862,38 @@ export function BolaoPublicClient({ campaign }: Props) {
                 Solicitação registrada
               </p>
               <h2 className="text-xl font-bold text-[#5B1422]">{instructions.referenceCode}</h2>
+              {instructions.allocations.length > 0 && (
+                <p className="mt-1.5 flex flex-wrap gap-2">
+                  {instructions.allocations.map((a) => (
+                    <span key={a.name} className="rounded-full bg-[#064E3B] px-3 py-1 text-xs font-bold text-white">
+                      {a.name}: {a.quotas} cota(s)
+                    </span>
+                  ))}
+                </p>
+              )}
             </div>
             <span className="rounded-full bg-[#FAF3E0] px-3.5 py-1.5 text-xs font-bold text-[#6E4D10]">
-              {BOLAO_ENTRY_STATUS_LABELS[instructions.status]}
+              {pixExpired ? 'Expirada' : BOLAO_ENTRY_STATUS_LABELS[instructions.status]}
             </span>
           </div>
+
+          {pixExpired && (
+            <div className="rounded-2xl border border-[#5B1422]/30 bg-[#FDF2F4] p-4 text-sm text-[#5B1422]">
+              <p className="font-bold">O prazo para pagar o Pix desta solicitação terminou.</p>
+              <p className="mt-0.5">
+                Se você já fez o pagamento, envie o comprovante abaixo; a lotérica vai conferir o horário do crédito e a
+                disponibilidade de vaga. Se não pagou, não faça o Pix desta solicitação.
+              </p>
+            </div>
+          )}
+
+          {!pixExpired && !salesEnded && instructions.status === 'awaiting_payment' && pixDeadlineMs != null && (
+            <p className="flex items-center gap-2 rounded-2xl border border-[#C69B3A]/50 bg-[#FFF9EB] p-4 text-sm font-semibold text-[#6E4D10]">
+              <Clock className="h-5 w-5 shrink-0" />
+              Pague até {formatClosingDate(instructions.expiresAt)} — faltam{' '}
+              {Math.max(1, Math.ceil((pixDeadlineMs - nowMs) / 60_000))} min.
+            </p>
+          )}
 
           {(instructions.status === 'payment_confirmed' || instructions.status === 'receipts_available') && (
             <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 space-y-3">
@@ -615,6 +920,20 @@ export function BolaoPublicClient({ campaign }: Props) {
                     <ExternalLink className="h-3.5 w-3.5" />
                     Ver meu comprovante enviado
                   </a>
+                )}
+                {instructions.allocations.map((a) =>
+                  a.whatsappGroupLink ? (
+                    <a
+                      key={a.name}
+                      href={a.whatsappGroupLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Grupo do WhatsApp — {a.name}
+                    </a>
+                  ) : null,
                 )}
                 {instructions.whatsappGroupLink && instructions.whatsappInviteOptIn && (
                   <a
@@ -656,7 +975,7 @@ export function BolaoPublicClient({ campaign }: Props) {
           )}
 
           {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
-            activeTab === 'lookup' && (
+            (salesEnded || pixExpired || activeTab === 'lookup') && (
               <form
                 id="anexar-comprovante-topo"
                 onSubmit={handleReceiptUpload}
@@ -664,7 +983,7 @@ export function BolaoPublicClient({ campaign }: Props) {
               >
                 <div>
                   <span className="inline-block rounded-full bg-[#064E3B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F3DDA2]">
-                    Já fez o Pix? Envie aqui
+                    {canPayNow ? 'Já fez o Pix? Envie aqui' : 'Já fiz o pagamento'}
                   </span>
                   <h3 className="mt-2 flex items-center gap-2 text-base font-bold text-[#064E3B]">
                     <Upload className="h-4 w-4" />
@@ -707,7 +1026,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             )}
 
           {(instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
-            activeTab !== 'lookup' && (
+            canPayNow && activeTab !== 'lookup' && (
               <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#5B1422]/30 bg-[#FDF2F4] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-3">
                   <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5B1422]" />
@@ -739,16 +1058,27 @@ export function BolaoPublicClient({ campaign }: Props) {
           <div className="rounded-xl border border-[#E8DEC8] bg-[#FAF7F2] p-3 text-xs text-[#5B454A]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                Guarde seu código de acesso privado para consultar esta solicitação depois:{' '}
-                <strong className="font-mono text-[#2A1419]">{instructions.accessToken}</strong>
+                Guarde seu link privado para voltar a esta solicitação em qualquer aparelho. Não compartilhe.
+                {!instructions.accessToken.startsWith('hmac:') && (
+                  <>
+                    {' '}
+                    Código de acesso:{' '}
+                    <strong className="break-all font-mono text-[#2A1419]">{instructions.accessToken}</strong>
+                  </>
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => handleCopy(instructions.accessToken, 'token')}
+                onClick={() =>
+                  handleCopy(
+                    `${window.location.origin}${window.location.pathname}#acesso=${encodeURIComponent(instructions.referenceCode)}.${encodeURIComponent(instructions.accessToken)}`,
+                    'link',
+                  )
+                }
                 className="inline-flex items-center gap-1 rounded-lg border border-[#D9C7A3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5B1422]"
               >
                 <Copy className="h-3 w-3" />
-                {copiedField === 'token' ? 'Copiado' : 'Copiar código'}
+                {copiedField === 'link' ? 'Copiado' : 'Copiar link privado'}
               </button>
             </div>
           </div>
@@ -768,7 +1098,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             </div>
           </div>
 
-          {instructions.status !== 'payment_confirmed' && instructions.status !== 'receipts_available' && (
+          {canPayNow && instructions.status !== 'payment_confirmed' && instructions.status !== 'receipts_available' && (
             <div className="rounded-2xl border border-[#C69B3A]/40 bg-[#FFFDF7] p-5 space-y-4">
               <h3 className="text-base font-bold text-[#5B1422]">Dados para pagamento via Pix</h3>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -843,7 +1173,7 @@ export function BolaoPublicClient({ campaign }: Props) {
               </div>
             </div>
           ) : (instructions.status === 'awaiting_payment' || instructions.status === 'divergent_payment') &&
-            activeTab !== 'lookup' ? (
+            canPayNow && activeTab !== 'lookup' ? (
             <form
               id="anexar-comprovante"
               onSubmit={handleReceiptUpload}
@@ -893,7 +1223,28 @@ export function BolaoPublicClient({ campaign }: Props) {
             </form>
           ) : null}
         </section>
-      ) : activeTab === 'new' ? (
+      ) : !salesEnded && activeTab === 'new' && savedAccess && !buyingMore ? (
+        <section
+          id="formulario-bolao"
+          className="scroll-mt-6 rounded-3xl border border-[#E8DEC8] bg-white p-6 text-center shadow-sm"
+        >
+          <p className="text-sm text-[#4A353A]">
+            Para pagar ou enviar comprovante, use <strong>Continuar minha participação</strong>. Só abra uma nova compra
+            se quiser mais cotas{targetPool ? ` — elas serão do ${targetPool.name}` : ''}.
+          </p>
+          <button
+            type="button"
+            disabled={!acceptingEntries}
+            onClick={() => {
+              setIdempotencyKey(newIdempotencyKey());
+              setBuyingMore(true);
+            }}
+            className="mt-3 rounded-2xl border border-[#5B1422] px-6 py-3 text-sm font-bold text-[#5B1422] disabled:opacity-50"
+          >
+            Adquirir mais cotas
+          </button>
+        </section>
+      ) : !salesEnded && activeTab === 'new' ? (
         /* FORMULÁRIO DE PARTICIPAÇÃO */
         <section
           id="formulario-bolao"
@@ -901,12 +1252,12 @@ export function BolaoPublicClient({ campaign }: Props) {
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#EFE6D5] pb-4">
             <div>
-              <h2 className="text-xl font-bold text-[#5B1422]">Solicitar participação</h2>
+              <h2 className="text-xl font-bold text-[#5B1422]">Solicitar participação{targetSuffix}</h2>
               <p className="mt-1 text-xs text-[#7A6267]">
                 Preencha seus dados para gerar a solicitação e acessar as instruções de pagamento via Pix.
               </p>
             </div>
-            {!campaign.acceptingEntries && (
+            {!acceptingEntries && (
               <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-600">
                 <Lock className="h-3.5 w-3.5" />
                 Inscrições indisponíveis
@@ -929,7 +1280,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                     type="button"
                     aria-label="Diminuir quantidade de cotas"
                     onClick={() => setQuotaQuantity((q) => Math.max(1, q - 1))}
-                    disabled={!campaign.acceptingEntries || quotaQuantity <= 1}
+                    disabled={!acceptingEntries || quotaQuantity <= 1}
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#D9C7A3] bg-white text-[#5B1422] disabled:opacity-40"
                   >
                     <Minus className="h-4 w-4" />
@@ -937,21 +1288,21 @@ export function BolaoPublicClient({ campaign }: Props) {
                   <input
                     type="number"
                     min={1}
-                    max={1000}
+                    max={maxQuotas}
                     step={1}
                     value={quotaQuantity}
-                    disabled={!campaign.acceptingEntries}
+                    disabled={!acceptingEntries}
                     onChange={(e) => {
                       const val = parseInt(e.target.value, 10);
-                      setQuotaQuantity(Number.isFinite(val) && val >= 1 ? Math.min(1000, val) : 1);
+                      setQuotaQuantity(Number.isFinite(val) && val >= 1 ? Math.min(maxQuotas, val) : 1);
                     }}
                     className="h-10 w-20 rounded-xl border border-[#D9C7A3] bg-white text-center text-base font-bold text-[#2A1419]"
                   />
                   <button
                     type="button"
                     aria-label="Aumentar quantidade de cotas"
-                    onClick={() => setQuotaQuantity((q) => Math.min(1000, q + 1))}
-                    disabled={!campaign.acceptingEntries}
+                    onClick={() => setQuotaQuantity((q) => Math.min(maxQuotas, q + 1))}
+                    disabled={!acceptingEntries}
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#D9C7A3] bg-white text-[#5B1422] disabled:opacity-40"
                   >
                     <Plus className="h-4 w-4" />
@@ -976,7 +1327,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   placeholder="Seu nome completo"
                   className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none disabled:bg-stone-50"
                   required
@@ -990,7 +1341,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   inputMode="numeric"
                   value={cpf}
                   onChange={(e) => setCpf(formatCpfInput(e.target.value))}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   placeholder="000.000.000-00"
                   className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none disabled:bg-stone-50"
                   required
@@ -1004,7 +1355,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   inputMode="numeric"
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(formatPhoneInput(e.target.value))}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   placeholder="(00) 00000-0000"
                   className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none disabled:bg-stone-50"
                   required
@@ -1017,7 +1368,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   placeholder="seuemail@exemplo.com"
                   className="mt-1 w-full rounded-xl border border-[#DDD2BE] px-3.5 py-2.5 text-sm focus:border-[#5B1422] focus:outline-none disabled:bg-stone-50"
                   required
@@ -1032,7 +1383,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   type="checkbox"
                   checked={isAdultConfirmed}
                   onChange={(e) => setIsAdultConfirmed(e.target.checked)}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   className="mt-0.5 h-4 w-4 accent-[#5B1422]"
                   required
                 />
@@ -1044,7 +1395,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   type="checkbox"
                   checked={rulesAccepted}
                   onChange={(e) => setRulesAccepted(e.target.checked)}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   className="mt-0.5 h-4 w-4 accent-[#5B1422]"
                   required
                 />
@@ -1056,7 +1407,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   type="checkbox"
                   checked={privacyAcknowledged}
                   onChange={(e) => setPrivacyAcknowledged(e.target.checked)}
-                  disabled={!campaign.acceptingEntries}
+                  disabled={!acceptingEntries}
                   className="mt-0.5 h-4 w-4 accent-[#5B1422]"
                   required
                 />
@@ -1079,7 +1430,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                     type="checkbox"
                     checked={whatsappInviteOptIn}
                     onChange={(e) => setWhatsappInviteOptIn(e.target.checked)}
-                    disabled={!campaign.acceptingEntries}
+                    disabled={!acceptingEntries}
                     className="mt-0.5 h-4 w-4 accent-[#064E3B]"
                   />
                   <span className="text-xs font-semibold text-[#1D2D27]">
@@ -1102,16 +1453,17 @@ export function BolaoPublicClient({ campaign }: Props) {
 
             <button
               type="submit"
-              disabled={!campaign.acceptingEntries || submitting}
+              disabled={!acceptingEntries || submitting}
               className="w-full rounded-2xl bg-[#5B1422] px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#470E1A] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? 'Registrando solicitação...' : 'Continuar para pagamento'}
+              {submitting ? 'Registrando solicitação...' : `Continuar para pagamento${targetSuffix}`}
             </button>
           </form>
         </section>
       ) : null}
 
       {/* COMO FUNCIONA (5 ETAPAS CURTAS) */}
+      {!salesEnded && (
       <motion.section
         initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -1142,6 +1494,7 @@ export function BolaoPublicClient({ campaign }: Props) {
           efetivamente recebido.
         </p>
       </motion.section>
+      )}
 
       {/* REGRAS E AVISO DE PRIVACIDADE */}
       <section className="rounded-3xl border border-[#E8DEC8] bg-white p-6 shadow-sm sm:p-8 space-y-4">
@@ -1151,12 +1504,18 @@ export function BolaoPublicClient({ campaign }: Props) {
         </h2>
 
         <ul className="list-disc space-y-2 pl-5 text-xs leading-relaxed text-[#4A353A] sm:text-sm">
-          <li>A arrecadação encerra em {formatClosingDate(campaign.closing_at)}.</li>
+          <li>A arrecadação {salesEnded ? 'encerrou' : 'encerra'} em {formatClosingDate(campaign.closing_at)}.</li>
           <li>Os jogos serão definidos após o encerramento, conforme o total efetivamente recebido e confirmado.</li>
+          {campaign.pools.length > 1 && (
+            <li>
+              <strong>Cada bolão tem seus próprios jogos, recibos e rateio.</strong> Prêmios de um bolão não são
+              divididos com participantes de outro.
+            </li>
+          )}
           <li>A participação corresponde exclusivamente à quantidade de cotas pagas e confirmadas pela lotérica.</li>
           <li>
-            <strong>Mais de uma cota:</strong> todos os participantes concorrem no mesmo conjunto de jogos montados
-            com o total arrecadado (adquirir várias cotas <strong>não</strong> significa jogos separados exclusivos).
+            <strong>Mais de uma cota:</strong> os participantes de um mesmo bolão concorrem no mesmo conjunto de
+            jogos montados com o total arrecadado nele (adquirir várias cotas <strong>não</strong> significa jogos separados exclusivos).
             Cada cota confirmada corresponde a uma fração igual do bolão: quem adquire 2 cotas recebe 2 frações de
             eventuais prêmios, quem adquire 3 cotas recebe 3 frações (3× o valor de 1 cota), e assim sucessivamente,
             recebendo os recibos oficiais correspondentes à quantidade total de cotas confirmadas.
@@ -1218,6 +1577,8 @@ export function BolaoPublicClient({ campaign }: Props) {
             ))}
         </div>
       </section>
+      <BolaoEndedDialog open={showEndedDialog} onClose={dismissEndedDialog} onConsult={consultFromEndedDialog} />
+
       {/* MODAL DE CONFIRMAÇÃO APÓS ENVIO DO COMPROVANTE */}
       {showReceiptSuccessModal && instructions && (
         <div

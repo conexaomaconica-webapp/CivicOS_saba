@@ -115,11 +115,78 @@ export interface BolaoCampaign {
   faq_items?: BolaoFaqItem[] | null;
   data_retention_days: number;
   status: BolaoCampaignStatus;
+  pix_expiration_minutes?: number | null;
   created_at?: string;
   updated_at?: string;
 }
 
+export interface BolaoPool {
+  id: string;
+  number: number;
+  name: string;
+  capacity: number | null;
+  sales_open: boolean;
+  whatsapp_group_link: string | null;
+  receipts_issued_at: string | null;
+}
+
+export interface BolaoAllocation {
+  pool_id: string;
+  quotas: number;
+}
+
+export interface BolaoPoolIndicators extends BolaoPool {
+  confirmedQuotas: number;
+  reviewQuotas: number;
+  reservedQuotas: number;
+  freeQuotas: number | null;
+  confirmedCents: number;
+}
+
+/** Aguardando pagamento, sem comprovante e com o prazo do Pix vencido. */
+export function isEntryExpired(
+  entry: { status: BolaoEntryStatus; has_receipt: boolean; expires_at?: string | null },
+  now: Date = new Date(),
+): boolean {
+  if (entry.status !== 'awaiting_payment' || entry.has_receipt || !entry.expires_at) return false;
+  return new Date(entry.expires_at).getTime() <= now.getTime();
+}
+
+/** Ocupação por bolão a partir das alocações; mesma regra da função bolao_pool_occupied. */
+export function computePoolIndicators(
+  pools: BolaoPool[],
+  entries: Array<{
+    status: BolaoEntryStatus;
+    has_receipt: boolean;
+    expires_at?: string | null;
+    unit_price_cents: number;
+    allocations: BolaoAllocation[];
+  }>,
+  now: Date = new Date(),
+): BolaoPoolIndicators[] {
+  return pools.map((pool) => {
+    const result = { ...pool, confirmedQuotas: 0, reviewQuotas: 0, reservedQuotas: 0, confirmedCents: 0 };
+    for (const entry of entries) {
+      for (const allocation of entry.allocations) {
+        if (allocation.pool_id !== pool.id) continue;
+        if (CONFIRMED_ENTRY_STATUSES.has(entry.status)) {
+          result.confirmedQuotas += allocation.quotas;
+          result.confirmedCents += allocation.quotas * entry.unit_price_cents;
+        } else if (entry.status === 'under_review' || entry.status === 'divergent_payment') {
+          result.reviewQuotas += allocation.quotas;
+        } else if (entry.status === 'awaiting_payment' && !isEntryExpired(entry, now)) {
+          result.reservedQuotas += allocation.quotas;
+        }
+      }
+    }
+    const occupied = result.confirmedQuotas + result.reviewQuotas + result.reservedQuotas;
+    return { ...result, freeQuotas: pool.capacity == null ? null : Math.max(0, pool.capacity - occupied) };
+  });
+}
+
 export interface BolaoEntrySummary {
+  allocations: BolaoAllocation[];
+  expires_at: string | null;
   id: string;
   reference_code: string;
   full_name: string;
@@ -299,14 +366,26 @@ export function isCampaignOpenAt(campaign: BolaoCampaign, now: Date = new Date()
   if (!campaign.closing_at) return false;
   const closingDate = new Date(campaign.closing_at);
   if (Number.isNaN(closingDate.getTime())) return false;
-  return now.getTime() <= closingDate.getTime();
+  return now.getTime() < closingDate.getTime();
 }
 
 export function isCampaignExpiredAt(campaign: BolaoCampaign, now: Date = new Date()): boolean {
   if (!campaign.closing_at) return false;
   const closingDate = new Date(campaign.closing_at);
   if (Number.isNaN(closingDate.getTime())) return false;
-  return now.getTime() > closingDate.getTime();
+  return now.getTime() >= closingDate.getTime();
+}
+
+export type BolaoSalesState = 'open' | 'paused' | 'ended';
+
+/**
+ * Situação efetiva das vendas. O prazo vencido encerra as vendas mesmo que o
+ * status gravado seja rascunho/pausa. Campanha cancelada tem aviso próprio.
+ */
+export function getBolaoSalesState(campaign: BolaoCampaign, now: Date = new Date()): BolaoSalesState {
+  if (campaign.status === 'cancelled') return 'paused';
+  if (campaign.status === 'closed' || isCampaignExpiredAt(campaign, now)) return 'ended';
+  return isCampaignOpenAt(campaign, now) ? 'open' : 'paused';
 }
 
 /**
@@ -384,20 +463,28 @@ export function buildWhatsAppInviteUrl(
     whatsapp_invite_opt_in: boolean;
   },
   groupLink: string | null | undefined,
+  /** Um item por bolão em que a pessoa tem cotas; cada um com o próprio grupo. */
+  pools?: Array<{ name: string; quotas: number; link: string | null | undefined }>,
 ): string | null {
   if (!CONFIRMED_ENTRY_STATUSES.has(entry.status)) return null;
   if (!entry.whatsapp_invite_opt_in) return null;
-  if (!groupLink || !groupLink.trim()) return null;
+  const groups = pools?.length ? pools : [{ name: '', quotas: entry.quota_quantity, link: groupLink }];
+  // Não envia convite incompleto: todos os bolões da pessoa precisam ter link
+  if (groups.some((g) => !g.link || !g.link.trim())) return null;
 
   const phone = normalizeBrazilianPhone(entry.whatsapp_digits);
   if (!phone.valid) return null;
 
   const firstName = entry.full_name.trim().split(/\s+/)[0] || 'Irmão';
   const amountText = formatCentsBRL(entry.received_amount_cents ?? entry.expected_total_cents);
+  const where = groups.map((g) => (g.name ? `${g.quotas} no ${g.name}` : '')).filter(Boolean).join(' e ');
+  const links = groups
+    .map((g) => (g.name ? `grupo oficial do ${g.name}: ${g.link!.trim()}` : `grupo oficial: ${g.link!.trim()}`))
+    .join(' | ');
   const message =
     `Olá, ${firstName}! Sua participação no Bolão Conexão entre Irmãos — Mega da Virada foi confirmada! ` +
-    `Recebemos e conferimos seu pagamento de ${amountText} referente a ${entry.quota_quantity} cota(s) junto à Trevo Loterias. ` +
-    `Para acompanhar os próximos detalhes e atualizações dos jogos, acesse o grupo oficial: ${groupLink.trim()}. ` +
+    `Recebemos e conferimos seu pagamento de ${amountText} referente a ${entry.quota_quantity} cota(s)${where ? ` (${where})` : ''} junto à Trevo Loterias. ` +
+    `Para acompanhar os próximos detalhes e atualizações dos jogos, acesse o ${links}. ` +
     `Os recibos oficiais serão disponibilizados após o registro das apostas. Boa sorte!`;
 
   return `https://wa.me/55${phone.digits}?text=${encodeURIComponent(message)}`;
