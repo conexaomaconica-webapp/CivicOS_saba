@@ -45,7 +45,7 @@ import {
   type AdminBolaoOverviewDTO,
 } from '@/lib/bolao/bolao-service';
 import { BolaoEndedDialog } from '@/app/bolao-da-virada/bolao-ended-dialog';
-import { BolaoPoolsPanel, BolaoTransferDialog } from './bolao-pools-panel';
+import { BolaoPoolsConfig, BolaoPoolsPanel, BolaoTransferDialog } from './bolao-pools-panel';
 
 interface Props {
   initialData: AdminBolaoOverviewDTO;
@@ -555,14 +555,7 @@ export function BolaoAdminClient({ initialData }: Props) {
         </div>
       </div>
 
-      <BolaoPoolsPanel
-        pools={data.pools}
-        onSaved={(text) => {
-          setFeedback({ type: 'success', text });
-          refreshData();
-        }}
-        onError={(text) => setFeedback({ type: 'error', text })}
-      />
+      <BolaoPoolsPanel pools={data.pools} />
 
       {transferEntry && (
         <BolaoTransferDialog
@@ -815,6 +808,16 @@ export function BolaoAdminClient({ initialData }: Props) {
 
       {/* ABA 2: CONFIGURAÇÃO DA CAMPANHA */}
       {activeTab === 'config' && (
+        <>
+        <BolaoPoolsConfig
+          pools={data.pools}
+          campaignGroupLink={data.campaign.whatsapp_group_link}
+          onSaved={(text) => {
+            setFeedback({ type: 'success', text });
+            refreshData();
+          }}
+          onError={(text) => setFeedback({ type: 'error', text })}
+        />
         <form onSubmit={handleSaveCampaign} className="space-y-6 rounded-2xl border border-stone-200 bg-white p-6">
           {data.missingToOpen.length > 0 && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
@@ -1052,10 +1055,9 @@ export function BolaoAdminClient({ initialData }: Props) {
               />
             </div>
 
+            {data.pools.length === 0 && (
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-stone-700">
-                Link do grupo de WhatsApp (Bolão 1 — os demais são definidos no cartão de cada bolão)
-              </label>
+              <label className="block text-xs font-semibold text-stone-700">Link do grupo de WhatsApp</label>
               <input
                 type="url"
                 value={campaignForm.whatsapp_group_link || ''}
@@ -1064,6 +1066,7 @@ export function BolaoAdminClient({ initialData }: Props) {
                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
               />
             </div>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-stone-200 pt-4">
@@ -1169,6 +1172,7 @@ export function BolaoAdminClient({ initialData }: Props) {
             Salvar configurações da campanha
           </button>
         </form>
+        </>
       )}
 
       {/* ABA 3: AUDITORIA */}

@@ -10,18 +10,63 @@ import { saveAdminBolaoPoolAction, transferAdminBolaoQuotasAction } from '@/lib/
 
 const inputClass = 'mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs';
 
-function PoolCard({
+function poolStatusText(pool: BolaoPoolIndicators) {
+  if (pool.capacity == null) return 'Sem capacidade: não vende';
+  return pool.sales_open ? 'Recebe novas cotas' : 'Fechado para compras';
+}
+
+/** Indicadores de cada bolão, no topo do painel. */
+export function BolaoPoolsPanel({ pools }: { pools: BolaoPoolIndicators[] }) {
+  if (pools.length === 0) {
+    return (
+      <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+        Bolão 1 / Bolão 2 ainda não estão ativos no banco: aplique a migration 292.
+      </p>
+    );
+  }
+  return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      {pools.map((pool) => (
+        <section key={pool.id} className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#5B1422]">{pool.name}</h2>
+            <span className="text-[11px] font-semibold text-stone-600">{poolStatusText(pool)}</span>
+          </div>
+          <dl className="grid grid-cols-3 gap-2 text-[11px] text-stone-500">
+            {[
+              ['Confirmadas', pool.confirmedQuotas],
+              ['Em conferência', pool.reviewQuotas],
+              ['Reservadas', pool.reservedQuotas],
+              ['Disponíveis', pool.freeQuotas ?? '—'],
+              ['Capacidade', pool.capacity ?? '—'],
+              ['Valor confirmado', formatCentsBRL(pool.confirmedCents)],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg bg-stone-50 p-2">
+                <dt>{label}</dt>
+                <dd className="text-sm font-bold text-stone-900">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function PoolConfigForm({
   pool,
+  fallbackLink,
   onSaved,
   onError,
 }: {
   pool: BolaoPoolIndicators;
+  fallbackLink: string | null;
   onSaved: (text: string) => void;
   onError: (text: string) => void;
 }) {
   const [capacity, setCapacity] = useState(pool.capacity?.toString() ?? '');
   const [salesOpen, setSalesOpen] = useState(pool.sales_open);
-  const [link, setLink] = useState(pool.whatsapp_group_link ?? '');
+  const [link, setLink] = useState(pool.whatsapp_group_link ?? fallbackLink ?? '');
   const [receiptsIssued, setReceiptsIssued] = useState(Boolean(pool.receipts_issued_at));
   const [saving, setSaving] = useState(false);
 
@@ -46,26 +91,8 @@ function PoolCard({
   return (
     <form onSubmit={handleSave} className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-[#5B1422]">{pool.name}</h2>
-        <span className="text-[11px] font-semibold text-stone-600">
-          {pool.capacity == null ? 'Sem capacidade: não vende' : pool.sales_open ? 'Recebe novas cotas' : 'Fechado para compras'}
-        </span>
+        <h3 className="text-sm font-bold text-[#5B1422]">{pool.name}</h3>
       </div>
-      <dl className="grid grid-cols-3 gap-2 text-[11px] text-stone-500">
-        {[
-          ['Confirmadas', pool.confirmedQuotas],
-          ['Em conferência', pool.reviewQuotas],
-          ['Reservadas', pool.reservedQuotas],
-          ['Disponíveis', pool.freeQuotas ?? '—'],
-          ['Capacidade', pool.capacity ?? '—'],
-          ['Valor confirmado', formatCentsBRL(pool.confirmedCents)],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-lg bg-stone-50 p-2">
-            <dt>{label}</dt>
-            <dd className="text-sm font-bold text-stone-900">{value}</dd>
-          </div>
-        ))}
-      </dl>
       <label className="block text-xs font-semibold text-stone-700">
         Capacidade validada pela lotérica (cotas)
         <input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} className={inputClass} />
@@ -99,33 +126,34 @@ function PoolCard({
   );
 }
 
-export function BolaoPoolsPanel({
+/** Capacidade, grupo e vendas de cada bolão, na aba de configuração. */
+export function BolaoPoolsConfig({
   pools,
+  campaignGroupLink,
   onSaved,
   onError,
 }: {
   pools: BolaoPoolIndicators[];
+  /** Link antigo da campanha, que continua valendo para o Bolão 1. */
+  campaignGroupLink: string | null;
   onSaved: (text: string) => void;
   onError: (text: string) => void;
 }) {
-  if (pools.length === 0) {
-    return (
-      <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-        Bolão 1 / Bolão 2 ainda não estão ativos no banco: aplique a migration 292.
-      </p>
-    );
-  }
+  if (pools.length === 0) return null;
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-      {pools.map((pool) => (
-        <PoolCard
-          // Recarrega os campos quando os dados salvos mudam, sem perder edição durante o alerta sonoro
-          key={`${pool.id}:${pool.capacity}:${pool.sales_open}:${pool.whatsapp_group_link}:${pool.receipts_issued_at}`}
-          pool={pool}
-          onSaved={onSaved}
-          onError={onError}
-        />
-      ))}
+    <div className="space-y-3">
+      <h2 className="text-sm font-bold text-[#5B1422]">Vagas e grupo de cada bolão (salve cada um separadamente)</h2>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {pools.map((pool) => (
+          <PoolConfigForm
+            key={`${pool.id}:${pool.capacity}:${pool.sales_open}:${pool.whatsapp_group_link}:${pool.receipts_issued_at}`}
+            pool={pool}
+            fallbackLink={pool.number === 1 ? campaignGroupLink : null}
+            onSaved={onSaved}
+            onError={onError}
+          />
+        ))}
+      </div>
     </div>
   );
 }
