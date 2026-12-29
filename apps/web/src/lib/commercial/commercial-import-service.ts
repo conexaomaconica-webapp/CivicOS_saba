@@ -180,7 +180,7 @@ async function loadExistingFingerprints(
   }
   for (let from = 0; ; from += 500) {
     const { data, error } = await adminDb.from('businesses')
-      .select('id, name, cnpj, cnpj_cpf, phone, whatsapp, business_locations!fk_bus_loc_business(city)')
+      .select('id, name, cnpj, cnpj_cpf, phone, business_locations!fk_bus_loc_business(city)')
       .eq('tenant_id', tenantId).order('id').range(from, from + 499);
     if (error) throw new Error(error.message);
     const page = crmRows(data);
@@ -215,7 +215,7 @@ async function loadExistingFingerprints(
       taxIdType: cnpjDigits ? (cnpjDigits.length === 14 ? 'cnpj' : 'cpf') : null,
       taxIdNormalized: cnpjDigits,
       city: cities.length === 1 ? cities[0]! : null,
-      phoneDigits: (crmText(b.whatsapp) || crmText(b.phone)).replace(/\D/g, '') || null,
+      phoneDigits: crmText(b.phone).replace(/\D/g, '') || null,
     });
   }
 

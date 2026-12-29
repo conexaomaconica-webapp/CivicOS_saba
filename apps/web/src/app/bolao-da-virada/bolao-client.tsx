@@ -105,8 +105,6 @@ export function BolaoPublicClient({ campaign }: Props) {
   // Bolão que recebe as novas cotas e os anteriores, já fechados para compra
   const targetPool =
     campaign.pools.find((p) => p.salesOpen && p.hasAvailableQuotas) ?? campaign.pools.find((p) => p.salesOpen) ?? null;
-  const finishedPools = targetPool ? campaign.pools.filter((p) => p.number < targetPool.number && !p.salesOpen) : [];
-  const targetSuffix = targetPool ? ` — ${targetPool.name}` : '';
   const maxQuotas = Math.max(1, Math.min(1000, targetPool?.freeQuotas ?? 1000));
   const [nowMs, setNowMs] = useState(() => new Date(campaign.serverNow).getTime());
 
@@ -428,35 +426,6 @@ export function BolaoPublicClient({ campaign }: Props) {
 
   return (
     <div className="space-y-8 overflow-x-clip">
-      {targetPool && finishedPools.length > 0 && !salesEnded && campaign.status !== 'cancelled' && (
-        <section
-          aria-labelledby="bolao-aviso-novo"
-          className="rounded-3xl border-2 border-[#C69B3A] bg-[#FFF9EB] p-5 text-[#4A353A] shadow-sm sm:p-6"
-        >
-          <p className="text-xs font-bold uppercase tracking-wider text-[#8C6416]">
-            {finishedPools
-              .map((p) => `${p.name}${p.capacity ? ` (${p.capacity} cotas)` : ''} finalizado`)
-              .join(' • ')}
-          </p>
-          <h2 id="bolao-aviso-novo" className="mt-1 text-xl font-extrabold text-[#5B1422] sm:text-2xl">
-            {acceptingEntries ? 'Inscrições abertas para o' : 'As novas cotas serão do'} {targetPool.name} —{' '}
-            {formatCentsBRL(campaign.quota_price_cents)} por cota
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed">
-            Cada bolão possui seus próprios jogos. Eventuais prêmios serão divididos exclusivamente entre os
-            participantes daquele bolão, proporcionalmente às cotas.
-          </p>
-          <p className="mt-1 text-sm font-semibold leading-relaxed">
-            Uma nova compra corresponde ao {targetPool.name}. Ela não altera suas cotas já confirmadas no{' '}
-            {finishedPools.map((p) => p.name).join(' e no ')}.
-          </p>
-          {acceptingEntries && targetPool.showAvailableQuotas && targetPool.freeQuotas != null && (
-            <p className="mt-2 text-xs font-bold text-[#064E3B]">
-              {targetPool.freeQuotas} cota(s) disponíveis no {targetPool.name}.
-            </p>
-          )}
-        </section>
-      )}
       {/* HERO EM VERDE ESMERALDA / PROFUNDO COM COMPOSIÇÃO VISUAL E IDENTIDADE CONEXÃO */}
       <section className="relative overflow-hidden rounded-3xl border border-emerald-800/40 bg-gradient-to-br from-[#022C22] via-[#064E3B] to-[#043927] p-6 text-white shadow-xl sm:p-10">
         {/* Barra superior do quadro verde (Trevo Loterias + selo Mega da Virada 2026) */}
@@ -511,7 +480,7 @@ export function BolaoPublicClient({ campaign }: Props) {
                   onClick={scrollToForm}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[#C69B3A] px-6 py-3.5 text-sm font-bold text-[#1F1206] shadow-md transition hover:bg-[#D4AB4C]"
                 >
-                  Escolher minhas cotas{targetPool ? ` no ${targetPool.name}` : ''}
+                  Escolher minhas cotas
                   <ArrowDown className="h-4 w-4" />
                 </button>
               ) : (
@@ -701,7 +670,7 @@ export function BolaoPublicClient({ campaign }: Props) {
             }`}
         >
           <Plus className="h-4 w-4" />
-          Solicitar nova cota{targetSuffix}
+          Solicitar nova cota
         </button>
         )}
         <button
@@ -1230,7 +1199,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         >
           <p className="text-sm text-[#4A353A]">
             Para pagar ou enviar comprovante, use <strong>Continuar minha participação</strong>. Só abra uma nova compra
-            se quiser mais cotas{targetPool ? ` — elas serão do ${targetPool.name}` : ''}.
+            se quiser mais cotas.
           </p>
           <button
             type="button"
@@ -1252,7 +1221,7 @@ export function BolaoPublicClient({ campaign }: Props) {
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#EFE6D5] pb-4">
             <div>
-              <h2 className="text-xl font-bold text-[#5B1422]">Solicitar participação{targetSuffix}</h2>
+              <h2 className="text-xl font-bold text-[#5B1422]">Solicitar participação</h2>
               <p className="mt-1 text-xs text-[#7A6267]">
                 Preencha seus dados para gerar a solicitação e acessar as instruções de pagamento via Pix.
               </p>
@@ -1456,7 +1425,7 @@ export function BolaoPublicClient({ campaign }: Props) {
               disabled={!acceptingEntries || submitting}
               className="w-full rounded-2xl bg-[#5B1422] px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#470E1A] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? 'Registrando solicitação...' : `Continuar para pagamento${targetSuffix}`}
+              {submitting ? 'Registrando solicitação...' : 'Continuar para pagamento'}
             </button>
           </form>
         </section>
@@ -1506,12 +1475,6 @@ export function BolaoPublicClient({ campaign }: Props) {
         <ul className="list-disc space-y-2 pl-5 text-xs leading-relaxed text-[#4A353A] sm:text-sm">
           <li>A arrecadação {salesEnded ? 'encerrou' : 'encerra'} em {formatClosingDate(campaign.closing_at)}.</li>
           <li>Os jogos serão definidos após o encerramento, conforme o total efetivamente recebido e confirmado.</li>
-          {campaign.pools.length > 1 && (
-            <li>
-              <strong>Cada bolão tem seus próprios jogos, recibos e rateio.</strong> Prêmios de um bolão não são
-              divididos com participantes de outro.
-            </li>
-          )}
           <li>A participação corresponde exclusivamente à quantidade de cotas pagas e confirmadas pela lotérica.</li>
           <li>
             <strong>Mais de uma cota:</strong> os participantes de um mesmo bolão concorrem no mesmo conjunto de

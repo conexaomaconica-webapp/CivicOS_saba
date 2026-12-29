@@ -43,7 +43,7 @@ export function BolaoEndedDialog({ open, onClose, onConsult }: Props) {
         </p>
         <p>
           Quem já possui uma solicitação pode continuar consultando sua participação. Os detalhes dos jogos e dos
-          recibos serão informados pela organização nos canais do respectivo bolão.
+          recibos serão informados pela organização nos canais oficiais do bolão.
         </p>
       </div>
       <div className="mt-5 flex flex-col gap-2 sm:flex-row">
