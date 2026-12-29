@@ -368,7 +368,7 @@ export function BolaoAdminClient({ initialData }: Props) {
   async function handleExportExcel() {
     const cpfRes = await exportAdminBolaoFullCpfMapAction(data.campaign.id);
     if (!cpfRes.success || !cpfRes.cpfByEntryId) {
-      setMessage({ type: 'error', text: cpfRes.error || 'Não foi possível carregar os CPFs para exportação.' });
+      setFeedback({ type: 'error', text: cpfRes.error || 'Não foi possível carregar os CPFs para exportação.' });
       return;
     }
     const cpfMap = cpfRes.cpfByEntryId;
