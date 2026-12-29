@@ -34,6 +34,7 @@ import {
   type BolaoEntrySummary,
 } from '@/lib/bolao/bolao-domain';
 import {
+  exportAdminBolaoFullCpfMapAction,
   getAdminBolaoOverviewAction,
   getAdminBolaoReceiptSignedUrlAction,
   markWhatsAppInviteSentAction,
@@ -364,12 +365,19 @@ export function BolaoAdminClient({ initialData }: Props) {
     refreshData();
   }
 
-  function handleExportExcel() {
+  async function handleExportExcel() {
+    const cpfRes = await exportAdminBolaoFullCpfMapAction(data.campaign.id);
+    if (!cpfRes.success || !cpfRes.cpfByEntryId) {
+      setMessage({ type: 'error', text: cpfRes.error || 'Não foi possível carregar os CPFs para exportação.' });
+      return;
+    }
+    const cpfMap = cpfRes.cpfByEntryId;
+
     const rows = data.entries.map((entry) => ({
       Identificador: entry.reference_code,
       'Data Cadastro': new Date(entry.created_at).toLocaleString('pt-BR'),
       Nome: entry.full_name,
-      'CPF (Mascarado)': entry.cpf_masked,
+      CPF: cpfMap[entry.id] || entry.cpf_masked,
       'E-mail': entry.email,
       WhatsApp: entry.whatsapp_digits,
       Cotas: entry.quota_quantity,
@@ -416,6 +424,7 @@ export function BolaoAdminClient({ initialData }: Props) {
           'Bolão': poolName(a.pool_id),
           Identificador: entry.reference_code,
           Nome: entry.full_name,
+          CPF: cpfMap[entry.id] || entry.cpf_masked,
           Cotas: a.quotas,
           'Valor das cotas (R$)': Number(((a.quotas * entry.unit_price_cents) / 100).toFixed(2)),
           Status: BOLAO_ENTRY_STATUS_LABELS[entry.status],

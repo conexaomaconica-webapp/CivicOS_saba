@@ -1820,3 +1820,46 @@ export async function saveAdminBolaoPoolAction(input: {
     return { success: false, error: err instanceof Error ? err.message : 'Erro ao salvar o bolão.' };
   }
 }
+
+export async function exportAdminBolaoFullCpfMapAction(campaignId: string): Promise<{
+  success: boolean;
+  cpfByEntryId?: Record<string, string>;
+  error?: string;
+}> {
+  try {
+    const { tenantId, user } = await resolveCanonicalAdminTenant();
+    const adminDb = createServiceRoleClient();
+    if (!adminDb) return { success: false, error: 'Cliente administrativo indisponível.' };
+
+    const { data: rows, error } = await adminDb
+      .from('bolao_entries')
+      .select('id, cpf_digits')
+      .eq('tenant_id', tenantId)
+      .eq('campaign_id', campaignId);
+
+    if (error) return { success: false, error: error.message };
+
+    const cpfByEntryId: Record<string, string> = {};
+    for (const row of rows || []) {
+      const digits = String((row as { cpf_digits?: string | null }).cpf_digits || '').replace(/\D/g, '').padStart(11, '0');
+      cpfByEntryId[String((row as { id: string }).id)] =
+        digits.length === 11
+          ? `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`
+          : digits;
+    }
+
+    await adminDb.from('bolao_audit_logs').insert({
+      tenant_id: tenantId,
+      campaign_id: campaignId,
+      actor_id: user.id,
+      actor_email: user.email || null,
+      action: 'BOLAO_EXPORT_FULL_CPF',
+      after_value: { exported_count: Object.keys(cpfByEntryId).length },
+      reason: 'Exportação administrativa de planilha com CPF completo para conferência/bilhetes.',
+    });
+
+    return { success: true, cpfByEntryId };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro ao exportar CPFs.' };
+  }
+}
